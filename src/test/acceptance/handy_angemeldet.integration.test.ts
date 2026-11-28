@@ -8,7 +8,7 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 import { createFixture, sql, withRequest, withSession } from '../../../e2e/ablauf/replayHarness';
 import { cookies } from 'next/headers';
 import { loginWithPin } from '@/app/actions/auth.actions';
-import { readSettingsAction, saveCompanySettingsAction, saveManagedUserAction } from '@/app/actions/settings.actions';
+import { changeOwnPinAction, readSettingsAction, saveCompanySettingsAction, saveManagedUserAction } from '@/app/actions/settings.actions';
 import { createPinLoginHandle } from '@/lib/server/pinLoginHandle';
 import { COOKIE_NAME, readAppSession, SESSION_TTL_MS } from '@/lib/server/appSession';
 import { resolveAuthorization } from '@/lib/server/authorization';
@@ -23,7 +23,7 @@ const company = {
 
 it('uses the saved handset duration and switch without replacing tablet settings', async () => {
   const manager = await createFixture(['einstellungen', 'logins']);
-  const actor = await createFixture(['auftraege'], 'meister');
+  const actor = await createFixture(['auftraege', 'logins'], 'meister');
   const unrelated = await createFixture(['auftraege'], 'meister');
   const input = { userId: actor.actorId, fullName: 'TEST Handy', shortCode: 'HY', designation: '', active: true };
   const pin = String(randomInt(1000, 10000));
@@ -78,8 +78,30 @@ it('uses the saved handset duration and switch without replacing tablet settings
     expect(desktop.session.handySliding).toBeUndefined();
   }, false, { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64)' });
 
+  async function refreshOnPhone(cookie: string, save: () => Promise<{ code: string }>) {
+    return withRequest(cookie, async () => {
+      const result = await save();
+      expect(result).toMatchObject({ code: 'OK' });
+      expect(result).not.toHaveProperty('sessionPinFingerprint');
+      const session = await readAppSession();
+      if (!session.ok) throw Error('TEST_REFRESHED_HANDSET_SESSION_MISSING');
+      expect(session.session).toMatchObject({ handySliding: true, device: 'handy' });
+      expect(session.session.expiresAt - session.session.issuedAt).toBe(7 * 86_400_000);
+      expect(await resolveAuthorization()).toMatchObject({ ok: true });
+      return COOKIE_NAME + '=' + (await cookies()).get(COOKIE_NAME)!.value;
+    }, false, browser);
+  }
+  const profileCookie = await refreshOnPhone(browserCookie, () => saveManagedUserAction({ ...input, fullName: 'TEST Handy neu', pin: null }));
+  const nextPin = Number(pin) === 9999 ? '1000' : String(Number(pin) + 1);
+  const ownPinCookie = await refreshOnPhone(profileCookie, () => changeOwnPinAction({ pin: nextPin }));
+  expect(await withRequest(profileCookie, resolveAuthorization, false, browser))
+    .toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+  const managedPinCookie = await refreshOnPhone(ownPinCookie, () => saveManagedUserAction({ ...input, pin }));
+  expect(await withRequest(ownPinCookie, resolveAuthorization, false, browser))
+    .toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+
   expect(await withSession(manager, () => saveManagedUserAction({ ...input, pin: null, active: false })))
     .toMatchObject({ code: 'OK' });
-  expect(await withRequest(browserCookie, resolveAuthorization, false, browser))
+  expect(await withRequest(managedPinCookie, resolveAuthorization, false, browser))
     .toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
 });

@@ -18,6 +18,7 @@ import {STORAGE_CHARGE_COPY,SHIPPING_FEE_COPY} from '@/ui/situationCatalog';
 import "server-only";
 
 import bcrypt from "bcryptjs";
+import { pinCredentialFingerprint } from "@/lib/server/appSession";
 import { sql } from "drizzle-orm";
 import { withPrivilegedTenantTransaction, withTenantSavepoint, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import {
@@ -525,7 +526,10 @@ export async function updateManagedUser(context: SystemSettingsContext, input: u
       if (pinHash) await pinChangeEffect(tx,'reset',normalized.userId);
       await tx.execute(sql`INSERT INTO public.ui_events (tenant_id, event_type, payload) VALUES (${context.tenantId}, 'login_updated', jsonb_build_object('actorId', ${context.actorId}::text, 'userId', ${normalized.userId}::text))`);
     });
-    return { code: "OK" as const };
+    return { code: "OK" as const,
+      ...(normalized.userId === context.actorId && pinHash
+        ? { sessionPinFingerprint: pinCredentialFingerprint(pinHash) } : {}),
+    };
   } catch (error) {
     logSystemSettingsPortFailure("MANAGED_USER_WRITE_FAILED", error);
     if (error instanceof Error && error.message === "USER_TARGET_FORBIDDEN") return { code: "FORBIDDEN" as const, message: MANAGED_USER_COPY.forbidden };
@@ -685,7 +689,7 @@ export async function changeOwnPin(context: { tenantId: string; actorId: string 
       await pinChangeEffect(tx,'reset',context.actorId);
       await tx.execute(sql`INSERT INTO public.ui_events (tenant_id, event_type, payload) VALUES (${context.tenantId}, 'own_pin_changed', jsonb_build_object('actorId', ${context.actorId}::text))`);
     });
-    return { code: "OK" as const };
+    return { code: "OK" as const, sessionPinFingerprint: pinCredentialFingerprint(pinHash) };
   } catch (error) {
     logSystemSettingsPortFailure("OWN_PIN_WRITE_FAILED", error);
     return { code: "UNAVAILABLE" as const, message: "Code konnte nicht sicher gespeichert werden. Fehlercode: OWN_PIN_WRITE_FAILED." };
