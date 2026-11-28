@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-28",
+    "pr": 364,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Beim Versenden wählst du die Paketgruppe und hältst die Sendungsnummer direkt im Warenausgang fest."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
     "pr": 355,
     "seite": "auftraege",
     "ziel": "/orders",
