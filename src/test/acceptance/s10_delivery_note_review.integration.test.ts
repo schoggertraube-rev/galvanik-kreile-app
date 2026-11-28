@@ -9,11 +9,13 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
 import {SALES_STAGE_FEATURES} from '@/modules/fundament/public';
 import {sql,full,withSession} from '../../../e2e/ablauf/replayHarness';
-import {readyInvoiceOrder,deliveryNoteInputFixture} from '../../../e2e/ablauf/orderFixture';
+import {readyInvoiceOrder,deliveryNoteInputFixture,invoiceCompanySettingsFixture} from '../../../e2e/ablauf/orderFixture';
 import {getOrderPaymentStateAction,confirmPaymentAction} from '@/app/actions/payments.actions';
 import {generateDeliveryNote} from '@/app/actions/pdf.actions';
 import {replayOfflineWorkshopAction} from '@/app/actions/offlineWorkshop.actions';
 import {offlinePartition} from '@/lib/server/offlinePartition';
+import {resolveAuthorization} from '@/lib/server/authorization';
+import {withActionObservation} from '@/lib/server/actionObservation';
 async function paid(label:string){const order=await readyInvoiceOrder(label);expect(await withSession(full,()=>confirmPaymentAction({invoiceId:order.invoice.invoiceId,amount:order.invoice.grossAmountCents,expectedVersion:0,method:'bar',clientEventId:randomUUID()}))).toMatchObject({code:'OK'});return order;}
 const request=(order:{orderId:string;version:number})=>deliveryNoteInputFixture([order.orderId]);
 async function textOf(base64:string){const task=getDocument({data:new Uint8Array(Buffer.from(base64,'base64')),useSystemFonts:true});try{const pdf=await task.promise;const text=[];for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),content=await page.getTextContent();text.push(content.items.map(item=>'str'in item?item.str:'').join(' '));}return text.join(' ');}finally{await task.destroy();}}
@@ -24,6 +26,8 @@ it('KORR19:24-1 source-specific company, address and mixed-customer errors prese
  const [company]=await sql`SELECT street FROM public.company_settings WHERE tenant_id=${KREILE_TENANT_SLUG}`;
  await sql`UPDATE public.company_settings SET street=NULL WHERE tenant_id=${KREILE_TENANT_SLUG}`;
  try{
+  expect(await withSession(full,()=>getOrderPaymentStateAction({orderId:order.orderId,includeDeliveryNoteSource:true})))
+    .toMatchObject({code:'OK',data:expect.anything(),deliveryNoteSource:{code:'VALIDATION_ERROR',remedy:{field:'street'}}});
   const result=await withSession(full,()=>generateDeliveryNote(input));
   expect(result).toMatchObject({code:'VALIDATION_ERROR',message:'Firmendaten fehlen. Trag sie in den Einstellungen ein.',remedy:{href:'/settings#company-street',field:'street',funktion:'readSettingsAction'}});
   const {readSettingsAction}=await import('@/app/actions/settings.actions');expect(await withSession(full,()=>readSettingsAction())).toMatchObject({code:'OK',snapshot:{company:{street:null}}});
@@ -39,20 +43,38 @@ it('KORR19:24-1 source-specific company, address and mixed-customer errors prese
  expect(await sql`SELECT count(*)::int AS n FROM public.events WHERE tenant_id=${KREILE_TENANT_SLUG} AND client_event_id=ANY(${[input.clientEventId,mixed.clientEventId]}::uuid[])`).toEqual([{n:0}]);
  expect(await withSession(full,()=>generateDeliveryNote(JSON.parse(JSON.stringify(input)) as typeof input))).toMatchObject({code:'OK'});
 });
-it('KORR19:24-1 an unreadable real company source stays retryable and never creates a conflict task',async()=>{
- const order=await paid('TEST S10 ambiguous company'),input=await request(order),duplicate=randomUUID();
+it('KORR19:24-1 an unreadable real delivery-note source stays retryable and never creates a conflict task',async()=>{
+ const order=await paid('TEST S10 unavailable document source'),input=await request(order);
  const original={kind:'workshop' as const,command:'document.deliveryNote' as const,id:input.clientEventId,itemId:order.orderId,input,deviceCapturedAt:new Date().toISOString()};
  const scope=offlinePartition({tenantId:KREILE_TENANT_SLUG,userId:full.actorId});
- await sql`INSERT INTO public.company_settings(id,tenant_id,company_name,street,zip,city,country) VALUES(${duplicate}::uuid,${KREILE_TENANT_SLUG},'TEST S10 duplicate company','TEST Weg 2','70176','Stuttgart','Deutschland')`;
+ const parts=await sql<{id:string;name:string}[]>`SELECT id,name FROM public.items WHERE tenant_id=${KREILE_TENANT_SLUG} AND order_id=${order.orderId}`;
+ expect(parts).toHaveLength(1);
+ const [part]=parts;
+ // Isolated TEST data: make the document-specific source unreadable with one company row.
+ await sql`UPDATE public.items SET name='' WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${part.id}`;
  try{
   expect(await withSession(full,()=>getOrderPaymentStateAction({orderId:order.orderId,includeDeliveryNoteSource:true}))).toMatchObject({code:'OK',data:expect.anything(),deliveryNoteSource:{code:'UNAVAILABLE'}});
   const result=await withSession(full,()=>replayOfflineWorkshopAction(scope,original));
   expect(result).toMatchObject({code:'UNAVAILABLE',message:expect.stringContaining('Lieferschein ist noch nicht abgeschlossen.')});
   expect(result).not.toHaveProperty('rejectionReceipt');
   expect(await sql`SELECT count(*)::int AS n FROM public.events WHERE tenant_id=${KREILE_TENANT_SLUG} AND order_id=${order.orderId} AND event_type IN ('DELIVERY_NOTE_REQUESTED_V1','OFFLINE_WORKSHOP_REJECTED_V1','OFFLINE_WORKSHOP_REJECTED_TASK_V1')`).toEqual([{n:0}]);
- }finally{await sql`DELETE FROM public.company_settings WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${duplicate}`;}
+ }finally{await sql`UPDATE public.items SET name=${part.name} WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${part.id}`;}
  const result=await withSession(full,()=>replayOfflineWorkshopAction(scope,JSON.parse(JSON.stringify(original))));expect(result).toMatchObject({code:'OK',documentCommand:'document.deliveryNote'});
  expect(await withSession(full,()=>replayOfflineWorkshopAction(scope,JSON.parse(JSON.stringify(original))))).toMatchObject({code:'OK',replayed:true});
+});
+it('FA-S10 names an actual duplicate company row while keeping authorization unavailable',async()=>{
+ await invoiceCompanySettingsFixture();
+ const duplicate=randomUUID();
+ await sql`INSERT INTO public.company_settings(id,tenant_id,company_name,material_aufschlag_prozent,lager_regelversion)
+   SELECT ${duplicate},tenant_id,'TEST S10 duplicate company',material_aufschlag_prozent,lager_regelversion
+   FROM public.company_settings WHERE tenant_id=${KREILE_TENANT_SLUG}`;
+ try{
+  await withActionObservation(async read=>{
+   expect(await withSession(full,resolveAuthorization)).toMatchObject({ok:false,reason:'AUTHORIZATION_UNAVAILABLE'});
+   expect([...read().failures]).toEqual(['AUTHORIZATION_COMPANY_ROWS_DUPLICATE']);
+  });
+ }finally{await sql`DELETE FROM public.company_settings WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${duplicate}`;}
+ expect(await withSession(full,resolveAuthorization)).toMatchObject({ok:true});
 });
 it('KORR19:24-3 actual PDFs retain both signature fields and configured logo/contact/VAT; absent optional identity omits only its line',async()=>{
  const order=await paid('TEST S10 company identity');
