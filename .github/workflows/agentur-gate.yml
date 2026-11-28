@@ -136,6 +136,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           H18_EXPECTED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           SUPABASE_SERVICE_ROLE_KEY: ""
+          KREILE_ACCEPTANCE_LOCAL_STORAGE: "1"
         run: node scripts/run-acceptance-tests.mjs --${{ matrix.part }}-only
 
       - name: Stop local database
