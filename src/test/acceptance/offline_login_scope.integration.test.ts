@@ -46,8 +46,12 @@ it('the real logout clears the actual session before any browser-cache work',asy
 
 it('projects a non-authoritative cache scope from the real validated credential while keeping the original queue bound to its actor',async()=>{
  const first=await withSession(full,async()=>{
-  const a=await getAuthBootstrapState(),b=await getAuthBootstrapState();
-  expect(a).toEqual(b);return a;
+  const observedAt=Date.now();
+  const clock=vi.spyOn(Date,'now').mockReturnValue(observedAt);
+  try{
+   const a=await getAuthBootstrapState(),b=await getAuthBootstrapState();
+   expect(a).toEqual(b);return a;
+  }finally{clock.mockRestore();}
  });
  expect(first.status).toBe('authenticated');if(first.status!=='authenticated')throw Error('TEST_REAL_AUTH');
  expect(first.user.offlineScope).toMatch(/^[0-9a-f]{64}$/);
