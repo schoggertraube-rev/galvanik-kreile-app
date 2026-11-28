@@ -18,7 +18,7 @@ import {STORAGE_CHARGE_COPY,SHIPPING_FEE_COPY} from '@/ui/situationCatalog';
 import "server-only";
 
 import bcrypt from "bcryptjs";
-import { pinCredentialFingerprint } from "@/lib/server/appSession";
+import { pinCredentialFingerprint } from "@/lib/server/pinCredentialFingerprint";
 import { sql } from "drizzle-orm";
 import { withPrivilegedTenantTransaction, withTenantSavepoint, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import {

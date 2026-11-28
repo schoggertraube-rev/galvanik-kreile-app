@@ -14,10 +14,6 @@ export { SESSION_TTL_MS };
 export function cacheScopeFromCredential(credential:string):string{return crypto.createHash('sha256').update('offline-cache:'+credential).digest('hex');}
 export const APP_TENANT_ID = KREILE_TENANT_SLUG;
 
-export function pinCredentialFingerprint(pinHash: string): string {
-  return crypto.createHash('sha256').update(pinHash).digest('hex');
-}
-
 // ─── Secret Key ──────────────────────────────────────────────────────────────
 export function getSecretKey(): string {
   const secret = process.env.APP_SESSION_SECRET;

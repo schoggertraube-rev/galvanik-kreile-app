@@ -22,11 +22,11 @@ import type { SessionActivityResult, SessionInactivity } from '@/lib/auth/sessio
 import {
   APP_TENANT_ID,
   clearAppSession,
-  pinCredentialFingerprint,
   renewAppSessionActivity,
   setAppSession,
   SESSION_TTL_MS,
 } from "@/lib/server/appSession";
+import { pinCredentialFingerprint } from "@/lib/server/pinCredentialFingerprint";
 import type {PrivilegedTenantTransaction} from "@/lib/server/privilegedDb";
 import {trustedPinClientIp, runPinAttempt } from "@/lib/server/pinRateLimit";
 import {
