@@ -407,7 +407,7 @@ it('only offers a new customer from a secured inquiry and checks the confirmed d
     if(url.pathname.endsWith('/$value'))return new Response(`From: ${address}\r\nMessage-ID: ${original.internetMessageId}\r\nSubject: ${original.subject}\r\n\r\n${body}`);
     return Response.json(original);
   });
-  try{expect(await withSession(full,()=>getOpenIntakeMailsAction())).toMatchObject({code:'OK'});}finally{provider.mockRestore();}
+  try{expect(await withSession(full,()=>getOpenIntakeMailsAction(),true)).toMatchObject({code:'OK'});}finally{provider.mockRestore();}
   const [row]=await sql<{id:string;version:number;anliegen_offen:string[]}[]>`SELECT id::text,version,anliegen_offen
     FROM public.intake_item WHERE tenant_id=${tenant} AND graph_message_id=${id}`;
   if(!row)throw Error('TEST_S1_INQUIRY_ORIGINAL_MISSING');

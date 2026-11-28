@@ -2,7 +2,7 @@ import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public
 import {randomUUID} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
-import {sql,full,withSession,withRequest,createFixture} from './replayHarness';
+import {enableOutlookTestFixture,sql,full,withSession,withRequest,createFixture} from './replayHarness';
 import {customerFixture,readyInvoiceOrder} from './orderFixture';
 import {storeIntakeGoodsPhoto} from './photoFixture';
 import {requestMailStep} from './requestMailStep';
@@ -44,6 +44,7 @@ it('W-EINGANG E5 rereads the canonical overdue task, sends one real original PDF
  expect(await withSession(full,()=>getIntakeTaskAction({taskId:task.id}))).toMatchObject({code:'OK',task:{faellig_am:reread.quote.lifecycle?.followupAt,status:'offen'}});
 });
 it('W-EINGANG E1 explicit search keeps two Müller customers unassigned until a real choice and preserves the original on retry',async()=>{
+ await enableOutlookTestFixture();
  const ids=[await customerFixture('S12 Müller Ulm'),await customerFixture('S12 Müller Ehingen')],sender='TEST-mueller-'+randomUUID()+'@example.invalid';
  // Explicit synthetic ambiguous master data: shared family/business mailbox.
  for(const [index,id] of ids.entries())await sql`UPDATE public.customers SET name='TEST Müller',company_name='TEST Müller',email=${sender},city=${index===0?'Ulm':'Ehingen'},zip_code=${index===0?'89073':'89584'} WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${id}`;

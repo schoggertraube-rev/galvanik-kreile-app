@@ -99,10 +99,10 @@ it('ordnet die erkannten Positionen nur ihrer gespeicherten Rechnungsseite zu',a
   if(erfasst.code!=='OK')throw Error('TEST_I3_H8_RECHNUNG:'+erfasst.code);
   rechnungen.push(erfasst.invoice.id);
   const gelesen=await lese(erfasst.invoice.id);
-  expect(gelesen).toMatchObject({rechnungId:erfasst.invoice.id,belegart:'lieferantenrechnung',
+  expect(gelesen).toMatchObject({rechnungId:erfasst.invoice.id,belegart:'lieferantenrechnung',seiten:{von:seite,bis:seite},
    positionen:[{positionKey:'p'+seite,lieferantenArtikelNr:'TEST-ZEILE-'+seite}]});
  }
- expect(await lese()).toMatchObject({belegart:'lieferschein',rechnungId:null});
+ expect(await lese()).toMatchObject({belegart:'lieferschein',rechnungId:null,seiten:null});
  // Earlier OCR outputs had only the table and row. A stored correction must outlive the page lookup.
  await sql`UPDATE public.intake_suggestion SET fundstelle=fundstelle-'page',
   wert=CASE WHEN wert->>'positionKey'='p2' THEN jsonb_set(wert,'{bezeichnung}','"TEST gespeicherte Korrektur"') ELSE wert END
