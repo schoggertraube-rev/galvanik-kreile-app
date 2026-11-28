@@ -43,6 +43,48 @@ it('S10 group confirmation reads zero, one and two real members with the same cu
  expect(changed.data.shipmentGroups[0].version).not.toBe(group.version);
  expect(group.members.find(row=>row.orderId===b.orderId)?.trackingNumber).toBe(null);
  expect(changed.data.shipmentGroups[0].members.find(row=>row.orderId===b.orderId)?.trackingNumber).toBe(single.trackingNumber);
+ const widerspruch=randomUUID();
+ expect(await withSession(login,()=>saveManualTrackingAction({
+  orderId:a.orderId,shipmentId:single.shipmentId,expectedUpdatedAt:changed.data.shipments[0].updatedAt,
+  trackingNumber:single.trackingNumber+'-TEST',allowFormatMismatch:true,reason:'TEST abweichende Nummer',clientEventId:widerspruch,
+ }))).toMatchObject({code:'CONFLICT',reason:'SHIPMENT_CHANGED'});
+ expect(await withSession(login,()=>getManualShippingAction({orderId:a.orderId}))).toMatchObject({
+  code:'OK',data:{shipmentGroups:[{version:changed.data.shipmentGroups[0].version}]},
+ });
+
+ const weitereBestellung=await readyOrderForInvoice('TEST B7L-1 Erweiterung','shipping',a.customerId);
+ const nachtrag=await withSession(login,()=>saveManualTrackingAction({
+  orderId:a.orderId,shipmentId:single.shipmentId,expectedUpdatedAt:changed.data.shipments[0].updatedAt,
+  trackingNumber:single.trackingNumber,allowFormatMismatch:false,reason:null,clientEventId:randomUUID(),
+  withOrder:{orderId:weitereBestellung.orderId,shipmentId:null,expectedUpdatedAt:null},
+ }));
+ expect(nachtrag).toMatchObject({code:'OK',receipt:{sendungId:group.id}});
+ if(nachtrag.code!=='OK')throw Error('TEST_B7L1_GRUPPE_NICHT_ERWEITERT');
+ const erweiterteGruppe=await withSession(login,()=>getManualShippingAction({orderId:weitereBestellung.orderId}));
+ if(erweiterteGruppe.code!=='OK')throw Error('TEST_B7L1_ERWEITERUNG_NICHT_GEFUNDEN');
+ expect(erweiterteGruppe).toMatchObject({code:'OK',data:{shipmentGroups:[{id:group.id,members:expect.arrayContaining([
+  expect.objectContaining({orderId:a.orderId}),expect.objectContaining({orderId:b.orderId}),
+  expect.objectContaining({orderId:weitereBestellung.orderId}),
+ ])}]}});
+
+ const c=await readyOrderForInvoice('TEST B7L-1 andere Gruppe C','shipping',a.customerId);
+ const d=await readyOrderForInvoice('TEST B7L-1 andere Gruppe D','shipping',a.customerId);
+ const andereNummer=await manualTrackingFixture(c.orderId);
+ const andereGruppe=await withSession(login,()=>saveManualTrackingAction({
+  orderId:c.orderId,shipmentId:andereNummer.shipmentId,expectedUpdatedAt:andereNummer.updatedAt,
+  trackingNumber:andereNummer.trackingNumber,allowFormatMismatch:false,reason:null,clientEventId:randomUUID(),
+  withOrder:{orderId:d.orderId,shipmentId:null,expectedUpdatedAt:null},
+ }));
+ expect(andereGruppe).toMatchObject({code:'OK',receipt:{sendungId:expect.any(String)}});
+ if(andereGruppe.code!=='OK')throw Error('TEST_B7L1_ZWEITE_GRUPPE_FEHLT');
+ expect(await withSession(login,()=>saveManualTrackingAction({
+  orderId:a.orderId,shipmentId:single.shipmentId,expectedUpdatedAt:nachtrag.receipt.updatedAt,
+  trackingNumber:single.trackingNumber,allowFormatMismatch:false,reason:null,clientEventId:randomUUID(),
+  withOrder:{orderId:c.orderId,shipmentId:andereNummer.shipmentId,expectedUpdatedAt:andereGruppe.receipt.updatedAt},
+ }))).toMatchObject({code:'CONFLICT',reason:'SHIPMENT_CHANGED'});
+ expect(await withSession(login,()=>getManualShippingAction({orderId:a.orderId}))).toMatchObject({
+  code:'OK',data:{shipmentGroups:erweiterteGruppe.data.shipmentGroups},
+ });
 });
 
 it('A10-1/3 a label without a secured tracking receipt cannot release the actual goods',async()=>{
@@ -63,6 +105,41 @@ it('A10-1/3 a label without a secured tracking receipt cannot release the actual
  expect(await withSession(full,()=>getLiveOrderCardAction({orderId:order.orderId}))).toMatchObject({code:'OK',data:{card:{station:'fertig',version:order.version}}});
  expect(await sql`SELECT status,shipped_at FROM public.shipments WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${shipmentId}::uuid`).toEqual([{status:'created',shipped_at:null}]);
  expect(await sql`SELECT count(*)::integer AS n FROM public.events WHERE tenant_id=${KREILE_TENANT_SLUG} AND order_id=${order.orderId}`).toEqual(before);
+});
+
+it('B7L-1: Eine quittierte Sendungsnummer lässt den bezahlten Auftrag erst nach der Herausgabe aus Dein Tag verschwinden',async()=>{
+ const order=await readyInvoiceOrder('TEST B7L-1 bezahlter Versand','shipping');
+ const {confirmPaymentAction}=await import('@/app/actions/payments.actions');
+ const {getLiveOrderCardAction}=await import('@/app/actions/orders.actions');
+ const {recordGoodsOutAction}=await import('@/app/actions/goodsOut.actions');
+ const {getComplaints}=await import('@/app/actions/complaints.actions');
+ const {getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');
+ const {resolveAuthorization}=await import('@/lib/server/authorization');
+ const {readTodayDashboard}=await import('@/lib/server/todayDashboard');
+ const {readBetriebsruheInTransaction}=await import('@/modules/fundament/server-public');
+ expect(await withSession(full,()=>confirmPaymentAction({
+  invoiceId:order.invoice.invoiceId,amount:order.invoice.grossAmountCents,method:'ueberweisung',expectedVersion:0,clientEventId:randomUUID(),
+ }))).toMatchObject({code:'OK'});
+ const card=await withSession(full,()=>getLiveOrderCardAction({orderId:order.orderId}));
+ if(card.code!=='OK'||!card.data.card.dueAt)throw Error('TEST_B7L1_AUFTRAG_FEHLT');
+ const readAt=new Date(`${card.data.card.dueAt.slice(0,10)}T12:00:00Z`);
+ readAt.setUTCDate(readAt.getUTCDate()+1);
+ const read=()=>withSession(full,async()=>{
+  const auth=await resolveAuthorization();if(!auth.ok)throw Error('TEST_B7L1_ANMELDUNG_FEHLT');
+  return readTodayDashboard(auth.data,getComplaints,getQuoteFollowupsForTodayAction,readBetriebsruheInTransaction,readAt);
+ });
+ const key=`order:${order.orderId}:finished_waiting:finished_overdue`;
+ const tracking=await manualTrackingFixture(order.orderId);
+ expect((await read()).items).toEqual(expect.arrayContaining([expect.objectContaining({key})]));
+ expect(await withSession(full,()=>recordGoodsOutAction({
+  orderId:order.orderId,mode:'versand',expectedVersion:card.data.card.version,clientEventId:randomUUID(),
+ }))).toMatchObject({code:'OK'});
+ expect(await sql`SELECT event_type FROM public.events WHERE tenant_id=${tenant} AND id=${tracking.eventId}`)
+  .toEqual([{event_type:'SHIPMENT_MANUAL_TRACKING_SET_V1'}]);
+ expect(await sql`SELECT status,tracking_number,shipped_at IS NOT NULL AS handed_over
+  FROM public.shipments WHERE tenant_id=${tenant} AND id=${tracking.shipmentId}::uuid`)
+  .toEqual([{status:'shipped',tracking_number:tracking.trackingNumber,handed_over:true}]);
+ expect((await read()).items.some(item=>item.key===key)).toBe(false);
 });
 
 it('A10-3b empty tracking format accepts a real nonempty number and retains the original across reload and actor-bound retry',async()=>{
@@ -116,7 +193,8 @@ it('V13–V16 actual manual tracking keeps shipment, actor and history across re
  const invalid={...input,shipmentId:randomUUID(),trackingNumber:'BAD',clientEventId:randomUUID()};
  expect(await withSession(full,()=>saveManualTrackingAction(invalid))).toMatchObject({code:'VALIDATION_ERROR',reason:'TRACKING_FORMAT_CONFIRMATION_REQUIRED'});
  expect(await sql`SELECT count(*)::integer AS n FROM public.shipments WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${invalid.shipmentId}::uuid`).toEqual([{n:0}]);
- expect(await withSession(full,()=>saveManualTrackingAction({...invalid,allowFormatMismatch:true}))).toMatchObject({code:'OK',receipt:{formatOverride:true}});
+ expect(await withSession(full,()=>saveManualTrackingAction({...invalid,allowFormatMismatch:true}))).toMatchObject({code:'VALIDATION_ERROR',reason:'TRACKING_FORMAT_CONFIRMATION_REQUIRED'});
+ expect(await withSession(full,()=>saveManualTrackingAction({...invalid,allowFormatMismatch:true,reason:'TEST Nummer vom Etikett'}))).toMatchObject({code:'OK',receipt:{formatOverride:true}});
  const duplicate={...input,shipmentId:randomUUID(),clientEventId:randomUUID()};
  expect(await withSession(full,()=>saveManualTrackingAction(duplicate))).toMatchObject({code:'CONFLICT',reason:'TRACKING_ALREADY_ASSIGNED',shipmentId:input.shipmentId});
  const correction={...input,expectedUpdatedAt:saved.receipt.updatedAt,trackingNumber:'TEST-0002',clientEventId:randomUUID()};

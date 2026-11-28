@@ -26,6 +26,19 @@ export const DISPATCH_BOARD_COPY = {
 } as const;
 export const MANUAL_SHIPPING_FIELDS={name:'Name / Firma',street:'Straße',houseNumber:'Hausnummer',zipCode:'PLZ',city:'Ort',country:'Land',phone:'Telefon',email:'E-Mail',reference:'Referenz'} as const;
 export const MANUAL_SHIPPING_HANDOVER_LABEL='Paket mit manuell übernommener Sendungsnummer übergeben';
+export const GOODS_OUT_DIALOG_COPY = {
+  paymentMissing: 'Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.',
+  handoverModeMissing: 'Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.',
+} as const;
+export const MANUAL_SHIPPING_DIALOG_COPY = {
+  number: 'Sendungsnummer',
+  parcel: 'Sendung',
+  chooseParcel: 'Wähle die Sendung.',
+  copyData: 'Daten kopieren',
+  weight: 'Gewicht',
+  reason: 'Grund',
+  sent: 'Versendet',
+} as const;
 export const MANUAL_SHIPPING_COPY={
  SHIPPING_FORBIDDEN:'Du hast für diesen Versand keine Freigabe.',ORDER_ID_INVALID:'Wähle den Auftrag erneut.',ORDER_NOT_FOUND:'Der Auftrag ist nicht verfügbar. Lade ihn erneut.',
  ORDER_NOT_SHIPPING:'Dieser Auftrag wird abgeholt. Öffne die Abholkarte.',SHIPPING_SETTINGS_MISSING:'Trag den Versanddienst in den Einstellungen ein.',

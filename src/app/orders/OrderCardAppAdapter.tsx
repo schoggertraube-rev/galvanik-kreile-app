@@ -17,6 +17,8 @@ import {
   setInvoiceItemPricesAction,
 } from "@/app/actions/invoices.actions";
 import { recordGoodsOutAction } from "@/app/actions/goodsOut.actions";
+import type { ShipmentGroupInput } from "@/lib/domain/shipmentGroupContract";
+import { MANUAL_SHIPPING_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
 import { generateOrderLabel } from "@/app/actions/pdf.actions";
 import { getActiveCatalogAction } from "@/app/actions/catalog.actions";
 import {
@@ -27,9 +29,11 @@ import {
   reopenFrozenOrderAction,
   getExtraWorkMasterDataAction,
   getLiveOrderCardAction,
+  getManualShippingAction,
   getOrderFrozenReceiptAction,
   setOrderItemFinishedAction,
   recordOrderLabelPrintAction,
+  saveManualTrackingAction,
   transitionWareneingangToGalvanikAction,
 } from "@/app/actions/orders.actions";
 import {
@@ -76,6 +80,14 @@ type Snapshot = {
   master: ExtraWorkMasterData | null;
   payment: OrderPaymentState | null;
   catalog: NonNullable<OrderCardModel["catalog"]>;
+};
+type ManualShippingPort = NonNullable<OrderCardActionPorts["manualShipping"]>;
+type PendingManualShipment = {
+  key: string;
+  shipmentId: string;
+  trackingClientEventId: string;
+  trackingSaved: boolean;
+  confirmation?: ShipmentGroupInput | "order";
 };
 
 type OrderCardLoadCode =
@@ -314,6 +326,7 @@ export function OrderCardAppAdapter({
   } | null>(null);
   const [agreementMessage, setAgreementMessage] = useState<string | null>(null);
   const requests = useRef<Record<string, string>>({});
+  const pendingManualShipment = useRef<PendingManualShipment | null>(null);
   const [invoiceCorrectionDialog,setInvoiceCorrectionDialog]=useState<{orderId:string;expectedVersion:number;orderNumber:string}|null>(null);
   const invoiceCorrectionInFlight=useRef(false);
   const labelPrintInFlight = useRef(false);
@@ -832,6 +845,90 @@ export function OrderCardAppAdapter({
     },
     [fail, load, orderId, snapshot, success],
   );
+  const readManualShipment = useCallback<ManualShippingPort["read"]>(async () => {
+    try {
+      const result = await getManualShippingAction({ orderId });
+      return result.code === "OK" ? result : { code: "ERROR", message: result.message };
+    } catch {
+      return { code: "ERROR", message: MANUAL_SHIPPING_COPY.MANUAL_SHIPPING_READ_FAILED };
+    }
+  }, [orderId]);
+
+  const sendManualShipment = useCallback<ManualShippingPort["send"]>(async (input, agreement) => {
+    const key = JSON.stringify([orderId, input, agreement?.id, agreement?.version]);
+    if (pendingManualShipment.current?.key !== key) {
+      pendingManualShipment.current = {
+        key,
+        shipmentId: input.shipmentId ?? crypto.randomUUID(),
+        trackingClientEventId: crypto.randomUUID(),
+        trackingSaved: false,
+      };
+    }
+    const pending = pendingManualShipment.current;
+    try {
+      if (!pending.trackingSaved && input.trackingNumber !== input.storedTrackingNumber) {
+        const saved = await saveManualTrackingAction({
+          orderId,
+          shipmentId: pending.shipmentId,
+          expectedUpdatedAt: input.expectedUpdatedAt,
+          trackingNumber: input.trackingNumber,
+          reason: input.reason,
+          allowFormatMismatch: input.allowFormatMismatch,
+          clientEventId: pending.trackingClientEventId,
+        });
+        if (saved.code !== "OK") {
+          return { code: "reason" in saved && saved.reason === "TRACKING_FORMAT_CONFIRMATION_REQUIRED" ? "FORMAT" : "ERROR", message: saved.message };
+        }
+      }
+      pending.trackingSaved = true;
+
+      if (!pending.confirmation) {
+        const fresh = await readManualShipment();
+        if (fresh.code !== "OK") return fresh;
+        const group = fresh.data.shipmentGroups.find((candidate) =>
+          candidate.members.some((row) => row.shipmentId === pending.shipmentId && row.orderId === orderId),
+        );
+        if (!group || (input.groupId && group.id !== input.groupId)) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+
+        const orders = new Map(group.members.map((row) => [row.orderId, row.orderVersion]));
+        const matchesOrderSet = orders.size === Object.keys(input.groupOrderVersions).length
+          && [...orders].every(([memberId, version]) => input.groupOrderVersions[memberId] === version);
+        const hasNumber = group.members.some((row) => row.trackingNumber === input.trackingNumber);
+        const conflictingNumber = group.members.some((row) => row.trackingNumber && row.trackingNumber !== input.trackingNumber);
+        if (!matchesOrderSet || !hasNumber || conflictingNumber) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+
+        const openParcels = fresh.data.shipments.filter((row) => row.status === "pending" || row.status === "created");
+        pending.confirmation = orders.size === 1 && openParcels.length === 1 && group.members.every((row) => !row.sendungId) ? "order" : {
+          orderId,
+          groupId: group.id,
+          expectedGroupVersion: group.version,
+          clientEventId: crypto.randomUUID(),
+          members: [...orders].map(([memberId, expectedVersion]) => ({
+            orderId: memberId,
+            expectedVersion,
+            ...(memberId === orderId && agreement ? { agreement: { id: agreement.id, version: agreement.version, type: agreement.type } } : {}),
+          })),
+        };
+      }
+
+      if (pending.confirmation === "order") {
+        const completed = await onRecordGoodsOut("versand", agreement);
+        if (!completed) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
+        pendingManualShipment.current = null;
+        return { code: "OK", completed };
+      }
+
+      const result = await recordGoodsOutAction(pending.confirmation);
+      if (result.code !== "OK") return { code: "ERROR", message: result.message };
+      const completed = result.receipt.shipments.some((row) => row.orderId === orderId && row.goodsOutEventId !== null);
+      pendingManualShipment.current = null;
+      await load(true);
+      return { code: "OK", completed };
+    } catch {
+      return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
+    }
+  }, [load, onRecordGoodsOut, orderId, readManualShipment]);
+
   const onSaveContent = useCallback(async (input: Parameters<NonNullable<OrderCardActionPorts["onSaveContent"]>>[0]) => {
     if (!snapshot) return;
     setFeedback({ kind: "submitting", message: "Auftragsinhalt wird sicher gespeichert." });
@@ -1050,6 +1147,7 @@ export function OrderCardAppAdapter({
       onIssueInvoice,
       onConfirmPayment,
       onRecordGoodsOut,
+      manualShipping: { read: readManualShipment, send: sendManualShipment },
       onPrintLabel,
       onReload: async () => {
         await load();
@@ -1067,6 +1165,8 @@ export function OrderCardAppAdapter({
     onIssueInvoice,
     onPrintLabel,
     onRecordGoodsOut,
+    readManualShipment,
+    sendManualShipment,
     onSaveContent,
     onToggleItemFinished,
     orderId,
