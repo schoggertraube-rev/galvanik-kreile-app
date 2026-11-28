@@ -37,6 +37,11 @@ const ORDER = "order-goods-out";
 const INVOICE = "44444444-4444-4444-8444-444444444444";
 const OCCURRED_AT = "2026-09-09T10:15:00.000Z";
 const trackedParcel = { id: "66666666-6666-4666-8666-666666666666", tracked: true };
+const releaseAgreement = {
+  id: "77777777-7777-4777-8777-777777777777",
+  type: "ausgabe_ohne_zahlung",
+  version: 1,
+} as const;
 
 const authorization = {
   ok: true as const,
@@ -180,6 +185,7 @@ function configureSuccess(options: {
   invoiceIssued?: boolean;
   parcels?: ReadonlyArray<{ id: string; tracked: boolean }>;
   foreignItem?: boolean;
+  releaseOnAgreement?: boolean;
 } = {}) {
   const mode = options.mode ?? "versand";
   const paymentMode = options.paymentMode ?? "vorkasse";
@@ -200,10 +206,28 @@ function configureSuccess(options: {
     // Synthetic SQL fixture: no pending invoice reissue in these output cases.
     if (text.includes("payload ? 'reissue'")) return Promise.resolve([]);
     if (text.includes("FROM public.complaints")) return Promise.resolve([{batch_order_id:ORDER,records:[]}]);
+    if (text.includes("FROM public.customer_agreements")) return Promise.resolve(options.releaseOnAgreement ? [{
+      id: releaseAgreement.id, version: releaseAgreement.version, typ: releaseAgreement.type,
+      tenant_id: KREILE_TENANT_SLUG, customer_id: finishedOrder.customer_id, order_id: ORDER,
+      position: 1, bezeichnung: "Rechnung folgt", wert: null, ziel_tage: null, geld: true,
+      hinweis: false, gueltig_bis: null, grund: "TEST Versandabsprache",
+      created_at: OCCURRED_AT, created_by_name: null,
+    }] : []);
     if (text.includes("FROM public.events")) {
       eventReads += 1;
+      const event = invoiceIssued ? eventRow(mode, paymentMode, paymentStatus) : eventRowV2(mode);
+      const readback = options.releaseOnAgreement ? {
+        ...event,
+        event_schema_version: 3,
+        event_type: "ORDER_PICKED_UP_V3",
+        payload: {
+          orderId: ORDER, mode, orderVersion: 4, paymentMode, gateAllowed: true,
+          agreementId: releaseAgreement.id, agreementType: releaseAgreement.type,
+          agreementVersion: releaseAgreement.version, settlement: "invoice",
+        },
+      } : event;
       return Promise.resolve(eventReads === 1 ? [] : [{
-        ...(invoiceIssued ? eventRow(mode, paymentMode, paymentStatus) : eventRowV2(mode)),
+        ...readback,
         ...(options.malformedReadback ? { aggregate_version: 5 } : {}),
       }]);
     }
@@ -418,6 +442,24 @@ describe("recordGoodsOut", () => {
     await expect(recordGoodsOut(input)).resolves.toEqual({
       code: "VALIDATION_ERROR",
       message: "Sendungsnummer fehlt – trag sie ein",
+    });
+    expect(execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n")).not.toContain("UPDATE public");
+  });
+
+  it("bucht den Versand bei wirksamer Absprache nur ohne offenes Paket ungekennzeichnet", async () => {
+    configureSuccess({ parcels: [], paymentStatus: "offen", releaseOnAgreement: true });
+    await expect(recordGoodsOut({ ...input, agreement: releaseAgreement })).resolves.toMatchObject({
+      code: "OK",
+      receipt: { mode: "versand", agreement: releaseAgreement, settlement: "invoice" },
+    });
+    const booked = execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n");
+    expect(booked).toContain("UPDATE public.orders");
+    expect(booked).not.toContain("UPDATE public.shipments");
+
+    execute.mockReset();
+    configureSuccess({ parcels: [{ ...trackedParcel, tracked: false }], paymentStatus: "offen", releaseOnAgreement: true });
+    await expect(recordGoodsOut({ ...input, agreement: releaseAgreement })).resolves.toMatchObject({
+      code: "VALIDATION_ERROR", message: "Sendungsnummer fehlt – trag sie ein",
     });
     expect(execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n")).not.toContain("UPDATE public");
   });
