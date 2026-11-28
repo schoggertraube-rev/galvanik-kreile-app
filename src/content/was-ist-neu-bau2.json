@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-28",
+    "pr": 371,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Mit der Absprache „Rechnung folgt“ kannst du Ware als versendet buchen, wenn keine Pakete offen sind."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
     "pr": 367,
     "seite": "auftraege",
     "ziel": "/orders",

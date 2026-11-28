@@ -1098,22 +1098,31 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
         }
       }
 
-      if(input.mode==='versand'){
-        if(!selection){
-          const tracked=await tx.execute<{id:string}>(sql`SELECT shipment.id::text
-            FROM public.shipments shipment WHERE shipment.tenant_id=${tenantId}
-              AND shipment.order_id=${order.id} AND ${manualTrackingParcelPredicate()}
-            ORDER BY shipment.id FOR UPDATE OF shipment`);
-          if(!tracked.length)return {code:'VALIDATION_ERROR',message:MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
-          // Legacy whole-order release must never hide an unproven second parcel.
-          const outstanding=await tx.execute<{id:string}>(sql`SELECT shipment.id::text FROM public.shipments shipment
-            WHERE shipment.tenant_id=${tenantId} AND shipment.order_id=${order.id} AND shipment.status<>'cancelled'
-              AND shipment.shipped_at IS NULL AND NOT (${manualTrackingParcelPredicate()}) LIMIT 1`);
-          if(outstanding.length)return {code:'VALIDATION_ERROR',message:MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
-          const shared=await tx.execute<{id:string}>(sql`SELECT other.id::text FROM public.shipments own JOIN public.shipments other
-            ON other.tenant_id=own.tenant_id AND other.sendung_id=own.sendung_id AND other.order_id<>own.order_id
-            WHERE own.tenant_id=${tenantId} AND own.order_id=${order.id} AND own.status<>'cancelled' AND other.status<>'cancelled' LIMIT 1`);
-          if(tracked.length>1||shared.length)return {code:'CONFLICT',message:SHIPMENT_GROUP_COPY.confirmGroup};
+      let trackedParcelId: string | undefined;
+      if (input.mode === "versand" && !selection) {
+        const openParcels = await tx.execute<{id: string; tracked: boolean}>(sql`
+          SELECT shipment.id::text, (${manualTrackingParcelPredicate()}) IS TRUE AS tracked
+          FROM public.shipments shipment
+          WHERE shipment.tenant_id = ${tenantId} AND shipment.order_id = ${order.id}
+            AND shipment.status <> 'cancelled' AND shipment.shipped_at IS NULL
+          ORDER BY shipment.id FOR UPDATE OF shipment
+        `);
+        if (openParcels.some((parcel) => !parcel.tracked)
+          || (openParcels.length === 0 && agreement?.type !== "ausgabe_ohne_zahlung")) {
+          return {code: "VALIDATION_ERROR", message: MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
+        }
+        const parcel = openParcels[0];
+        if (parcel) {
+          const shared = await tx.execute<{id: string}>(sql`
+            SELECT other.id::text FROM public.shipments own JOIN public.shipments other
+              ON other.tenant_id = own.tenant_id AND other.sendung_id = own.sendung_id AND other.order_id <> own.order_id
+            WHERE own.tenant_id = ${tenantId} AND own.order_id = ${order.id}
+              AND own.status <> 'cancelled' AND other.status <> 'cancelled' LIMIT 1
+          `);
+          if (openParcels.length > 1 || shared.length) {
+            return {code: "CONFLICT", message: SHIPMENT_GROUP_COPY.confirmGroup};
+          }
+          trackedParcelId = parcel.id;
         }
       }
       // A partial parcel passes every gate but cannot create the final invoice.
@@ -1394,16 +1403,17 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
       if (input.collector) await writeGoodsOutCollector(tx, authorization.data, receipt, input.collector);
 
       if(selection)await handOverGroupParcels(tx,authorization.data,input,selection,receipt);
-      else if(input.mode==='versand'){
+      else if(trackedParcelId){
         // A typed manual-tracking receipt proves which parcels this real
         // physical release hands over. A label alone never reaches this code.
         const parcels=await tx.execute<{id:string;tracking_number:string;carrier:string}>(sql`
           UPDATE public.shipments shipment SET status='shipped',shipped_at=${receipt.occurredAt}::timestamptz,
             updated_at=${receipt.occurredAt}::timestamptz
           WHERE shipment.tenant_id=${tenantId} AND shipment.order_id=${order.id}
-            AND ${manualTrackingParcelPredicate()}
+            AND shipment.id=${trackedParcelId} AND ${manualTrackingParcelPredicate()}
           RETURNING shipment.id::text,shipment.tracking_number,shipment.carrier
         `);
+        if (parcels.length !== 1) throw new Error("GOODS_OUT_TRACKED_PARCEL_CHANGED");
         for(const parcel of parcels)await tx.execute(sql`
           INSERT INTO public.events(id,tenant_id,order_id,event_type,description,user_id,payload,status,
             client_event_id,event_schema_version,correlation_id,aggregate_version,station,created_at)

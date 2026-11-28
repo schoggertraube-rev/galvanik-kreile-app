@@ -415,6 +415,55 @@ describe("Orders V1.1 one-surface truth", () => {
   });
 });
 
+it.each([false, true])("bucht Versand auf Absprache nur ohne offenes Paket direkt (Paket: %s)", async (hasOpenParcel) => {
+  const agreement: NonNullable<OrderCardModel["agreement"]> = {
+    id: "11111111-1111-4111-8111-111111111111",
+    customerId: card.customerId, orderId: card.id, position: 1,
+    label: "Rechnung folgt", value: null, type: "ausgabe_ohne_zahlung",
+    targetDays: null, money: true, notice: false, validUntil: null,
+    reason: "TEST Absprache", version: 1, revokedAt: null, revokedBy: null,
+    revokeReason: null, createdAt: card.intakeAt, createdBy: null,
+  };
+  const read: NonNullable<OrderCardActionPorts["manualShipping"]>["read"] = async () => ({
+    code: "OK",
+    data: {
+      orderId: card.id, orderVersion: card.version,
+      fields: {
+        name: "TEST Kunde", street: null, houseNumber: null, zipCode: null, city: null,
+        country: null, phone: null, email: null, reference: null,
+      },
+      copyText: "", missing: [], physicallyReady: true, service: null,
+      numberHint: null, gaps: [], shipmentGroups: [],
+      shipments: hasOpenParcel ? [{
+        id: "TEST-P1", sendungId: null, carrier: null, status: "pending",
+        updatedAt: card.intakeAt, trackingNumber: null, weightKg: null,
+        labelUrl: null, trackingUrl: null,
+      }] : [],
+    },
+  });
+  const send = vi.fn();
+  const record = vi.fn(async () => true);
+  render(<OrderCardView
+    state={{ kind: "data", card: { ...card, station: "fertig", status: "fertig", handoverMode: "shipping", agreement } }}
+    actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null }, onRecordGoodsOut: record, manualShipping: { read, send } }}
+    onOpenCustomer={vi.fn()} onClose={vi.fn()}
+  />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Warenausgang" });
+  await within(dialog).findByLabelText("Sendungsnummer");
+  const submit = within(dialog).getByRole("button", { name: "Versendet · Rechnung folgt" });
+  if (hasOpenParcel) {
+    expect(submit).toBeDisabled();
+    expect(record).not.toHaveBeenCalled();
+  } else {
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(record).toHaveBeenCalledExactlyOnceWith("versand", agreement));
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("verlangt Sendung und Grund, bevor eine abweichende Nummer zum Versand gebucht wird", async () => {
   const send = vi.fn<NonNullable<OrderCardActionPorts["manualShipping"]>["send"]>()
     .mockResolvedValueOnce({ code: "FORMAT", message: "TEST Nummer weicht ab." })
