@@ -1,13 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {expect,it} from 'vitest';
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
-import {sql,full,withSession} from './replayHarness';
+import {enableOutlookTestFixture,sql,full,withSession} from './replayHarness';
 import {readyInvoiceOrder} from './orderFixture';
 import {installMailProvider} from './mailProvider';
 import {storeOrderPhoto} from './photoFixture';
 
 // Photo request by mail remains missing; the separate rework segment is not a full H7 PASS.
 it('H7 an actual complaint mail without photos cannot create a complaint or rework order and retains its original',async()=>{
+ await enableOutlookTestFixture();
  const order=await readyInvoiceOrder('H7');
  const {recordGoodsOutAction}=await import('@/app/actions/goodsOut.actions');
  const out=await withSession(full,()=>recordGoodsOutAction({orderId:order.orderId,mode:'abholung',expectedVersion:order.version,clientEventId:randomUUID()}));
