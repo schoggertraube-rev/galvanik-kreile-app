@@ -1,9 +1,10 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { KREILE_TENANT_SLUG } from '@/lib/tenant';
-import { sql, full, withSession, nativeFetch } from './replayHarness';
+import { sql, full, withSession, nativeFetch, enableOutlookTestFixture } from './replayHarness';
 
 export async function requestMailStep(chain:string) {
+  await enableOutlookTestFixture();
   const run = randomUUID();
   const graphId = 'TEST-'+chain+'-' + run;
   const internetId = '<TEST-H1-' + run + '@example.invalid>';
