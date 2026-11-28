@@ -75,7 +75,7 @@ test('Werkstatt-Puls stuft Versand am Fertigtermin ein und lässt die Lieferzusa
       })]) },
     });
   } finally {
-    await sql`UPDATE public.company_settings SET betriebsruhe = ${einstellungen.ruhe}::jsonb,
+    await sql`UPDATE public.company_settings SET betriebsruhe = ${einstellungen.ruhe}::text::jsonb,
       versandpuffer_arbeitstage = ${einstellungen.puffer}, termin_knapp_arbeitstage = ${einstellungen.knapp}
       WHERE tenant_id = ${mandant}`;
   }
