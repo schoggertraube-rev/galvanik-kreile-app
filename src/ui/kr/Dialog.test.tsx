@@ -28,6 +28,22 @@ it('gibt im Dock-Blatt dem sichtbaren Schließknopf den Fokus und schließt am G
   expect(geschlossen).toHaveBeenCalledOnce();
 });
 
+it('öffnet einen normalen Handy-Dialog als Blatt mit Schließknopf und Wischgriff',()=>{
+  const geschlossen=vi.fn();
+  render(<KrApp geraet="handy"><Dialog titel="Auftrag" onSchliessen={geschlossen}>
+    <p>TEST Auftragsdaten</p>
+  </Dialog></KrApp>);
+  const dialog=screen.getByRole('dialog',{name:'Auftrag'});
+  expect(dialog).toHaveAttribute('data-r53-form','blatt');
+  expect(within(dialog).getByRole('button',{name:'Schließen'})).toHaveFocus();
+  const griff=dialog.getElementsByClassName(glasStile.griff)[0];
+  expect(griff).toBeInstanceOf(HTMLElement);
+  Object.defineProperty(griff,'setPointerCapture',{value:vi.fn()});
+  fireEvent(griff,new MouseEvent('pointerdown',{bubbles:true,clientY:12}));
+  fireEvent(griff,new MouseEvent('pointerup',{bubbles:true,clientY:64}));
+  expect(geschlossen).toHaveBeenCalledOnce();
+});
+
 it('schließt nur das oberste Blatt und bringt den Fokus zum echten Auslöser zurück',()=>{
   const closed=vi.fn();
   function TestCard(){
