@@ -110,9 +110,13 @@ async function loginPin(page: Page, actor: (typeof ACTORS)[number], viewport: (t
   await page.goto("/start", { waitUntil: "domcontentloaded" });
   const userCard = page.getByTestId(`pin-user-card-${createPinLoginHandle(actor.id)}`);
   if (viewport.name === "mobile") {
-    const shortCode = page.getByRole("textbox", { name: PIN_LOGIN_COPY.kuerzelLabel, exact: true });
-    await shortCode.fill(actor.shortCode);
-    await shortCode.press("Enter");
+    const name = actor.key.charAt(0).toUpperCase() + actor.key.slice(1);
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await page.getByRole("button", { name: PIN_LOGIN_COPY.personWaehlen, exact: true })
+      .or(page.getByRole("button", { name: PIN_LOGIN_COPY.nichtDu(name), exact: true })).click();
+    const people = page.getByRole("dialog", { name: PIN_LOGIN_COPY.personenblatt });
+    await people.getByRole("button", { name, exact: true }).click();
+    await expect(people).toHaveCount(0);
     await expect(userCard).toHaveCount(0);
   } else {
     await userCard.click();

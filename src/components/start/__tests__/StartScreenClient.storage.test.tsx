@@ -1,7 +1,7 @@
 // Isolated rendering of the actual login consumer; the real PIN Action/Auth/DB
 // and native browser failures are covered by offline_login_storage.browser.
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {StartScreenClient} from '../StartScreenClient';
 import {OFFLINE_DEVICE_STATUS_COPY} from '@/ui/situationCatalog';
 const ports=vi.hoisted(()=>({pin:vi.fn(()=>new Promise(()=>{}))}));
@@ -21,16 +21,18 @@ it('shows the canonical storage warning while the PIN request still starts exact
  fireEvent.keyDown(window,{key:'4'});expect(ports.pin).toHaveBeenCalledTimes(1);
 });
 
-it.each(['g', 'g-1', 'g_1', 'g1000000'])('uses the existing login identity for mobile code %s', async (typedCode) => {
+it.each(['G', 'G-1', 'G_1', 'G1000000'])('ignores the stored short code %s when selecting a person', async (shortCode) => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('indexedDB', undefined);
   render(<StartScreenClient users={[{
-    loginHandle: 'TEST-mobile-handle', fullName: 'TEST Mobil', shortCode: typedCode.toUpperCase(),
+    loginHandle: 'TEST-mobile-handle', fullName: 'Mobil TEST', shortCode,
     designation: 'TEST', role: 'werkstatt', emailLoginAvailable: false,
   }]} />);
 
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: typedCode } });
-  for (const digit of '7654') fireEvent.keyDown(window, { key: digit });
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mobil' }));
+  for (const digit of '7654') fireEvent.click(screen.getByRole('button', { name: digit }));
 
   await waitFor(() => expect(ports.pin).toHaveBeenCalledExactlyOnceWith('TEST-mobile-handle', '7654'));
 });
