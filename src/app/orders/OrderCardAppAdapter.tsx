@@ -630,7 +630,13 @@ export function OrderCardAppAdapter({
     deliveryNoteInFlight.current = true;
     setFeedback({ kind: "idle", message: "" });
     try {
-      await openOrderPdfWindow(target, DELIVERY_NOTE_COPY.title, () => generateDeliveryNote(orderId));
+      const result = await generateDeliveryNote(orderId, { withResult: true });
+      if (result.code !== "OK") {
+        target.close();
+        setFeedback({ kind: "error", message: result.message });
+        return;
+      }
+      await openOrderPdfWindow(target, DELIVERY_NOTE_COPY.title, async () => result.pdfBase64);
     } catch {
       target.close();
       setFeedback({ kind: "error", message: DELIVERY_NOTE_COPY.unavailable });
