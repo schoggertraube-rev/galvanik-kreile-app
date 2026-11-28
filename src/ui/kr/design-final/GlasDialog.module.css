@@ -83,7 +83,7 @@
 .seitenebene .inhalt { flex: 1; padding: 0; }
 
 .griff { display: none; }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 519px) and (orientation: landscape) and (pointer: coarse) {
   .dialog[data-r53-form='blatt'] {
     margin: auto 0 0;
     padding-block-end: env(safe-area-inset-bottom);
@@ -169,6 +169,26 @@
   flex: none;
   padding: var(--r53-form-modal-head-padding);
   padding-block-end: max(var(--r53-form-modal-scroll-padding), env(safe-area-inset-bottom));
+}
+
+@media (max-width: 600px) and (pointer: coarse), (max-width: 1023px) and (max-height: 519px) and (orientation: landscape) and (pointer: coarse) {
+  .dialog[data-r53-form='blatt'] {
+    inset: 0;
+    margin: 0;
+    inline-size: 100%;
+    block-size: 100dvh;
+    max-block-size: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .dialog[data-r53-form='blatt'] .inhalt {
+    flex: 1;
+  }
+  .dialog[data-r53-form='blatt'] .inhalt:last-child {
+    padding-block-end: max(var(--r53-form-modal-scroll-padding), env(safe-area-inset-bottom));
+  }
 }
 
 .schliessen {
