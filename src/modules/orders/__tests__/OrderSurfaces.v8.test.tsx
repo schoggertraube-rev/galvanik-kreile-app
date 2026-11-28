@@ -480,6 +480,31 @@ it("verlangt Sendung und Grund, bevor eine abweichende Nummer zum Versand gebuch
   }), undefined);
 });
 
+it.each([
+  { entry: "Mehr", dialog: "Mehr zum Auftrag" },
+  { entry: "Ware raus", dialog: "Warenausgang" },
+])("öffnet den Lieferschein über $entry", async ({ entry, dialog }) => {
+  const onPrintDeliveryNote = vi.fn(async () => {});
+  const onRecordGoodsOut = vi.fn(async () => true);
+  render(<OrderCardView
+    state={{ kind: "data", card: { ...card, station: "fertig", handoverMode: "pickup" } }}
+    actions={{
+      ...actions,
+      goodsOut: { visible: true, enabled: true, reason: null },
+      onPrintDeliveryNote,
+      onRecordGoodsOut,
+    }}
+    onOpenCustomer={vi.fn()}
+    onClose={vi.fn()}
+  />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: entry })[0]!);
+  const sheet = await screen.findByRole("dialog", { name: dialog });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Lieferschein drucken" }));
+  expect(onPrintDeliveryNote).toHaveBeenCalledOnce();
+  expect(onRecordGoodsOut).not.toHaveBeenCalled();
+});
+
 it('opens complaint recording from the existing More menu for an eligible delivered order',async()=>{
  vi.stubGlobal('matchMedia',()=>({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
  try{

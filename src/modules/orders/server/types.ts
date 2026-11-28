@@ -205,6 +205,7 @@ export type OrderCardActionPorts = {
     send: (input: OrderCardShippingRequest, agreement?: OrderCardGoodsOutAgreement) => Promise<OrderCardShippingResult>;
   };
   onPrintLabel: () => void | Promise<void>;
+  onPrintDeliveryNote?: () => Promise<void>;
   onReload: () => void | Promise<void>;
 };
 export type OrderCardModel = {

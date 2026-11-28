@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-28",
+    "pr": 367,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Den Lieferschein öffnest du direkt im Auftragsmenü oder im Warenausgang."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
     "pr": 364,
     "seite": "auftraege",
     "ziel": "/orders",

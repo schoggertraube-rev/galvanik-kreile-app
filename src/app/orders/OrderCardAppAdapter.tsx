@@ -18,8 +18,8 @@ import {
 } from "@/app/actions/invoices.actions";
 import { recordGoodsOutAction } from "@/app/actions/goodsOut.actions";
 import type { ShipmentGroupInput } from "@/lib/domain/shipmentGroupContract";
-import { MANUAL_SHIPPING_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
-import { generateOrderLabel } from "@/app/actions/pdf.actions";
+import { DELIVERY_NOTE_COPY, MANUAL_SHIPPING_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
+import { generateDeliveryNote, generateOrderLabel } from "@/app/actions/pdf.actions";
 import { getActiveCatalogAction } from "@/app/actions/catalog.actions";
 import {
   assignOrderTaskAction,
@@ -261,20 +261,19 @@ function availability(
   return { visible, enabled, reason };
 }
 
-async function openOrderLabelPrintWindow(
-  orderId: string,
-  target: Window | null,
-  onAfterPrint: () => void,
+async function openOrderPdfWindow(
+  target: Window,
+  title: string,
+  readPdf: () => Promise<string>,
 ): Promise<void> {
-  if (!target) throw new Error("LABEL_PRINT_WINDOW_BLOCKED");
   target.opener = null;
-  target.document.title = "Laufzettel.pdf";
+  target.document.title = `${title}.pdf`;
   target.document.body.replaceChildren();
   target.document.body.style.margin = "0";
-  const base64 = await generateOrderLabel(orderId);
+  const base64 = await readPdf();
   if (!base64) throw new Error("LABEL_PDF_EMPTY");
   const frame = target.document.createElement("iframe");
-  frame.title = "Laufzettel";
+  frame.title = title;
   frame.style.border = "0";
   frame.style.width = "100%";
   frame.style.height = "100vh";
@@ -292,9 +291,7 @@ async function openOrderLabelPrintWindow(
   frame.src = `data:application/pdf;base64,${base64}`;
   target.document.body.append(frame);
   await loaded;
-  target.addEventListener("afterprint", onAfterPrint, { once: true });
   target.focus();
-  target.print();
 }
 
 export function OrderCardAppAdapter({
@@ -330,6 +327,7 @@ export function OrderCardAppAdapter({
   const [invoiceCorrectionDialog,setInvoiceCorrectionDialog]=useState<{orderId:string;expectedVersion:number;orderNumber:string}|null>(null);
   const invoiceCorrectionInFlight=useRef(false);
   const labelPrintInFlight = useRef(false);
+  const deliveryNoteInFlight = useRef(false);
   const load = useCallback(
     async (preserve = false): Promise<Snapshot | null> => {
       if (!preserve) setState({ kind: "loading" });
@@ -603,7 +601,9 @@ export function OrderCardAppAdapter({
       })();
     };
     try {
-      await openOrderLabelPrintWindow(orderId, target, onAfterPrint);
+      await openOrderPdfWindow(target, "Laufzettel", () => generateOrderLabel(orderId));
+      target.addEventListener("afterprint", onAfterPrint, { once: true });
+      target.print();
     } catch (error) {
       console.error("[ORDER_LABEL_PRINT_OPEN_FAILED]", {
         orderId,
@@ -618,6 +618,32 @@ export function OrderCardAppAdapter({
       });
     }
   }, [fail, load, orderId, snapshot, success]);
+  const onPrintDeliveryNote = useCallback(async () => {
+    if (deliveryNoteInFlight.current) return;
+
+    const target = window.open("", "_blank");
+    if (!target) {
+      setFeedback({ kind: "error", message: DELIVERY_NOTE_COPY.popupBlocked });
+      return;
+    }
+
+    deliveryNoteInFlight.current = true;
+    setFeedback({ kind: "idle", message: "" });
+    try {
+      const result = await generateDeliveryNote(orderId, { withResult: true });
+      if (result.code !== "OK") {
+        target.close();
+        setFeedback({ kind: "error", message: result.message });
+        return;
+      }
+      await openOrderPdfWindow(target, DELIVERY_NOTE_COPY.title, async () => result.pdfBase64);
+    } catch {
+      target.close();
+      setFeedback({ kind: "error", message: DELIVERY_NOTE_COPY.unavailable });
+    } finally {
+      deliveryNoteInFlight.current = false;
+    }
+  }, [orderId]);
   const onFreeze = useCallback(async () => {
     if (!snapshot) return;
     setFeedback({
@@ -1149,6 +1175,7 @@ export function OrderCardAppAdapter({
       onRecordGoodsOut,
       manualShipping: { read: readManualShipment, send: sendManualShipment },
       onPrintLabel,
+      onPrintDeliveryNote: hasArea("auftraege") ? onPrintDeliveryNote : undefined,
       onReload: async () => {
         await load();
       },
@@ -1164,6 +1191,7 @@ export function OrderCardAppAdapter({
     onHandoff,
     onIssueInvoice,
     onPrintLabel,
+    onPrintDeliveryNote,
     onRecordGoodsOut,
     readManualShipment,
     sendManualShipment,
