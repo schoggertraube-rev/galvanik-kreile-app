@@ -3,7 +3,7 @@ import "server-only";
 import {offlinePartition} from "./offlinePartition";
 import {createPinLoginHandle} from './pinLoginHandle';
 import {cookies} from 'next/headers';
-import {COOKIE_NAME,appSessionReadScope,getSecretKey,verifyAppSessionToken} from './appSession';
+import {appSessionReadScope,readAppSessionCredential} from './appSession';
 import type { SessionInactivity } from '@/lib/auth/sessionInactivity';
 
 import type {
@@ -98,11 +98,8 @@ export async function getAuthBootstrapState(): Promise<AuthBootstrapState> {
 /** Existing credential projection only; callers still resolve their own server rights. */
 export async function readCacheLoginScope():Promise<string|undefined>{
     try{
-      const credential=(await cookies()).get(COOKIE_NAME)?.value;
-      if(credential){
-        const result=verifyAppSessionToken(credential,getSecretKey());
-        if(result.ok)return appSessionReadScope(credential,result.session);
-      }
+      const result=readAppSessionCredential(await cookies());
+      if(result.ok)return appSessionReadScope(result.token,result.session);
     }catch(error){
       // No cookie/token details in diagnostics. Missing cache identity never
       // changes the independently resolved authorization or enables a cache.

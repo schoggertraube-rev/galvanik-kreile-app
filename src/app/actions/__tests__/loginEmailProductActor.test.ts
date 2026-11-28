@@ -4,6 +4,7 @@ import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 const ports = vi.hoisted(() => ({
   reportProductActorOperationalFailure: vi.fn(),
   resolveLoginIdentityByEmail: vi.fn(),
+  readLoginSessionSettings: vi.fn(),
   setAppSession: vi.fn(),
   clearAppSession: vi.fn(),
   recordUserLastSeenForLogin: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/lib/server/productActorReadiness", () => ({
 }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveLoginIdentityByEmail: ports.resolveLoginIdentityByEmail,
+  readLoginSessionSettings: ports.readLoginSessionSettings,
   hasAuthorizationArea: (identity: { areas?: string[] }, area: string) => identity.areas?.includes(area) ?? false,
 }));
 vi.mock("@/lib/server/appSession", () => ({
@@ -88,7 +90,8 @@ describe("developer email product login", () => {
         role: "developer",
         displayName: "Technical DB Name",
       }),
-        undefined,
+      undefined,
+      ports.readLoginSessionSettings,
     );
     expect(ports.revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
@@ -108,7 +111,11 @@ describe("developer email product login", () => {
     });
 
     await expect(login(formData())).rejects.toThrow("REDIRECT:/");
-    expect(ports.setAppSession).toHaveBeenCalledWith(expect.objectContaining({ role: "admin" }), undefined);
+    expect(ports.setAppSession).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "admin" }),
+      undefined,
+      ports.readLoginSessionSettings,
+    );
   });
 
   it("rejects an authenticated role without settings access", async () => {

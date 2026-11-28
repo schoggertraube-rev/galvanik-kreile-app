@@ -28,4 +28,22 @@ describe('session inactivity', () => {
     expect(() => readSessionInactivity(session, undefined)).toThrow('SESSION_INACTIVITY_SETTINGS_UNAVAILABLE');
     expect(sessionLayoutDevice(1100)).toBe('tablet');
   });
+
+  it('uses the configured mobile days with inactivity off by default', () => {
+    const day = 24 * 60 * minute;
+    const handset = { ...session, device: 'handy' as const, expiresAt: issuedAt + 40 * day };
+    expect(readSessionInactivity(handset, { minutes: 60 }).expiresAt).toBe(issuedAt + 30 * day);
+    const lastSeen = issuedAt + day;
+    const settings = { minutes: 60, devices: { handy: { angemeldet_bleiben_tage: 7 } } };
+    expect(readSessionInactivity({ ...handset, lastSeen }, settings).expiresAt).toBe(lastSeen + 7 * day);
+    expect(readSessionInactivity(handset, { minutes: 60, devices: { handy: { abmelden: true } } }).expiresAt)
+      .toBe(issuedAt + 60 * minute);
+  });
+
+  it('limits unreadable mobile settings to the desktop lifetime', () => {
+    const handset = { ...session, device: 'handy' as const, expiresAt: issuedAt + 1_000 * minute };
+    const settings = { minutes: 1_000, devices: { handy: { angemeldet_bleiben_tage: 'unknown' } } };
+    expect(readSessionInactivity(handset, settings).expiresAt).toBe(session.expiresAt);
+    expect(readSessionInactivity(handset, undefined).expiresAt).toBe(session.expiresAt);
+  });
 });

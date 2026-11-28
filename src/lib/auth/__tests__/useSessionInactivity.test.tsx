@@ -44,6 +44,19 @@ function enableOfflineView() {
   document.cookie = `kreile_offline_cache_scope=${sessionScope}; Path=/`;
 }
 
+it('keeps a mobile session open when its deadline exceeds one browser timer', async () => {
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(window, 'setTimeout');
+  const now = Date.now();
+  const minutes = 30 * 24 * 60;
+  const initial = { minutes, lastSeen: now, expiresAt: now + minutes * 60_000, serverAt: now, sessionScope };
+  const { result } = renderHook(() => useSessionInactivity(initial));
+  expect(timeout).toHaveBeenCalledWith(expect.any(Function), 2 ** 31 - 1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(result.current).toBe(false);
+  expect(ports.logout).not.toHaveBeenCalled();
+});
+
 it('keeps an old tab closed when another login replaces its marker during authorization', async () => {
   enableOfflineView();
   let authorize: (value: unknown) => void = () => {};

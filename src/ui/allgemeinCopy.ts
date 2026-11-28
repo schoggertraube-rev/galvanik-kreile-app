@@ -60,7 +60,14 @@ export const MAIL_RESEND_COPY={
  canceledTaskDescription:(invoice:string,customer:string,sentAt:string|null)=>'Kunde: '+customer+'\nRechnung: '+invoice+'\nSendezeit: '+(sentAt?new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'medium',timeZone:'Europe/Berlin'}).format(new Date(sentAt)):'nicht belegt'),
  canceled:(invoice:string)=>'Rechnung '+invoice+' ist storniert – Versand nicht mehr nötig'
 };
-export const MANAGED_USER_COPY={forbidden:"Nutzer dürfen nicht geändert werden."} as const;
+export const MANAGED_USER_COPY={
+  forbidden: "Nutzer dürfen nicht geändert werden.",
+  pinChange: (name: string) => `Neue PIN meldet ${name} auf allen Geräten ab.`,
+  handySignOut: (minutes: number) => `Handy nach ${minutes} Minuten ohne Bedienung abmelden`,
+  handyDuration: 'Handy bleibt angemeldet',
+  handyDays: 'Tage',
+  handyInvalid: 'Trag eine ganze Anzahl Tage ab 1 ein.',
+} as const;
 /** Owner 19.11.: literal vorfinal source copy, separate from frozen V45 flows. */
 export const VORFINAL_COPY = {
   "vorfinal.kopf.plus.label": "Neuer Eingang",

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ports = vi.hoisted(() => ({
   setAppSession: vi.fn(),
+  readLoginSessionSettings: vi.fn(),
   clearAppSession: vi.fn(),
   recordUserLastSeenForLogin: vi.fn(),
   bcryptCompare: vi.fn(),
@@ -10,6 +11,7 @@ const ports = vi.hoisted(() => ({
   runPinAttempt: vi.fn(),
   dbSelect: vi.fn(),
   dbUpdateWhere: vi.fn(),
+  dbUpdateReturning: vi.fn(),
 }));
 
 const dbUpdateSet = vi.fn(() => ({ where: ports.dbUpdateWhere }));
@@ -23,7 +25,12 @@ vi.mock("bcryptjs", () => ({
   default: { compare: ports.bcryptCompare, hash: ports.bcryptHash },
 }));
 vi.mock("@/lib/server/pinRateLimit", () => ({ runPinAttempt: ports.runPinAttempt }));
-vi.mock("@/lib/server/appSession", () => ({
+vi.mock("@/lib/server/authorization", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/authorization")>()),
+  readLoginSessionSettings: ports.readLoginSessionSettings,
+}));
+vi.mock("@/lib/server/appSession", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/appSession")>()),
   APP_TENANT_ID: KREILE_TENANT_SLUG,
   clearAppSession: ports.clearAppSession,
   setAppSession: ports.setAppSession,
@@ -86,7 +93,8 @@ describe("loginWithPin() active app user security", () => {
       async (_operatorId: string, verifyPin: (tx:unknown) => Promise<boolean>) =>
         (await verifyPin((await import("@/db")).db)) ? { status: "valid" } : { status: "invalid" },
     );
-    ports.dbUpdateWhere.mockResolvedValue(undefined);
+    ports.dbUpdateWhere.mockReturnValue({ returning: ports.dbUpdateReturning });
+    ports.dbUpdateReturning.mockResolvedValue([{ id: "synthetic-phillip-id" }]);
     ports.setAppSession.mockResolvedValue(undefined);
     ports.clearAppSession.mockResolvedValue(undefined);
     ports.recordUserLastSeenForLogin.mockResolvedValue({ code: "OK", receipt: {}, replayed: false });
@@ -103,7 +111,8 @@ describe("loginWithPin() active app user security", () => {
       role: "werkstatt",
       tenantId: KREILE_TENANT_SLUG,
       userId: "synthetic-phillip-id",
-      }), undefined);
+      pinFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }), undefined, ports.readLoginSessionSettings);
   });
 
   it("clears the new session when last-seen confirmation fails", async () => {
@@ -133,6 +142,7 @@ describe("loginWithPin() active app user security", () => {
     await expect(loginWithPin(handleFor("synthetic-phillip-id"), "1234"))
       .resolves.toEqual({ ok: true, role: "werkstatt" });
     expect(ports.bcryptHash).toHaveBeenCalledWith("1234", 12);
+    expect(ports.dbUpdateReturning).toHaveBeenCalledWith({ id: "id" });
     expect(dbUpdateSet).toHaveBeenCalledWith({
       pinHash: "$2b$10$synthetic-migrated-hash",
       updatedAt: expect.any(Date),
@@ -164,6 +174,7 @@ describe("loginWithPin() active app user security", () => {
     expect(ports.setAppSession).toHaveBeenCalledWith(
       expect.objectContaining({ displayName: "Neue Nutzerin" }),
       undefined,
+      ports.readLoginSessionSettings,
     );
   });
 

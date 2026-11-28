@@ -26,6 +26,7 @@ import {
   setAppSession,
   SESSION_TTL_MS,
 } from "@/lib/server/appSession";
+import { pinCredentialFingerprint } from "@/lib/server/pinCredentialFingerprint";
 import type {PrivilegedTenantTransaction} from "@/lib/server/privilegedDb";
 import {trustedPinClientIp, runPinAttempt } from "@/lib/server/pinRateLimit";
 import {
@@ -34,6 +35,7 @@ import {
 } from "@/lib/server/pinLoginHandle";
 import {
   getAuthorizationActionGrants,
+  readLoginSessionSettings,
   resolveAuthorization,
 } from "@/lib/server/authorization";
 import { recordUserLastSeenForLogin } from "@/lib/server/userLastSeen";
@@ -136,19 +138,19 @@ async function verifyAndMigratePin(
   user: { id: string; pinHash: string | null },
   pin: string,
   tx:PrivilegedTenantTransaction,
-): Promise<boolean> {
+): Promise<string | null> {
   const storedHash=user.pinHash;
-  if (!storedHash) return false;
+  if (!storedHash) return null;
 
   if (storedHash.startsWith("$2")) {
-    return withPageReadPhase('auth.bcrypt',()=>bcrypt.compare(pin, storedHash));
+    return await withPageReadPhase('auth.bcrypt',()=>bcrypt.compare(pin, storedHash)) ? storedHash : null;
   }
 
-  if (storedHash !== pin) return false;
+  if (storedHash !== pin) return null;
 
   const hashed = await withPageReadPhase('auth.bcrypt',()=>bcrypt.hash(pin, 12));
   const updatedAt = new Date();
-  await tx
+  const changed = await tx
     .update(appUsers)
     .set({ pinHash: hashed, updatedAt })
     .where(
@@ -157,9 +159,10 @@ async function verifyAndMigratePin(
         eq(appUsers.tenantId, APP_TENANT_ID),
         eq(appUsers.pinHash, storedHash),
       ),
-    );
+    )
+    .returning({ id: appUsers.id });
 
-  return true;
+  return changed.length === 1 ? hashed : null;
 }
 
 /** Bounded identifiers only: no query, values, PIN, details or stack. */
@@ -219,6 +222,7 @@ export async function loginWithPin(
     const eligible=user!==undefined&&user!==null&&loginRole!==null&&user.tenantId===APP_TENANT_ID;
     const clientIp=process.env.VERCEL==='1'?trustedPinClientIp(await (await import('next/headers')).headers()):null;
 
+    const verifiedPin: { fingerprint: string | null } = { fingerprint: null };
     const pinAttempt = await withPageReadPhase('auth.tx',()=>runPinAttempt(
       eligible?user.id:null,
       async (tx) => {
@@ -227,7 +231,10 @@ export async function loginWithPin(
         // after obtaining that lock, never verify a previously read old PIN.
         const [current] = await tx.select({id:appUsers.id,pinHash:appUsers.pinHash})
           .from(appUsers).where(and(eq(appUsers.id,user.id),eq(appUsers.tenantId,APP_TENANT_ID),eq(appUsers.active,true)));
-        return current ? verifyAndMigratePin(current,pin,tx) : false;
+        const pinHash = current ? await verifyAndMigratePin(current, pin, tx) : null;
+        if (!pinHash) return false;
+        verifiedPin.fingerprint = pinCredentialFingerprint(pinHash);
+        return true;
       },
       clientIp,
     ));
@@ -242,7 +249,7 @@ export async function loginWithPin(
       return { ok: false, message: "Code falsch · bitte neu eingeben" };
     }
 
-    if(!eligible||loginRole===null)throw Error("PIN_IDENTITY_REQUIRED");
+    if(!eligible||loginRole===null||!verifiedPin.fingerprint)throw Error("PIN_IDENTITY_REQUIRED");
     const now = Date.now();
     await setAppSession({
       userId: user.id,
@@ -251,7 +258,8 @@ export async function loginWithPin(
       displayName: user.fullName,
       issuedAt: now,
       expiresAt: now + SESSION_TTL_MS,
-    }, tabletInput === 'tablet' ? tabletInput : undefined);
+      pinFingerprint: verifiedPin.fingerprint,
+    }, tabletInput === 'tablet' ? tabletInput : undefined, readLoginSessionSettings);
 
     const lastSeen = await withPageReadPhase('auth.last_seen',()=>recordUserLastSeenForLogin());
     if (lastSeen.code !== "OK") {
