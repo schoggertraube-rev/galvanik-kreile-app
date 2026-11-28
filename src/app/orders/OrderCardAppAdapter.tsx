@@ -106,12 +106,19 @@ class OrderCardLoadError extends Error {
 
 const ORDER_CARD_RESPONSE_TIMEOUT_MS = 10_000;
 
-async function waitForOrderCardResponse<T>(action: () => Promise<T>): Promise<T> {
+async function waitForOrderCardResponse<T>(
+  action: () => Promise<T>,
+  onLateSettlement?: () => void,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
+  const response = Promise.resolve().then(action);
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(reject, ORDER_CARD_RESPONSE_TIMEOUT_MS, new Error("ORDER_CARD_RESPONSE_TIMEOUT"));
+    timer = setTimeout(() => {
+      reject(new Error("ORDER_CARD_RESPONSE_TIMEOUT"));
+      if (onLateSettlement) void response.then(onLateSettlement, onLateSettlement);
+    }, ORDER_CARD_RESPONSE_TIMEOUT_MS);
   });
-  return await Promise.race([Promise.resolve().then(action), deadline]).finally(() => clearTimeout(timer));
+  return await Promise.race([response, deadline]).finally(() => clearTimeout(timer));
 }
 
 async function invokeOrderCardLoadStep<T>(
@@ -439,23 +446,44 @@ export function OrderCardAppAdapter({
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-  const reloadOnReconnect = useRef(false);
+  const interruption = useRef<{ pending: boolean; reloading: boolean } | null>(null);
   const reloadAfterInterruption = useCallback(async () => {
-    if (!reloadOnReconnect.current || !readServerReachability()) return;
-    reloadOnReconnect.current = false;
-    if (!await load(true)) reloadOnReconnect.current = true;
+    const refresh = interruption.current;
+    if (!refresh?.pending || refresh.reloading || !readServerReachability()) return;
+    refresh.reloading = true;
+    do {
+      refresh.pending = false;
+      const loaded = await load(true);
+      if (!refresh.pending) {
+        refresh.pending = !loaded;
+        break;
+      }
+    } while (interruption.current === refresh && readServerReachability());
+    refresh.reloading = false;
   }, [load]);
-  useEffect(() => subscribeServerReachability(() => void reloadAfterInterruption()), [reloadAfterInterruption]);
+  useEffect(() => {
+    interruption.current = { pending: false, reloading: false };
+    const unsubscribe = subscribeServerReachability(() => void reloadAfterInterruption());
+    return () => {
+      interruption.current = null;
+      unsubscribe();
+    };
+  }, [reloadAfterInterruption]);
   const submit = useCallback(async <T,>(action: () => Promise<T>, options?: {
     operation?: "responsibility";
     afterWrite?: boolean;
     queueOffline?: () => Promise<void>;
   }): Promise<T | undefined> => {
     const operation = options?.operation;
+    const refresh = interruption.current;
+    const requestReload = () => {
+      if (!refresh || interruption.current !== refresh) return;
+      refresh.pending = true;
+      void reloadAfterInterruption();
+    };
     const interrupted = () => {
       setFeedback({ kind: "error", message: ORDER_CARD_NETWORK_COPY.unknown, operation });
-      reloadOnReconnect.current = true;
-      void reloadAfterInterruption();
+      requestReload();
     };
     if (!readServerReachability()) {
       if (options?.afterWrite) interrupted();
@@ -463,7 +491,7 @@ export function OrderCardAppAdapter({
       return;
     }
     try {
-      return await waitForOrderCardResponse(action);
+      return await waitForOrderCardResponse(action, requestReload);
     } catch (error) {
       if (options?.queueOffline && !readServerReachability() &&
           !(error instanceof Error && error.message === "ORDER_CARD_RESPONSE_TIMEOUT")) {

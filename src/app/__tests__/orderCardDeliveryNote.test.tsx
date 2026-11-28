@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OrderCardActionPorts, OrderCardState } from "@/modules/orders/public";
 import { OrderCardAppAdapter } from "../orders/OrderCardAppAdapter";
 
-const ports = vi.hoisted(() => ({ load: vi.fn(), deliveryNote: vi.fn(), dueDate: vi.fn(), content: vi.fn() }));
+const ports = vi.hoisted(() => ({
+  load: vi.fn(),
+  deliveryNote: vi.fn(),
+  dueDate: vi.fn(),
+  content: vi.fn(),
+  confirmPayment: vi.fn(),
+  readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => ({ canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true }),
@@ -15,7 +22,10 @@ vi.mock("@/app/actions/orders.actions", () => ({
   changeOrderPromisedDueDateAction: ports.dueDate,
   changeOrderContentAction: ports.content,
 }));
-vi.mock("@/app/actions/payments.actions", () => ({ getOrderPaymentStateAction: async () => ({ code: "FORBIDDEN" }) }));
+vi.mock("@/app/actions/payments.actions", () => ({
+  getOrderPaymentStateAction: ports.readPayment,
+  confirmPaymentAction: ports.confirmPayment,
+}));
 vi.mock("@/app/actions/eingang.actions", () => ({}));
 vi.mock("@/app/actions/invoices.actions", () => ({}));
 vi.mock("@/app/actions/goodsOut.actions", () => ({}));
@@ -38,6 +48,8 @@ vi.mock("@/modules/orders/public", () => ({
     <button onClick={() => void actions.onPrintDeliveryNote?.()}>Lieferschein drucken</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onChangeDueDate?.("2026-12-03", "TEST")}>Termin speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
+    <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onConfirmPayment("bar")}>Zahlung bestätigen</button>
+    {state.card.payment.kind === "available" && <p>{state.card.payment.value.openAmountCents} Cent offen</p>}
   </>,
 }));
 
@@ -54,6 +66,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
@@ -101,4 +114,38 @@ it.each([
   expect(port.mock.calls[1][0]).toMatchObject({ clientEventId, expectedVersion: 1 });
   expect(await screen.findByText("TEST Stand geändert Der Auftrag wurde neu geladen.")).toBeVisible();
   expect(sessionStorage.getItem(storageKey)).toBeNull();
+});
+
+it.each([false, true])("liest nach verspäteter Zahlungsantwort erneut (erste Abfrage läuft: %s)", async (firstReadPending) => {
+  const payment = (openAmountCents: number) => ({ code: "OK", data: {
+    orderId, orderNumber: "TEST-1", orderVersion: 1, physicalStatus: "wareneingang",
+    mode: "rechnung", invoiceState: "issued",
+    payment: { invoiceId: "TEST-RECHNUNG", paymentVersion: 1, openAmountCents },
+  } });
+  const lateResponse = Promise.withResolvers<{ code: string }>();
+  const firstRead = Promise.withResolvers<ReturnType<typeof payment>>();
+  ports.readPayment.mockResolvedValueOnce(payment(10000)).mockImplementationOnce(() => firstRead.promise)
+    .mockResolvedValueOnce(payment(0));
+  ports.confirmPayment.mockReturnValueOnce(lateResponse.promise);
+
+  openCard();
+  await screen.findByText("10000 Cent offen");
+  vi.useFakeTimers();
+  const button = screen.getByRole("button", { name: "Zahlung bestätigen" });
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+
+  expect(screen.getByText("Ergebnis unklar")).toBeVisible();
+  expect(button).toBeEnabled();
+  expect(ports.readPayment).toHaveBeenCalledTimes(2);
+  if (!firstReadPending) await act(async () => firstRead.resolve(payment(10000)));
+  await act(async () => lateResponse.resolve({ code: "OK" }));
+  if (firstReadPending) {
+    expect(ports.readPayment).toHaveBeenCalledTimes(2);
+    await act(async () => firstRead.resolve(payment(10000)));
+  }
+
+  expect(screen.getByText("0 Cent offen")).toBeVisible();
+  expect(ports.confirmPayment).toHaveBeenCalledOnce();
+  expect(ports.readPayment).toHaveBeenCalledTimes(3);
 });
