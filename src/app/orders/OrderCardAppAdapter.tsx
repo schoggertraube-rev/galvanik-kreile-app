@@ -1,7 +1,8 @@
 "use client";
 import {captureDeviceReadFence,retainDevicePortResponse} from '@/lib/offline/devicePortRead';
 import {capturePendingItemFinished} from '@/lib/offline/pendingStore';
-import {readServerReachability} from '@/lib/offline/serverReachability';
+import { ORDER_CARD_NETWORK_COPY } from '@/ui/ordersCopy';
+import {readServerReachability, subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {invoiceSettingsCorrection} from '@/lib/client/invoiceSourceCorrection';
 import {E_INVOICE_CORRECTION_COPY} from '@/ui/situationCatalog';
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
@@ -103,12 +104,22 @@ class OrderCardLoadError extends Error {
   }
 }
 
+const ORDER_CARD_RESPONSE_TIMEOUT_MS = 10_000;
+
+async function waitForOrderCardResponse<T>(action: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(reject, ORDER_CARD_RESPONSE_TIMEOUT_MS, new Error("ORDER_CARD_RESPONSE_TIMEOUT"));
+  });
+  return await Promise.race([Promise.resolve().then(action), deadline]).finally(() => clearTimeout(timer));
+}
+
 async function invokeOrderCardLoadStep<T>(
   code: OrderCardLoadCode,
   action: () => Promise<T>,
 ): Promise<T> {
   try {
-    return await action();
+    return await waitForOrderCardResponse(action);
   } catch {
     throw new OrderCardLoadError(code);
   }
@@ -270,7 +281,7 @@ async function openOrderPdfWindow(
   target.document.title = `${title}.pdf`;
   target.document.body.replaceChildren();
   target.document.body.style.margin = "0";
-  const base64 = await readPdf();
+  const base64 = await waitForOrderCardResponse(readPdf);
   if (!base64) throw new Error("LABEL_PDF_EMPTY");
   const frame = target.document.createElement("iframe");
   frame.title = title;
@@ -322,7 +333,34 @@ export function OrderCardAppAdapter({
     agreement: CustomerAgreementRecord | null;
   } | null>(null);
   const [agreementMessage, setAgreementMessage] = useState<string | null>(null);
-  const requests = useRef<Record<string, string>>({});
+  type CardRequest = { clientEventId: string; expectedVersion: number };
+  const requests = useRef<Record<string, Record<string, CardRequest>>>({});
+  const requestId = useCallback((action: string, version = 0) => {
+    const cardRequests = requests.current[orderId] ??= {};
+    if (cardRequests[action]) return cardRequests[action];
+    const key = "karte:" + action + ":" + orderId;
+    let request: CardRequest = { clientEventId: crypto.randomUUID(), expectedVersion: version };
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(key) ?? "null") as CardRequest | null;
+      if (stored && typeof stored.clientEventId === "string" && Number.isSafeInteger(stored.expectedVersion)) request = stored;
+      sessionStorage.setItem(key, JSON.stringify(request));
+    } catch {
+      console.error("[ORDER_CARD_REQUEST_STORAGE_UNAVAILABLE]", { orderId, action });
+    }
+    cardRequests[action] = request;
+    return request;
+  }, [orderId]);
+  const forgetRequest = useCallback((action: string, id = requests.current[orderId]?.[action]?.clientEventId) => {
+    const cardRequests = requests.current[orderId];
+    if (cardRequests && cardRequests[action]?.clientEventId === id) delete cardRequests[action];
+    try {
+      const key = "karte:" + action + ":" + orderId;
+      const stored = JSON.parse(sessionStorage.getItem(key) ?? "null") as CardRequest | null;
+      if (stored?.clientEventId === id) sessionStorage.removeItem(key);
+    } catch {
+      console.error("[ORDER_CARD_REQUEST_STORAGE_UNAVAILABLE]", { orderId, action });
+    }
+  }, [orderId]);
   const pendingManualShipment = useRef<PendingManualShipment | null>(null);
   const [invoiceCorrectionDialog,setInvoiceCorrectionDialog]=useState<{orderId:string;expectedVersion:number;orderNumber:string}|null>(null);
   const invoiceCorrectionInFlight=useRef(false);
@@ -386,6 +424,7 @@ export function OrderCardAppAdapter({
           ? error.code
           : "ORDER_CARD_LOAD_UNEXPECTED";
         console.error("[ORDER_CARD_LOAD_ERROR]", { code, orderId });
+        if (preserve) return null;
         setSnapshot(null);
         setState({
           kind: "error",
@@ -400,8 +439,44 @@ export function OrderCardAppAdapter({
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+  const reloadOnReconnect = useRef(false);
+  const reloadAfterInterruption = useCallback(async () => {
+    if (!reloadOnReconnect.current || !readServerReachability()) return;
+    reloadOnReconnect.current = false;
+    if (!await load(true)) reloadOnReconnect.current = true;
+  }, [load]);
+  useEffect(() => subscribeServerReachability(() => void reloadAfterInterruption()), [reloadAfterInterruption]);
+  const submit = useCallback(async <T,>(action: () => Promise<T>, options?: {
+    operation?: "responsibility";
+    afterWrite?: boolean;
+    queueOffline?: () => Promise<void>;
+  }): Promise<T | undefined> => {
+    const operation = options?.operation;
+    const interrupted = () => {
+      setFeedback({ kind: "error", message: ORDER_CARD_NETWORK_COPY.unknown, operation });
+      reloadOnReconnect.current = true;
+      void reloadAfterInterruption();
+    };
+    if (!readServerReachability()) {
+      if (options?.afterWrite) interrupted();
+      else setFeedback({ kind: "error", message: ORDER_CARD_NETWORK_COPY.notSent, operation });
+      return;
+    }
+    try {
+      return await waitForOrderCardResponse(action);
+    } catch (error) {
+      if (options?.queueOffline && !readServerReachability() &&
+          !(error instanceof Error && error.message === "ORDER_CARD_RESPONSE_TIMEOUT")) {
+        await options.queueOffline();
+        return;
+      }
+      interrupted();
+    }
+  }, [reloadAfterInterruption]);
   const fail = useCallback(
-    async (result: { code: string; message: string;source?:InvoiceElectronicSourceLocation },operation?:"responsibility") => {
+    async (result: { code: string; message: string;source?:InvoiceElectronicSourceLocation }, options?: { operation?: "responsibility"; requestKey?: string }) => {
+      const { operation, requestKey } = options ?? {};
+      if (requestKey && (result.code === "CONFLICT" || result.code === "VALIDATION_ERROR")) forgetRequest(requestKey);
       if (result.code === "CONFLICT") await load(true);
       setFeedback({
         kind: result.code === "CONFLICT" ? "conflict" : "error",
@@ -414,7 +489,7 @@ export function OrderCardAppAdapter({
             : result.message,
       });
     },
-    [load,hasArea,hasPermission,orderId,snapshot],
+    [load,hasArea,hasPermission,orderId,snapshot,forgetRequest],
   );
   const success = useCallback(
     (
@@ -428,27 +503,28 @@ export function OrderCardAppAdapter({
       },
       message: string,
     ) => {
-      delete requests.current[kind];
+      forgetRequest(kind);
       setFeedback({ kind: "success", message, receipt: { kind, ...receipt } });
     },
-    [],
+    [forgetRequest],
   );
   const takeInFlight=useRef(false);
   const confirmInvoiceCorrection=async()=>{
     const target=invoiceCorrectionDialog;if(!target||invoiceCorrectionInFlight.current)return;
     invoiceCorrectionInFlight.current=true;
     const key='invoice-correction:'+target.orderId+':'+target.expectedVersion;
-    const clientEventId=requests.current[key]??=crypto.randomUUID();
+    const clientEventId=requestId(key).clientEventId;
     const correction={label:E_INVOICE_CORRECTION_COPY.action(target.orderNumber),reopen:target};
     setFeedback({kind:'submitting',message:E_INVOICE_CORRECTION_COPY.busy});
     try{
-      const result=await reopenFrozenOrderAction({orderId:target.orderId,expectedVersion:target.expectedVersion,clientEventId,reason:E_INVOICE_CORRECTION_COPY.reason});
+      const result = await submit(() => reopenFrozenOrderAction({orderId:target.orderId,expectedVersion:target.expectedVersion,clientEventId,reason:E_INVOICE_CORRECTION_COPY.reason}));
+      if (!result) return;
       if(result.code!=='OK'){setFeedback({kind:result.code==='CONFLICT'?'conflict':'error',code:result.code,message:result.message,correction});return;}
       const fresh=await load(true),receipt=result.receipt;
       if(receipt.orderId!==target.orderId||receipt.clientEventId!==clientEventId||receipt.toStation!=='galvanik'||!fresh||fresh.card.version<receipt.aggregateVersion||fresh.card.station!=='galvanik'){
         setFeedback({kind:'error',message:E_INVOICE_CORRECTION_COPY.failed,correction});return;
       }
-      delete requests.current[key];delete requests.current.invoice;
+      forgetRequest(key);forgetRequest("invoice");
       setFeedback({kind:'success',message:E_INVOICE_CORRECTION_COPY.done(target.orderNumber),receipt:{kind:'invoice-correction',actorId:receipt.actorId,occurredAt:receipt.occurredAt,eventId:receipt.eventId,receiptId:'freeze-correction://'+receipt.correctionId}});
       setInvoiceCorrectionDialog(null);
     }catch(error){
@@ -457,31 +533,28 @@ export function OrderCardAppAdapter({
     }finally{invoiceCorrectionInFlight.current=false;}
   };
   const onTakeResponsibility=useCallback(async()=>{
-    if(takeInFlight.current||!snapshot?.card.actors)return;
+    const actors = snapshot?.card.actors;
+    if(takeInFlight.current||!snapshot||!actors)return;
     takeInFlight.current=true;setFeedback({kind:'submitting',message:ACTOR_COPY.saving,operation:'responsibility'});
-    const key=requests.current.responsibility??=crypto.randomUUID();
+    const request = requestId("responsibility", snapshot.card.version);
     try{
-      const result=await assignOrderTaskAction({orderId,assigneeUserId:snapshot.card.actors.currentLoginId,expectedVersion:snapshot.card.version,clientEventId:key});
-      if(result.code!=='OK'){await fail(result,'responsibility');return;}
-      delete requests.current.responsibility;await load(true);success('responsibility',{actorId:result.receipt.actorId,occurredAt:result.receipt.occurredAt,eventId:result.receipt.eventId,receiptId:result.receipt.assignmentStateId},ACTOR_COPY.taken);router.refresh();
+      const result = await submit(() => assignOrderTaskAction({orderId,assigneeUserId:actors.currentLoginId,...request}), { operation: "responsibility" });
+      if (!result) return;
+      if(result.code!=='OK'){await fail(result, { operation: "responsibility", requestKey: "responsibility" });return;}
+      await load(true);success('responsibility',{actorId:result.receipt.actorId,occurredAt:result.receipt.occurredAt,eventId:result.receipt.eventId,receiptId:result.receipt.assignmentStateId},ACTOR_COPY.taken);router.refresh();
     }catch(error){console.error('[ORDER_RESPONSIBILITY_FAILED]',error);setFeedback({kind:'error',message:ACTOR_COPY.failed,operation:'responsibility'});}finally{takeInFlight.current=false;}
-  },[snapshot,orderId,fail,load,router,success]);
+  },[snapshot,orderId,fail,load,router,success,requestId,submit]);
   const onChangeDueDate = useCallback(async (dueDate: string, reason: string) => {
     if (!snapshot) return;
     setFeedback({
       kind: "submitting",
       message: "Liefertermin und Grund werden sicher gespeichert.",
     });
-    const clientEventId = (requests.current.dueDate ??= crypto.randomUUID());
-    const result = await changeOrderPromisedDueDateAction({
-      orderId,
-      expectedVersion: snapshot.card.version,
-      dueDate,
-      reason,
-      clientEventId,
-    });
+    const request = requestId("due-date", snapshot.card.version);
+    const result = await submit(() => changeOrderPromisedDueDateAction({ orderId, dueDate, reason, ...request }));
+    if (!result) return;
     if (result.code !== "OK") {
-      await fail(result);
+      await fail(result, { requestKey: "due-date" });
       return;
     }
     const fresh = await load(true);
@@ -496,7 +569,6 @@ export function OrderCardAppAdapter({
       });
       return;
     }
-    delete requests.current.dueDate;
     success(
       "due-date",
       {
@@ -508,27 +580,28 @@ export function OrderCardAppAdapter({
       "Liefertermin und Grund wurden gespeichert.",
     );
     window.dispatchEvent(new Event('kreile-sync-orders'));
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit]);
   const onHandoff = useCallback(async () => {
     if (!snapshot) return;
     setFeedback({
       kind: "submitting",
       message: "Übergabe an die Galvanik wird sicher gespeichert.",
     });
-    const clientEventId = (requests.current.handoff ??= crypto.randomUUID());
-    const result = await transitionWareneingangToGalvanikAction({
+    const request = requestId("handoff", snapshot.card.version);
+    const result = await submit(() => transitionWareneingangToGalvanikAction({
       orderId,
-      expectedVersion: snapshot.card.version,
-      clientEventId,
-    });
+      ...request,
+    }));
+    if (!result) return;
     if (result.code !== "OK") {
-      await fail(result);
+      await fail(result, { requestKey: "handoff" });
       return;
     }
     const [receipt, fresh] = await Promise.all([
-      getOrderStationReceiptAction({ orderId, clientEventId }),
+      submit(() => getOrderStationReceiptAction({ orderId, clientEventId: request.clientEventId }), { afterWrite: true }),
       load(true),
     ]);
+    if (!receipt) return;
     if (
       !receipt.ok ||
       !receipt.data ||
@@ -553,7 +626,7 @@ export function OrderCardAppAdapter({
       },
       "Übergabe an die Galvanik bestätigt.",
     );
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit]);
   const onPrintLabel = useCallback(async () => {
     if (!snapshot || labelPrintInFlight.current) return;
     labelPrintInFlight.current = true;
@@ -563,12 +636,13 @@ export function OrderCardAppAdapter({
       setFeedback({ kind: "error", message: "Laufzettel nicht erzeugt · Erneut. Fehlercode: LABEL_PRINT_WINDOW_BLOCKED." });
       return;
     }
-    const clientEventId = (requests.current.label ??= crypto.randomUUID());
+    const clientEventId = requestId("label").clientEventId;
     setFeedback({ kind: "submitting", message: "Laufzettel wird gedruckt." });
     const onAfterPrint = () => {
       void (async () => {
         try {
-          const result = await recordOrderLabelPrintAction({ orderId, clientEventId });
+          const result = await submit(() => recordOrderLabelPrintAction({ orderId, clientEventId }));
+          if (!result) return;
           if (result.code !== "OK") {
             await fail(result);
             return;
@@ -609,7 +683,7 @@ export function OrderCardAppAdapter({
         orderId,
         code: error instanceof Error ? error.message : "ORDER_LABEL_PRINT_OPEN_FAILED",
       });
-      delete requests.current.label;
+      forgetRequest("label");
       labelPrintInFlight.current = false;
       target.close();
       setFeedback({
@@ -617,7 +691,7 @@ export function OrderCardAppAdapter({
         message: `Laufzettel nicht erzeugt · Erneut. Fehlercode: ${error instanceof Error ? error.message : "LABEL_PRINT_FAILED"}.`,
       });
     }
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
   const onPrintDeliveryNote = useCallback(async () => {
     if (deliveryNoteInFlight.current) return;
 
@@ -630,7 +704,11 @@ export function OrderCardAppAdapter({
     deliveryNoteInFlight.current = true;
     setFeedback({ kind: "idle", message: "" });
     try {
-      const result = await generateDeliveryNote(orderId, { withResult: true });
+      const result = await submit(() => generateDeliveryNote(orderId, { withResult: true }));
+      if (!result) {
+        target.close();
+        return;
+      }
       if (result.code !== "OK") {
         target.close();
         setFeedback({ kind: "error", message: result.message });
@@ -643,30 +721,30 @@ export function OrderCardAppAdapter({
     } finally {
       deliveryNoteInFlight.current = false;
     }
-  }, [orderId]);
+  }, [orderId, submit]);
   const onFreeze = useCallback(async () => {
     if (!snapshot) return;
     setFeedback({
       kind: "submitting",
       message: "Fertigstellung wird sicher gespeichert.",
     });
-    const clientEventId = (requests.current.freezeEvent ??=
-      crypto.randomUUID());
-    const freezeId = (requests.current.freezeId ??= crypto.randomUUID());
-    const result = await freezeOrderAction({
+    const request = requestId("freeze", snapshot.card.version);
+    const freezeId = requestId("freeze-id").clientEventId;
+    const result = await submit(() => freezeOrderAction({
       orderId,
-      expectedVersion: snapshot.card.version,
-      clientEventId,
+      ...request,
       freezeId,
-    });
+    }));
+    if (!result) return;
     if (result.code !== "OK") {
-      await fail(result);
+      await fail(result, { requestKey: "freeze" });
       return;
     }
     const [receipt, fresh] = await Promise.all([
-      getOrderFrozenReceiptAction({ orderId, clientEventId }),
+      submit(() => getOrderFrozenReceiptAction({ orderId, clientEventId: request.clientEventId }), { afterWrite: true }),
       load(true),
     ]);
+    if (!receipt) return;
     if (
       receipt.code !== "OK" ||
       !receipt.data ||
@@ -682,8 +760,7 @@ export function OrderCardAppAdapter({
       });
       return;
     }
-    delete requests.current.freezeEvent;
-    delete requests.current.freezeId;
+    forgetRequest("freeze-id");
     success(
       "freeze",
       {
@@ -694,7 +771,7 @@ export function OrderCardAppAdapter({
       },
       "Fertigstellung und Freeze bestätigt.",
     );
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
   const onIssueInvoice = useCallback(async (
     prices: Array<{ itemId: string; unitPriceCents: number }> = [],
   ) => {
@@ -707,35 +784,36 @@ export function OrderCardAppAdapter({
     });
     let expectedVersion = snapshot.card.version;
     if (prices.length > 0) {
-      const priceClientEventId = (requests.current.invoicePrices ??= crypto.randomUUID());
-      const priceResult = await setInvoiceItemPricesAction({
+      const priceRequest = requestId("invoice-prices", expectedVersion);
+      const priceResult = await submit(() => setInvoiceItemPricesAction({
         orderId,
-        expectedVersion,
-        clientEventId: priceClientEventId,
+        ...priceRequest,
         prices,
-      });
+      }));
+      if (!priceResult) return;
       if (priceResult.code !== "OK") {
-        await fail(priceResult);
+        await fail(priceResult, { requestKey: "invoice-prices" });
         return;
       }
       expectedVersion = priceResult.receipt.aggregateVersion;
-      delete requests.current.invoicePrices;
+      forgetRequest("invoice-prices");
     }
-    const clientEventId = (requests.current.invoice ??= crypto.randomUUID());
-    const result = await issueInvoiceAction({
+    const request = requestId("invoice", expectedVersion);
+    const result = await submit(() => issueInvoiceAction({
       orderId,
-      expectedVersion,
-      clientEventId,
-    });
+      ...request,
+    }));
+    if (!result) return;
     if (result.code !== "OK") {
       if (prices.length > 0) await load(true);
-      await fail(result);
+      await fail(result, { requestKey: "invoice" });
       return;
     }
     const [receipt, fresh] = await Promise.all([
-      getInvoiceReceiptAction({ orderId, clientEventId }),
+      submit(() => getInvoiceReceiptAction({ orderId, clientEventId: request.clientEventId }), { afterWrite: true }),
       load(true),
     ]);
+    if (!receipt) return;
     const confirmed =
       result.receipt.eventSchemaVersion === 1
         ? receipt.code === "OK" &&
@@ -760,7 +838,7 @@ export function OrderCardAppAdapter({
       },
       `Rechnung ${result.receipt.invoiceNumber} wurde unveränderlich ausgestellt.`,
     );
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
   const onConfirmPayment = useCallback(
     async (method: "bar" | "ueberweisung" | "karte"): Promise<boolean> => {
       const invoice = snapshot?.payment?.payment;
@@ -769,17 +847,17 @@ export function OrderCardAppAdapter({
         kind: "submitting",
         message: "Zahlung wird sicher bestätigt.",
       });
-      const clientEventId = (requests.current.payment ??= crypto.randomUUID());
-      const result = await confirmPaymentAction({
+      const request = requestId("payment", invoice.paymentVersion);
+      const result = await submit(() => confirmPaymentAction({
         invoiceId: invoice.invoiceId,
         amount: invoice.openAmountCents,
         method,
-        expectedVersion: invoice.paymentVersion,
+        ...request,
         expectedOpenAmountCents: invoice.openAmountCents,
-        clientEventId,
-      });
+      }));
+      if (!result) return false;
       if (result.code !== "OK") {
-        await fail(result);
+        await fail(result, { requestKey: "payment" });
         return false;
       }
       const fresh = await load(true);
@@ -809,7 +887,7 @@ export function OrderCardAppAdapter({
       );
       return true;
     },
-    [fail, load, snapshot, success],
+    [fail, load, snapshot, success, requestId, submit],
   );
   const onRecordGoodsOut = useCallback(
     async (
@@ -821,12 +899,11 @@ export function OrderCardAppAdapter({
         kind: "submitting",
         message: "Warenausgang wird sicher gebucht.",
       });
-      const clientEventId = (requests.current.goodsOut ??= crypto.randomUUID());
-      const result = await recordGoodsOutAction({
+      const request = requestId("goods-out", snapshot.card.version);
+      const result = await submit(() => recordGoodsOutAction({
         orderId,
-        expectedVersion: snapshot.card.version,
+        ...request,
         mode,
-        clientEventId,
         ...(agreement ? {
           agreement: {
             id: agreement.id,
@@ -834,9 +911,10 @@ export function OrderCardAppAdapter({
             version: agreement.version,
           },
         } : {}),
-      });
+      }));
+      if (!result) return false;
       if (result.code !== "OK") {
-        await fail(result);
+        await fail(result, { requestKey: "goods-out" });
         if (agreement && result.code === "VALIDATION_ERROR" && result.message === "Zahlung fehlt.") {
           await load(true);
         }
@@ -869,7 +947,7 @@ export function OrderCardAppAdapter({
       );
       return true;
     },
-    [fail, load, orderId, snapshot, success],
+    [fail, load, orderId, snapshot, success, requestId, submit],
   );
   const readManualShipment = useCallback<ManualShippingPort["read"]>(async () => {
     try {
@@ -958,17 +1036,17 @@ export function OrderCardAppAdapter({
   const onSaveContent = useCallback(async (input: Parameters<NonNullable<OrderCardActionPorts["onSaveContent"]>>[0]) => {
     if (!snapshot) return;
     setFeedback({ kind: "submitting", message: "Auftragsinhalt wird sicher gespeichert." });
-    const clientEventId = (requests.current.content ??= crypto.randomUUID());
-    const result = await changeOrderContentAction({ orderId, expectedVersion: snapshot.card.version, clientEventId, ...input });
-    if (result.code !== "OK") { await fail(result); return; }
+    const request = requestId("content", snapshot.card.version);
+    const result = await submit(() => changeOrderContentAction({ orderId, ...input, ...request }));
+    if (!result) return;
+    if (result.code !== "OK") { await fail(result, { requestKey: "content" }); return; }
     const fresh = await load(true);
     if (fresh?.card.version !== result.receipt.aggregateVersion) {
       setFeedback({ kind: "error", message: "Die Änderung konnte nicht sicher bestätigt werden. Bitte neu laden." });
       return;
     }
-    delete requests.current.content;
     success("content", { ...result.receipt, receiptId: `order-content://${orderId}/${result.receipt.aggregateVersion}` }, "Auftragsinhalt wurde gespeichert.");
-  }, [fail, load, orderId, snapshot, success]);
+  }, [fail, load, orderId, snapshot, success, requestId, submit]);
   useEffect(()=>{
     let active=true;
     const acknowledged=(event:Event)=>{const proof=(event as CustomEvent<WorkshopAcknowledgement>).detail;
@@ -977,7 +1055,7 @@ export function OrderCardAppAdapter({
       if('financialCommand'in result||'handoverCommand'in result||'documentCommand'in result||'shipmentCommand'in result)return;
       void (async()=>{const fresh=await load(true);if(!active||!fresh)return;
         if(result.code==='OK'&&fresh.card.version===result.receipt.aggregateVersion&&fresh.card.items.some(item=>item.id===entry.input.itemId&&item.finished)){
-          delete requests.current[`item:${entry.input.itemId}:true`];
+          forgetRequest(`item:${entry.input.itemId}:true`);
           success('item-finished',{...result.receipt,receiptId:`order-item://${entry.input.itemId}/${result.receipt.aggregateVersion}`},'Teil ist fertig.');
         }else if(result.code==='PRESERVED')setFeedback({kind:'conflict',message:OFFLINE_RECONCILIATION_COPY.reason});
       })();
@@ -985,40 +1063,42 @@ export function OrderCardAppAdapter({
     const rejected=(event:Event)=>{
       const proof=(event as CustomEvent<WorkshopAcknowledgement>).detail;
       if(!active||authStatus!=='authenticated'||!offlineScope||!proof||proof.scope!==offlineScope||proof.entry?.command!=='item.finished'||!proof.entry.input.finished||proof.entry.input.orderId!==orderId||!('rejectionReceipt'in proof.result))return;
-      if(!releaseRejectedWorkshopRequest(offlineScope,proof.entry,proof.result.rejectionReceipt,requests.current,`item:${proof.entry.input.itemId}:true`))return;
+      const key = `item:${proof.entry.input.itemId}:true`;
+      const request = requests.current[orderId]?.[key];
+      if(!request||!releaseRejectedWorkshopRequest(offlineScope,proof.entry,proof.result.rejectionReceipt,{[key]:request.clientEventId},key))return;
+      forgetRequest(key, proof.entry.input.clientEventId);
       setFeedback({kind:'conflict',message:OFFLINE_RECONCILIATION_COPY.reason});
       void load(true);
     };
     window.addEventListener('kreile-workshop-acknowledged',acknowledged);
     window.addEventListener('kreile-workshop-rejected',rejected);
     return()=>{active=false;window.removeEventListener('kreile-workshop-acknowledged',acknowledged);window.removeEventListener('kreile-workshop-rejected',rejected);};
-  },[offlineScope,orderId,load,success,authStatus]);
+  },[offlineScope,orderId,load,success,authStatus,forgetRequest]);
   const onToggleItemFinished = useCallback(async (itemId: string, finished: boolean) => {
     if (!snapshot) return;
     setFeedback({ kind: "submitting", message: finished ? "Teil wird fertig gemeldet." : "Teil wird wieder geöffnet." });
     const key = `item:${itemId}:${finished}`;
-    const clientEventId = (requests.current[key] ??= crypto.randomUUID());
+    const request = requestId(key, snapshot.card.version);
     const queueOriginal=async()=>{
       try{
         if(!offlineScope||authStatus!=='authenticated'){setFeedback({kind:'error',message:OFFLINE_ITEM_FINISHED_COPY.networkRequired});return;}
-        const held=await capturePendingItemFinished(offlineScope,offline24h&&hasPermission('perm_op_status'),{orderId,itemId,expectedVersion:snapshot.card.version,clientEventId,finished});
+        const held=await capturePendingItemFinished(offlineScope,offline24h&&hasPermission('perm_op_status'),{orderId,itemId,...request,finished});
         if(held.code!=='QUEUED'){setFeedback({kind:'error',message:OFFLINE_ITEM_FINISHED_COPY.networkRequired});return;}
         setFeedback({kind:'pending',message:OFFLINE_ITEM_FINISHED_COPY.pending(snapshot.card.items.find(item=>item.id===itemId)?.name??itemId)});
       }catch{setFeedback({kind:'error',message:OFFLINE_ITEM_FINISHED_COPY.notSaved});}
     };
     if(!readServerReachability()){await queueOriginal();return;}
-    let result:Awaited<ReturnType<typeof setOrderItemFinishedAction>>;
-    try{result=await setOrderItemFinishedAction({ orderId, itemId, expectedVersion: snapshot.card.version, clientEventId, finished });}
-    catch(error){if(!readServerReachability()){await queueOriginal();return;}throw error;}
-    if (result.code !== "OK") { await fail(result); return; }
+    const result = await submit(() => setOrderItemFinishedAction({ orderId, itemId, ...request, finished }), { queueOffline: queueOriginal });
+    if (!result) return;
+    if (result.code !== "OK") { await fail(result, { requestKey: key }); return; }
     const fresh = await load(true);
     if (fresh?.card.version !== result.receipt.aggregateVersion) {
       setFeedback({ kind: "error", message: "Der Teilstatus konnte nicht sicher bestätigt werden. Bitte neu laden." });
       return;
     }
-    delete requests.current[key];
+    forgetRequest(key);
     success("item-finished", { ...result.receipt, receiptId: `order-item://${itemId}/${result.receipt.aggregateVersion}` }, finished ? "Teil ist fertig." : "Teil ist wieder offen.");
-  }, [fail, load, orderId, snapshot, success,offlineScope,offline24h,authStatus,hasPermission]);
+  }, [fail, load, orderId, snapshot, success,offlineScope,offline24h,authStatus,hasPermission, requestId, submit, forgetRequest]);
   const onDuplicate = useCallback(async () => {
     if (!snapshot?.card.dueAt) {
       setFeedback({ kind: "error", message: "Duplizieren benötigt einen bestätigten Liefertermin." });
@@ -1030,7 +1110,7 @@ export function OrderCardAppAdapter({
     }
     const items = snapshot.card.items.map((item) => ({ catalogServiceId: item.catalogServiceId ?? null, name: item.name, quantity: item.quantity, material: item.material, surfaceRequested: item.surfaceRequested, unit: item.unit ?? null, unitPriceCents: item.unitPriceCents ?? null, vatRateBasisPoints: item.vatRateBasisPoints ?? null }));
     setFeedback({ kind: "submitting", message: "Auftrag wird als neuer Eingang dupliziert." });
-    const clientEventId = (requests.current.duplicate ??= crypto.randomUUID());
+    const clientEventId = requestId("duplicate").clientEventId;
     const result = await createOrderIntakeAction({
       clientEventId,
       customer: { mode: "EXISTING", customerId: snapshot.card.customerId },
@@ -1041,9 +1121,9 @@ export function OrderCardAppAdapter({
       items,
     });
     if (result.code !== "OK") { await fail(result); return; }
-    delete requests.current.duplicate;
+    forgetRequest("duplicate");
     success("duplicate", { actorId: result.receipt.actorId, occurredAt: result.receipt.recordedAt, eventId: result.receipt.eventId, receiptId: result.receipt.receiptId }, `Auftrag wurde als ${result.receipt.orderNumber} dupliziert.`);
-  }, [fail, snapshot, success]);
+  }, [fail, snapshot, success, requestId, forgetRequest]);
   const attachmentPorts = useGalvanikHandoffAttachmentPorts();
   const attachmentVisible = snapshot?.card.station === "galvanik";
   const actions = useMemo<OrderCardActionPorts>(() => {
