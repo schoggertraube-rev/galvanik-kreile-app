@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
+import {isLocalReplayStorageDatabase} from '../src/test/localReplayStorage.ts';
 
 // PL04:01: immutable worker/tenant per bounded group, unchanged scenarios and timeouts.
 const cli=resolve('node_modules/vitest/vitest.mjs');
@@ -11,11 +12,17 @@ const isolated=['src/test/acceptance/storage_letter.integration.test.ts','src/te
  'src/test/acceptance/i02_invoice_original.integration.test.ts',
  'src/test/acceptance/i01_testgegenproben.integration.test.ts'];
 const flags=['--maxWorkers=1','--no-file-parallelism'];
+const childEnvironment={...process.env};
+const databaseUrl=childEnvironment.DATABASE_URL;
+if(databaseUrl===childEnvironment.H18_EXPECTED_DATABASE_URL&&isLocalReplayStorageDatabase(databaseUrl)){
+ // The test setup inserts the demo values only after file-level credential guards.
+ childEnvironment.KREILE_ACCEPTANCE_LOCAL_STORAGE='1';
+}
 const started=Date.now();
 let failed=false;
 if(process.argv.includes('--bulk-only')&&process.argv.includes('--isolated-only'))throw Error('ACCEPTANCE_PARTITION_FLAGS_CONFLICT');
 function execute(args,capture=false){
- const result=spawnSync(process.execPath,[cli,...args],{stdio:capture?['ignore','pipe','pipe']:'inherit',encoding:'utf8',maxBuffer:16*1024*1024});
+ const result=spawnSync(process.execPath,[cli,...args],{stdio:capture?['ignore','pipe','pipe']:'inherit',encoding:'utf8',maxBuffer:16*1024*1024,env:childEnvironment});
  if(result.error)throw result.error;
  if(result.status!==0){if(capture){process.stderr.write(result.stderr??'');process.stderr.write(result.stdout??'');}throw Error('ACCEPTANCE_CHILD_FAILED:'+result.status);}
  return result.stdout;
