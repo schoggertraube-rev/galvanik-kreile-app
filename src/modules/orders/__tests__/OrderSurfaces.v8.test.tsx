@@ -316,6 +316,17 @@ describe("Orders V1.1 one-surface truth", () => {
     await waitFor(() => expect(onRecordGoodsOut).toHaveBeenCalledWith("versand", undefined));
   });
 
+  it("nennt die nächsten Schritte bei fehlender Zahlung und fehlendem Übergabeweg", () => {
+    const blocked: OrderCardModel = { ...card, station: "fertig", handoverMode: null };
+    render(<OrderCardView actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null } }}
+      onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: blocked }} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" }).at(-1)!);
+    const dialog = screen.getByRole("dialog", { name: "Warenausgang" });
+    expect(dialog).toHaveTextContent("Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.");
+    expect(dialog).toHaveTextContent("Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.");
+  });
+
   it("shows the confirmed invoice receipt where the invoice was issued", () => {
     render(<OrderCardView actions={{
       ...actions,
@@ -402,6 +413,71 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(screen.getByRole(kind === "denied" ? "status" : "alert")).toHaveTextContent("Sicherer Zustand");
     expect(screen.queryByRole("dialog", { name: /Auftragskarte A-/ })).not.toBeInTheDocument();
   });
+});
+
+it("verlangt Sendung und Grund, bevor eine abweichende Nummer zum Versand gebucht wird", async () => {
+  const send = vi.fn<NonNullable<OrderCardActionPorts["manualShipping"]>["send"]>()
+    .mockResolvedValueOnce({ code: "FORMAT", message: "TEST Nummer weicht ab." })
+    .mockResolvedValueOnce({ code: "OK", completed: true });
+  const updatedAt = "2026-11-26T10:30:00.000001Z";
+  const read: NonNullable<OrderCardActionPorts["manualShipping"]>["read"] = async () => ({
+    code: "OK",
+    data: {
+      orderId: card.id,
+      orderVersion: card.version,
+      fields: {
+        name: "TEST Kunde", street: "TEST Straße", houseNumber: "1", zipCode: "00000", city: "TEST Ort",
+        country: "Deutschland", phone: null, email: null, reference: "TEST-K1",
+      },
+      copyText: "TEST Kunde · TEST-K1",
+      missing: [],
+      physicallyReady: true,
+      service: "TEST Versanddienst",
+      numberHint: "TEST Beispiel-12345",
+      shipmentGroups: [],
+      shipments: ["TEST-P1", "TEST-P2"].map((id) => ({
+        id, sendungId: null, carrier: null, status: "pending", updatedAt,
+        trackingNumber: null, weightKg: "2", labelUrl: null, trackingUrl: null,
+      })),
+      gaps: [],
+    },
+  });
+  const order: OrderCardModel = {
+    ...card,
+    station: "fertig",
+    status: "fertig",
+    handoverMode: "shipping",
+    payment: { kind: "available", value: {
+      mode: "vorkasse", invoiceState: "issued", status: "bezahlt",
+      openAmountCents: 0, goodsOutAllowed: true, paymentEvent: null, goodsOut: null,
+    } },
+  };
+  const close = vi.fn();
+  render(<OrderCardView state={{ kind: "data", card: order }}
+    actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null }, manualShipping: { read, send } }}
+    onOpenCustomer={vi.fn()} onClose={close} />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Warenausgang" });
+  const select = await within(dialog).findByLabelText("Sendung");
+  const submit = within(dialog).getByRole("button", { name: "Versendet" });
+  expect(submit).toBeDisabled();
+  fireEvent.change(select, { target: { value: "TEST-P2" } });
+  fireEvent.change(within(dialog).getByLabelText("Sendungsnummer"), { target: { value: "TEST-Abweichend" } });
+  fireEvent.click(submit);
+
+  const reason = await within(dialog).findByLabelText("Grund");
+  expect(within(dialog).getByText("TEST Beispiel-12345")).toBeInTheDocument();
+  expect(submit).toBeDisabled();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({
+    shipmentId: "TEST-P2", expectedUpdatedAt: updatedAt, trackingNumber: "TEST-Abweichend", allowFormatMismatch: false, reason: null,
+  }), undefined);
+  fireEvent.change(reason, { target: { value: "TEST Nummer vom Etikett" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({
+    shipmentId: "TEST-P2", allowFormatMismatch: true, reason: "TEST Nummer vom Etikett",
+  }), undefined);
 });
 
 it('opens complaint recording from the existing More menu for an eligible delivered order',async()=>{

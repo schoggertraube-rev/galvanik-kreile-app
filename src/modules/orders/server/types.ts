@@ -1,8 +1,23 @@
 import type { CustomerAgreementRecord } from "@/modules/customers/public";
+import type { ManualShippingReadResult } from "./manualShipping";
 
 export type ManualShipmentGroupState={group:{id:string;version:string;members:{shipmentId:string;orderId:string;orderNumber:string;orderVersion:number;sendungId:string|null;updatedAt:string;status:string;carrier:string|null;trackingNumber:string|null}[]};remainingOrderIds:string[]}|null;
 
 export type OrderCardGoodsOutMode = "versand" | "abholung";
+export type OrderCardShippingData = Extract<ManualShippingReadResult, { code: "OK" }>["data"];
+export type OrderCardShippingRequest = {
+  shipmentId: string | null;
+  expectedUpdatedAt: string | null;
+  groupId: string | null;
+  groupOrderVersions: Readonly<Record<string, number>>;
+  trackingNumber: string;
+  storedTrackingNumber: string | null;
+  reason: string | null;
+  allowFormatMismatch: boolean;
+};
+type OrderCardShippingResult =
+  | { code: "OK"; completed: boolean }
+  | { code: "FORMAT" | "ERROR"; message: string };
 export type OrderCardGoodsOutAgreement = Pick<
   CustomerAgreementRecord,
   "id" | "type" | "targetDays" | "version"
@@ -185,6 +200,10 @@ export type OrderCardActionPorts = {
     mode: OrderCardGoodsOutMode,
     agreement?: OrderCardGoodsOutAgreement,
   ) => Promise<boolean>;
+  manualShipping?: {
+    read: () => Promise<{ code: "OK"; data: OrderCardShippingData } | { code: "ERROR"; message: string }>;
+    send: (input: OrderCardShippingRequest, agreement?: OrderCardGoodsOutAgreement) => Promise<OrderCardShippingResult>;
+  };
   onPrintLabel: () => void | Promise<void>;
   onReload: () => void | Promise<void>;
 };

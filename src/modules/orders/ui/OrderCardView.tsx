@@ -2,15 +2,17 @@
 import {formatEuro} from '@/lib/domain/formatEuro';
 import {ORDER_POSITION_SURFACES,orderPositionSurfaceLabel,suggestOrderPositionSurface} from '@/lib/orderPositionContract';
 import { ORDER_TERM_COPY } from "@/ui/ordersCopy";
+import { GOODS_OUT_DIALOG_COPY, MANUAL_SHIPPING_DIALOG_COPY as versandCopy } from "@/ui/ausgangCopy";
 import {ACTOR_COPY,QUOTE_CANCELLED_ORDER_COPY as cancelledCopy,ORDER_HANDOVER_COPY,CUSTOMER_CREDIT_COPY,E_INVOICE_COPY,E_INVOICE_CORRECTION_COPY} from "@/ui/situationCatalog";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   goodsOutAgreementButtonText,
   type OrderCardActionPorts,
   type OrderCardEvidence,
   type OrderCardGoodsOutMode,
   type OrderCardModel,
+  type OrderCardShippingData,
   type OrderCardState,
 } from "../server/types";
 import {
@@ -423,10 +425,40 @@ function GoodsOutDialog({
   const mode = goodsOutMode(card);
   const agreement = card.agreement ?? null;
   const payment = card.payment.kind === "available" ? card.payment.value : null;
-  const busy = actions.feedback.kind === "submitting";
+  const manualShipping = mode === "versand" ? actions.manualShipping : undefined;
+  const readShipping = manualShipping?.read;
+  const [shipping, setShipping] = useState<OrderCardShippingData | null>(null);
+  const [parcelId, setParcelId] = useState("");
+  const [trackingDraft, setTrackingDraft] = useState<string | null>(null);
+  const [shippingReason, setShippingReason] = useState("");
+  const [formatRequired, setFormatRequired] = useState(false);
+  const [shippingFailure, setShippingFailure] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const shippingText = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    if (!readShipping) return;
+    let active = true;
+    void readShipping().then((result) => {
+      if (!active) return;
+      if (result.code === "OK") setShipping(result.data);
+      else setShippingFailure(result.message);
+    });
+    return () => { active = false; };
+  }, [card.id, readShipping]);
+
+  const openParcels = shipping?.shipments.filter((row) => row.status === "pending" || row.status === "created") ?? [];
+  const parcel = openParcels.length === 1 ? openParcels[0] : openParcels.find((row) => row.id === parcelId);
+  const shipmentGroup = parcel && shipping?.shipmentGroups.find((group) => group.members.some((row) => row.shipmentId === parcel.id));
+  const storedTrackingNumber = parcel?.trackingNumber ?? shipmentGroup?.members.find((row) => row.trackingNumber)?.trackingNumber ?? null;
+  const trackingNumber = (trackingDraft ?? storedTrackingNumber ?? "").trim();
+  const reasonRequired = formatRequired || Boolean(storedTrackingNumber && trackingNumber !== storedTrackingNumber);
+  const shippingReady = !manualShipping || Boolean(shipping && (openParcels.length <= 1 || parcel) && trackingNumber && (!reasonRequired || shippingReason.trim()));
+  const copyText = [shipping?.copyText, parcel?.weightKg && (versandCopy.weight + ": " + parcel.weightKg + " kg")].filter(Boolean).join("\n");
+  const busy = actions.feedback.kind === "submitting" || sending;
   const failure = actions.feedback.kind === "error" || actions.feedback.kind === "conflict"
     ? actions.feedback.message
-    : null;
+    : shippingFailure;
   const paymentAtPickup = mode === "abholung"
     && payment?.mode === "abholung"
     && payment.invoiceState === "issued"
@@ -444,8 +476,62 @@ function GoodsOutDialog({
 
   const record = async () => {
     if (!mode) return;
+    if (manualShipping) {
+      if (!shipping || !shippingReady || sending) return;
+      setSending(true);
+      setShippingFailure(null);
+      try {
+        const result = await manualShipping.send({
+          shipmentId: parcel?.id ?? null,
+          expectedUpdatedAt: parcel?.updatedAt ?? null,
+          groupId: shipmentGroup ? shipmentGroup.id : null,
+          groupOrderVersions: shipmentGroup
+            ? Object.fromEntries(shipmentGroup.members.map((row) => [row.orderId, row.orderVersion]))
+            : { [card.id]: shipping.orderVersion },
+          trackingNumber,
+          storedTrackingNumber,
+          reason: shippingReason.trim() || null,
+          allowFormatMismatch: formatRequired,
+        }, agreement ?? undefined);
+        if (result.code !== "OK") {
+          setFormatRequired(result.code === "FORMAT");
+          setShippingFailure(result.message);
+          return;
+        }
+        if (result.completed) {
+          onComplete();
+          return;
+        }
+        const remaining = await manualShipping.read();
+        if (remaining.code === "OK") {
+          setShipping(remaining.data);
+          setParcelId("");
+          setTrackingDraft(null);
+          setShippingReason("");
+          setFormatRequired(false);
+        } else {
+          setShipping(null);
+          setShippingFailure(remaining.message);
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const completed = await actions.onRecordGoodsOut(mode, agreement ?? undefined);
     if (completed) onComplete();
+  };
+  const copyShipping = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText);
+    } catch {
+      if (!shippingText.current) return;
+      const range = document.createRange();
+      range.selectNodeContents(shippingText.current);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
   };
   const confirmAndRecord = async (method: "bar" | "karte") => {
     if (!mode) return;
@@ -454,7 +540,7 @@ function GoodsOutDialog({
     const completed = await actions.onRecordGoodsOut(mode);
     if (completed) onComplete();
   };
-  const genericButton = mode === "versand" ? "Versendet" : "Übergeben";
+  const genericButton = mode === "versand" ? versandCopy.sent : "Übergeben";
   const agreementValid = Boolean(agreement && agreementButton);
   const noPaymentPath = !agreementValid && !paymentAllowsGoodsOut && !paymentAtPickup;
 
@@ -463,6 +549,7 @@ function GoodsOutDialog({
     icon="truck"
     groesse="breit"
     onSchliessen={onClose}
+    vorSchliessen={() => !busy}
     meldung={failure ? { text: failure, ton: "fehler" } : null}
     fuss={<>
       <Button text="Abbrechen" disabled={busy} onClick={onClose} />
@@ -474,21 +561,54 @@ function GoodsOutDialog({
         data-spec-id={agreementSpecId}
         art={paymentAtPickup ? "sekundaer" : "primaer"}
         icon="truck"
-        text={agreementButton ?? ""}
-        disabled={busy || mode === null}
+        text={manualShipping ? versandCopy.sent : agreementButton ?? ""}
+        disabled={busy || mode === null || !shippingReady}
         onClick={() => void record()}
       /> : null}
       {!agreementValid && paymentAllowsGoodsOut && mode ? <Button
         art="primaer"
         icon="truck"
         text={genericButton}
-        disabled={busy}
+        disabled={busy || !shippingReady}
         onClick={() => void record()}
       /> : null}
     </>}
   >
     <div data-spec-id="rauspruefen" className="kr-stapel">
       <OrderHandoverPanel card={card}/>
+      {manualShipping && shipping ? <div className="kr-stapel">
+        {openParcels.length > 1 ? <Feld label={versandCopy.parcel}>
+          <Auswahl value={parcelId} disabled={busy}
+            optionen={[{ wert: "", text: versandCopy.chooseParcel }, ...openParcels.map((row, index) => {
+              const group = shipping.shipmentGroups.find((entry) => entry.members.some((member) => member.shipmentId === row.id));
+              const numbers = [...new Set(group?.members.map((member) => member.orderNumber))].join(", ");
+              return { wert: row.id, text: row.trackingNumber || ((index + 1) + " · " + (numbers || card.orderNumber)) };
+            })]}
+            onChange={(event) => {
+              setParcelId(event.currentTarget.value);
+              setTrackingDraft(null);
+              setShippingReason("");
+              setFormatRequired(false);
+              setShippingFailure(null);
+            }}
+          />
+        </Feld> : null}
+        <Feld label={versandCopy.number}>
+          <Eingabe value={trackingDraft ?? storedTrackingNumber ?? ""} disabled={busy || (openParcels.length > 1 && !parcel)}
+            maxLength={120} onChange={(event) => {
+              setTrackingDraft(event.currentTarget.value);
+              setFormatRequired(false);
+              setShippingFailure(null);
+            }}
+          />
+        </Feld>
+        {shipping.numberHint ? <p>{shipping.numberHint}</p> : null}
+        {reasonRequired ? <Feld label={versandCopy.reason}>
+          <Textfeld value={shippingReason} disabled={busy} maxLength={300} onChange={(event) => setShippingReason(event.currentTarget.value)} />
+        </Feld> : null}
+        <pre ref={shippingText} style={{ whiteSpace: "pre-wrap" }}>{copyText}</pre>
+        <Button art="sekundaer" icon="copy" text={versandCopy.copyData} disabled={busy} onClick={() => void copyShipping()} />
+      </div> : null}
       <div data-spec-id="rauspruefen.kopf" className="kr-stapel">
         <Fakten zeilen={[
           { k: "Auftrag", v: card.orderNumber },
@@ -508,8 +628,8 @@ function GoodsOutDialog({
           angelegt {formatMoment(agreement.createdAt)} von {agreement.createdBy ?? "Login fehlt"} · Grund {agreement.reason}
         </Hinweis> : null}
         {inactiveText ? <Hinweis ton="warn"><span data-spec-id="rauspruefen.absprache-hinweis">{inactiveText}</span></Hinweis> : null}
-        {noPaymentPath ? <Hinweis ton="warn">Zahlung fehlt</Hinweis> : null}
-        {mode === null ? <Hinweis ton="warn">Übergabeweg fehlt</Hinweis> : null}
+        {noPaymentPath ? <Hinweis ton="warn">{GOODS_OUT_DIALOG_COPY.paymentMissing}</Hinweis> : null}
+        {mode === null ? <Hinweis ton="warn">{GOODS_OUT_DIALOG_COPY.handoverModeMissing}</Hinweis> : null}
         {noPaymentPath && actions.agreement?.visible ? <Button
           data-spec-id="rauspruefen.absprache-festlegen"
           art="sekundaer"
