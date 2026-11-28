@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OrderCardActionPorts, OrderCardState } from "@/modules/orders/public";
-import { OrderCardAppAdapter } from "../OrderCardAppAdapter";
+import { OrderCardAppAdapter } from "../orders/OrderCardAppAdapter";
 
 const ports = vi.hoisted(() => ({ load: vi.fn(), deliveryNote: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
