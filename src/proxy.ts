@@ -144,13 +144,11 @@ export async function proxy(request: NextRequest) {
   const appSessionToken = request.cookies.get(COOKIE_NAME)?.value
   let session: ReturnType<typeof readAppSessionCookies> | undefined
 
-  if (appSessionToken) {
-    try {
-      session = readAppSessionCookies(request.cookies)
-    } catch {
-      // Fail closed when session verification is unavailable.
-      session = undefined
-    }
+  try {
+    session = readAppSessionCookies(request.cookies)
+  } catch {
+    // Fail closed when session verification is unavailable.
+    session = undefined
   }
 
   const hasValidAppSession = session?.ok === true
@@ -198,7 +196,7 @@ export async function proxy(request: NextRequest) {
     )
   }
 
-  if (appSessionToken && session?.ok && session.session.handySliding) {
+  if (session?.ok && session.session.handySliding) {
     try {
       const { renewAuthorizedHandyRequest } = await import('@/lib/server/authorization')
       const lease = await renewAuthorizedHandyRequest(request.cookies)

@@ -4,7 +4,7 @@ import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import {PACKAGE_SWITCHES,mapPackageSwitchRows} from '@/modules/fundament/public';
 import type {PackageSwitchValues} from '@/modules/fundament/public';
 import {observeResolvedAuthorization,observeAuthorizationAttempt,recordObservedFailure,reportObservedTechnical} from './actionObservation';
-import { COOKIE_NAME, pinCredentialFingerprint, readAppSession, readAppSessionCookies, renewedHandyLease, type AppSession } from "@/lib/server/appSession";
+import { pinCredentialFingerprint, readAppSession, readAppSessionCredential, renewedHandyLease, type AppSession } from "@/lib/server/appSession";
 import { readHandySessionPolicy, readSessionInactivity, type SessionInactivity, type SessionInactivitySettings } from '@/lib/auth/sessionInactivity';
 import { db } from "@/db";
 import { appUsers } from "@/db/schema";
@@ -182,13 +182,13 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
   return resolveSignedSessionAuthorization(sessionResult.session);
 }
 
-export async function renewAuthorizedHandyRequest(store: Parameters<typeof readAppSessionCookies>[0]) {
-  const token = store.get(COOKIE_NAME)?.value;
-  const result = readAppSessionCookies(store);
-  if (!token || !result.ok || !result.session.handySliding) return null;
+export async function renewAuthorizedHandyRequest(store: Parameters<typeof readAppSessionCredential>[0]) {
+  const now = Date.now();
+  const result = readAppSessionCredential(store, now);
+  if (!result.ok || !result.session.handySliding) return null;
   const authorization = await resolveSignedSessionAuthorization(result.session);
   const lifetime = authorization.ok ? authorization.data.handyLifetimeMinutes : undefined;
-  return lifetime === undefined ? null : renewedHandyLease(token, result.session, lifetime);
+  return lifetime === undefined ? null : renewedHandyLease(result.token, result.session, lifetime, now);
 }
 
 async function resolveSignedSessionAuthorization(session: AppSession): Promise<AuthorizationResult> {
