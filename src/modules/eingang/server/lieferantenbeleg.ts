@@ -68,7 +68,7 @@ async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, item
  if(rechnungen.length>1)throw Error('CONFLICT');
  const rechnung=rechnungen[0];
  if(rechnungId&&!rechnung)return null;
- const belegart=rechnung?'lieferantenrechnung':lieferschein?'lieferschein':eingang.anliegen.includes('rechnung')?'lieferantenrechnung':null;
+ const belegart:LagerBeleg['belegart']|null=rechnung?'lieferantenrechnung':lieferschein?'lieferschein':eingang.anliegen.includes('rechnung')?'lieferantenrechnung':null;
  if(!belegart)return null;
  const original=rechnung?eingang.dateien.find(datei=>datei.id===rechnung.fileId):eingang.dateien[0];
  if(!original)throw Error('EINGANG_BELEG_ORIGINAL_FEHLT');
@@ -124,8 +124,9 @@ async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, item
  const belegnummer=rechnung?.nummer??vorschlag(belegart==='lieferantenrechnung'?'rechnung.nummer':'beleg.nummer')
   ??(belegart==='lieferschein'&&lieferscheinNummern.size===1?[...lieferscheinNummern][0]:null);
 
- return {
+ const beleg = {
   itemId:eingang.id,fileId:original.id,dokumentSha256:original.sha256,belegart,
+  seiten:seiten?{von:seiten.from,bis:seiten.to}:null,
   belegnummer,
   belegdatum:datum&&invoiceDate(datum)?datum:null,
   lieferantId:lieferant?.id??null,
@@ -138,6 +139,7 @@ async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, item
   gueltig:eingang.einsatzAktion!=='kein_gv'&&rechnung?.zahlstatus!=='ungueltig'&&rechnung?.zahlstatus!=='doppelt',
   positionen:lesePositionen(hinweise),
  };
+ return beleg;
 }
 
 type OriginalAuswahl = { modus: 'original'; fileId?: string };
