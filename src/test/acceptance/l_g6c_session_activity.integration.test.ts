@@ -21,6 +21,7 @@ import { CACHE_SCOPE_COOKIE } from '@/lib/offline/cacheScopeMarker';
 import { appSessionReadScope, COOKIE_NAME, readAppSession } from '@/lib/server/appSession';
 import { offlinePartition } from '@/lib/server/offlinePartition';
 import { createPinLoginHandle } from '@/lib/server/pinLoginHandle';
+import { resolveAuthorization } from '@/lib/server/authorization';
 import { proxy } from '@/proxy';
 
 const replayUrl = process.env.DATABASE_URL;
@@ -29,6 +30,59 @@ if (!replayUrl || replayUrl !== process.env.H18_EXPECTED_DATABASE_URL || new URL
 }
 
 const desktopAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15';
+
+it('continues a real mobile login across requests and revokes it at PIN change', async () => {
+  const actor = await createFixture(['auftraege'], 'meister');
+  const manager = await createFixture(['einstellungen', 'logins']);
+  const pin = randomInt(1000, 10000);
+  const account = { userId: actor.actorId, fullName: 'TEST Handy', shortCode: 'HY', designation: 'TEST Handy', active: true };
+  expect(await withSession(manager, () => saveManagedUserAction({ ...account, pin: String(pin) }))).toMatchObject({ code: 'OK' });
+  const handle = createPinLoginHandle(actor.actorId);
+  const browser = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile' };
+  const day = 86_400_000;
+  const hour = 3_600_000;
+  const { cookie, issuedAt } = await withRequest('', async () => {
+    expect(await loginWithPin(handle, String(pin))).toMatchObject({ ok: true });
+    const result = await readAppSession();
+    if (!result.ok) throw Error('TEST_PIN_SESSION_MISSING');
+    expect(result.session).toMatchObject({
+      device: 'handy',
+      handySliding: true,
+      expiresAt: result.session.issuedAt + 30 * day,
+      pinFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(await resolveAuthorization()).toMatchObject({ ok: true });
+    const credential = (await cookies()).get(COOKIE_NAME)?.value;
+    if (!credential) throw Error('TEST_PIN_SESSION_MISSING');
+    return { cookie: COOKIE_NAME + '=' + credential, issuedAt: result.session.issuedAt };
+  }, false, browser);
+
+  let renewedCookie = cookie;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt + 13 * hour);
+  try {
+    const response = await proxy(new NextRequest('http://127.0.0.1/start', { headers: { ...browser, cookie } }));
+    expect(response.cookies.get(COOKIE_NAME)).toBeUndefined();
+    const lease = response.cookies.getAll().find(({ name }) => name.startsWith('kreile_app_handy_lease_'));
+    if (!lease) throw Error('TEST_HANDY_LEASE_MISSING');
+    expect(lease).toMatchObject({ httpOnly: true, expires: new Date(issuedAt + 13 * hour + 30 * day) });
+    renewedCookie = `${cookie}; ${lease.name}=${lease.value}`;
+    expect(await withRequest(renewedCookie, readAppSession, false, browser)).toMatchObject({
+      ok: true, session: { issuedAt, expiresAt: issuedAt + 13 * hour + 30 * day },
+    });
+    clock.mockReturnValue(issuedAt + 30 * day + hour);
+    expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: true });
+    clock.mockReturnValue(issuedAt + 31 * day);
+    expect(await withRequest(cookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+    expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+    expect(await withRequest(`${lease.name}=${lease.value}`, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'NO_SESSION' });
+  } finally {
+    clock.mockRestore();
+  }
+
+  const nextPin = String(pin === 9999 ? 1000 : pin + 1);
+  expect(await withSession(manager, () => saveManagedUserAction({ ...account, pin: nextPin }))).toMatchObject({ code: 'OK' });
+  expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+});
 
 it('expires a tablet session and resumes the same login’s saved draft and original', async () => {
   const actor = await createFixture(['auftraege', 'eingang'], 'meister');

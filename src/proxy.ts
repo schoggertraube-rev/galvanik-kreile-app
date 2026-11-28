@@ -2,8 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import {
   COOKIE_NAME,
-  getSecretKey,
-  verifyAppSessionToken,
+  readAppSessionCookies,
 } from '@/lib/server/appSession'
 import { hasValidCronCredential } from '@/lib/server/cronCredential'
 
@@ -143,20 +142,18 @@ export async function proxy(request: NextRequest) {
   )
 
   const appSessionToken = request.cookies.get(COOKIE_NAME)?.value
-  let hasValidAppSession = false
+  let session: ReturnType<typeof readAppSessionCookies> | undefined
 
   if (appSessionToken) {
     try {
-      hasValidAppSession = verifyAppSessionToken(
-        appSessionToken,
-        getSecretKey(),
-      ).ok
+      session = readAppSessionCookies(request.cookies)
     } catch {
       // Fail closed when session verification is unavailable.
-      hasValidAppSession = false
+      session = undefined
     }
   }
 
+  const hasValidAppSession = session?.ok === true
   const clearInvalidAppSession = Boolean(appSessionToken) && !hasValidAppSession
 
   // Keep an existing Supabase session fresh, but never use it as the app-level
@@ -199,6 +196,22 @@ export async function proxy(request: NextRequest) {
       request,
       clearInvalidAppSession,
     )
+  }
+
+  if (appSessionToken && session?.ok && session.session.handySliding) {
+    try {
+      const { renewAuthorizedHandyRequest } = await import('@/lib/server/authorization')
+      const lease = await renewAuthorizedHandyRequest(request.cookies)
+      if (lease) {
+        request.cookies.set(lease.name, lease.value)
+        const renewed = NextResponse.next({ request })
+        for (const cookie of supabaseResponse.cookies.getAll()) renewed.cookies.set(cookie)
+        renewed.cookies.set(lease)
+        supabaseResponse = renewed
+      }
+    } catch (error) {
+      console.error('[APP_SESSION_HANDY_RENEWAL_UNAVAILABLE]', error instanceof Error ? error.name : 'UnknownError')
+    }
   }
 
   // The start page checks the full session, including inactivity and revocation.

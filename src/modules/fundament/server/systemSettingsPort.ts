@@ -1,6 +1,7 @@
 import {cache} from 'react';
 import {DEFAULT_PAGE_READ_SETTINGS,withPageReadSettingsSource} from '@/db/readBudget';
 import {canSynchronizeIntakeMailbox} from "@/lib/auth/authorizationContract";
+import {parseHandySessionSettings,readHandySessionPolicy} from '@/lib/auth/sessionInactivity';
 import {PAGE_READ_COPY} from '@/ui/situationCatalog';
 import {MAX_TODAY_REFRESH_MS,parsePageReadSettings,pageReadSettingsFromCompany,todayReadSettingsFromCompany} from '../public';
 import {isInvoiceVatId} from '@/lib/domain/invoiceElectronicFields';
@@ -246,7 +247,11 @@ export async function readSystemSettings(context: SystemSettingsContext) {
   if (!context.canManage) return { code: "FORBIDDEN" as const, message: "Einstellungen sind nicht erlaubt." };
   try {
     const snapshot = await withPrivilegedTenantTransaction(context, async (tx): Promise<Omit<SystemSettingsSnapshot, "extraWorkHourlyRate">> => {
-      const companies = await tx.execute<CompanyRow>(sql`SELECT company_name, street, zip, city, country, tax_id, tax_number, iban, bic, bank_name, invoice_payment_term_days, logo_url,protokoll_aufbewahrung_tage,protokoll_langsam_ms,protokoll_haenger_ms,${pageReadProjection} FROM public.company_settings WHERE tenant_id = ${context.tenantId} ORDER BY updated_at DESC LIMIT 2`);
+      const companies = await tx.execute<CompanyRow & { inaktivitaet_abmelden_minuten: number; inaktivitaet_abmelden_geraete: unknown }>(sql`
+        SELECT company_name, street, zip, city, country, tax_id, tax_number, iban, bic, bank_name, invoice_payment_term_days, logo_url,
+          protokoll_aufbewahrung_tage,protokoll_langsam_ms,protokoll_haenger_ms,
+          inaktivitaet_abmelden_minuten,inaktivitaet_abmelden_geraete,${pageReadProjection}
+        FROM public.company_settings WHERE tenant_id = ${context.tenantId} ORDER BY updated_at DESC LIMIT 2`);
       if (companies.length > 1) throw new Error("COMPANY_SETTINGS_AMBIGUOUS");
       const users = await tx.execute<UserRow>(sql`
         SELECT users.id::text AS id,
@@ -267,6 +272,10 @@ export async function readSystemSettings(context: SystemSettingsContext) {
       `);
       const featureRows = await readTenantFeatureRows(tx, context.tenantId);
       const company = companies[0];
+      const handy = company && readHandySessionPolicy({
+        minutes: company.inaktivitaet_abmelden_minuten,
+        devices: company.inaktivitaet_abmelden_geraete,
+      });
       return {
         company: company ? {
           companyName: company.company_name, street: company.street, zip: company.zip,
@@ -276,6 +285,8 @@ export async function readSystemSettings(context: SystemSettingsContext) {
           pageReads:pageReadSettingsFromCompany(company.page_read_source,DEFAULT_PAGE_READ_SETTINGS)?.settings??null,
           pageReadsSchemaReady:pageReadSettingsFromCompany(company.page_read_source,DEFAULT_PAGE_READ_SETTINGS)?.schemaReady===true,
           protocol:parseProtocolSettings({retentionDays:company.protokoll_aufbewahrung_tage,slowMs:company.protokoll_langsam_ms,hangMs:company.protokoll_haenger_ms}),
+          handySession: handy ? { abmelden: handy.inactivityEnabled, angemeldet_bleiben_tage: handy.days } : null,
+          handyInactivityMinutes: company.inaktivitaet_abmelden_minuten,
         } : EMPTY_COMPANY,
         users: users.map((user): ManagedUser => {
           const rawAreas = user.areas ?? (process.env.NODE_ENV === "test" && isAppRole(user.role) ? [...ROLE_ACCESS_AREA_TEMPLATES[user.role]] : []);
@@ -356,11 +367,14 @@ export async function updateCompanySettings(context: SystemSettingsContext, inpu
   const protocolRequested=Object.hasOwn(value,'protocol');
   const pageReadsRequested=Object.hasOwn(value,'pageReads');
   const pageReads=pageReadsRequested?parsePageReadSettings(value.pageReads):null;
+  const handyRequested = Object.hasOwn(value, 'handySession');
+  const handy = handyRequested ? parseHandySessionSettings(value.handySession) : null;
+  if (handyRequested && !handy) return { code: 'VALIDATION_ERROR' as const, message: MANAGED_USER_COPY.handyInvalid };
   if(pageReadsRequested&&!pageReads)return {code:'VALIDATION_ERROR' as const,message:PAGE_READ_COPY.invalid};
   const leaseRequested=Object.hasOwn(value,'todayRefreshLeaseSeconds');
   if(leaseRequested&&!validTodayRefreshLeaseSeconds(value.todayRefreshLeaseSeconds))return {code:'VALIDATION_ERROR' as const,message:PAGE_READ_COPY.refreshLeaseInvalid(MAX_TODAY_REFRESH_MS/1000)};
   const taxNumberRequested=Object.hasOwn(value,'taxNumber');
-  const expectedKeys=['bankName','bic','city','companyName','country','iban','logoUrl','paymentTermDays','street','taxId','zip',...(taxNumberRequested?['taxNumber']:[]),...(protocolRequested?['protocol']:[]),...(pageReadsRequested?['pageReads']:[]),...(leaseRequested?['todayRefreshLeaseSeconds']:[])].sort().join(',');
+  const expectedKeys=['bankName','bic','city','companyName','country','iban','logoUrl','paymentTermDays','street','taxId','zip',...(taxNumberRequested?['taxNumber']:[]),...(protocolRequested?['protocol']:[]),...(pageReadsRequested?['pageReads']:[]),...(leaseRequested?['todayRefreshLeaseSeconds']:[]),...(handyRequested?['handySession']:[])].sort().join(',');
   if (Object.keys(value).sort().join(",") !== expectedKeys) return { code: "VALIDATION_ERROR" as const, message: "Firmendaten sind unvollständig." };
   const protocol=protocolRequested?parseProtocolSettings(value.protocol):null;
   if(text(value.taxId,0,40)===null||(taxNumberRequested&&text(value.taxNumber,0,40)===null))return {code:'VALIDATION_ERROR' as const,message:'Firmendaten sind ungültig.'};
@@ -404,6 +418,16 @@ export async function updateCompanySettings(context: SystemSettingsContext, inpu
         SELECT id FROM inserted
       `);
       if (rows.length !== 1) throw new Error("COMPANY_SETTINGS_WRITE_AMBIGUOUS");
+      if (handy) {
+        const saved = await tx.execute<{ handy: unknown }>(sql`
+          UPDATE public.company_settings
+          SET inaktivitaet_abmelden_geraete = jsonb_set(inaktivitaet_abmelden_geraete, '{handy}', ${JSON.stringify(handy)}::jsonb)
+          WHERE tenant_id = ${context.tenantId} AND id = ${rows[0].id}
+          RETURNING inaktivitaet_abmelden_geraete -> 'handy' AS handy`);
+        if (saved.length !== 1 || !isDeepStrictEqual(parseHandySessionSettings(saved[0].handy), handy)) {
+          throw Error('HANDY_SESSION_SETTINGS_READBACK_MISSING');
+        }
+      }
       if(taxNumberRequested){
         const saved=await tx.execute<{tax_id:string|null;tax_number:string|null}>(sql`SELECT tax_id,tax_number FROM public.company_settings WHERE tenant_id=${context.tenantId} AND id=${rows[0]!.id}`);
         if(saved.length!==1||saved[0].tax_id!==(normalized.taxId||null)||saved[0].tax_number!==(normalized.taxNumber||null))throw Error('COMPANY_TAX_SETTINGS_READBACK_MISSING');
@@ -432,10 +456,11 @@ export async function updateCompanySettings(context: SystemSettingsContext, inpu
           ${protocol?sql`||jsonb_build_object('protocol',${JSON.stringify(protocol)}::jsonb)`:sql``}
           ${pageReads?sql`||jsonb_build_object('pageReads',${JSON.stringify(pageReads)}::jsonb)`:sql``}
           ${leaseRequested?sql`||jsonb_build_object('todayRefreshLeaseSeconds',${value.todayRefreshLeaseSeconds as number}::integer)`:sql``}
+          ${handy ? sql`|| jsonb_build_object('handySession', ${JSON.stringify(handy)}::jsonb)` : sql``}
         )
         RETURNING id
       `);
-      if((protocol||taxNumberRequested||pageReadsRequested||leaseRequested)&&audit.length!==1)throw Error('COMPANY_SETTINGS_AUDIT_MISSING');
+      if((protocol||taxNumberRequested||pageReadsRequested||leaseRequested||handyRequested)&&audit.length!==1)throw Error('COMPANY_SETTINGS_AUDIT_MISSING');
     });
     return { code: "OK" as const };
   } catch (error) {

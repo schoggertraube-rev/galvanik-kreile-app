@@ -3,7 +3,7 @@ import "server-only";
 import {offlinePartition} from "./offlinePartition";
 import {createPinLoginHandle} from './pinLoginHandle';
 import {cookies} from 'next/headers';
-import {COOKIE_NAME,appSessionReadScope,getSecretKey,verifyAppSessionToken} from './appSession';
+import {COOKIE_NAME,appSessionReadScope,readAppSessionCookies} from './appSession';
 import type { SessionInactivity } from '@/lib/auth/sessionInactivity';
 
 import type {
@@ -98,9 +98,10 @@ export async function getAuthBootstrapState(): Promise<AuthBootstrapState> {
 /** Existing credential projection only; callers still resolve their own server rights. */
 export async function readCacheLoginScope():Promise<string|undefined>{
     try{
-      const credential=(await cookies()).get(COOKIE_NAME)?.value;
+      const store=await cookies();
+      const credential=store.get(COOKIE_NAME)?.value;
       if(credential){
-        const result=verifyAppSessionToken(credential,getSecretKey());
+        const result=readAppSessionCookies(store);
         if(result.ok)return appSessionReadScope(credential,result.session);
       }
     }catch(error){

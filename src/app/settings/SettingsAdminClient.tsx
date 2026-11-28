@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {PAGE_READ_COPY,TODAY_MODEL_COPY} from "@/ui/situationCatalog";
+import {MANAGED_USER_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY} from "@/ui/situationCatalog";
 import { useEffect, useState, useTransition } from "react";
 import {
   changeOwnPinAction,
@@ -106,6 +106,7 @@ export function SettingsAdminClient({
     paymentTermDays: initialSnapshot.company.paymentTermDays ?? 0,
     logoUrl: initialSnapshot.company.logoUrl ?? "",
     ...(initialSnapshot.company.pageReadsSchemaReady===true&&initialSnapshot.company.pageReads?{pageReads:initialSnapshot.company.pageReads}:{}),
+    ...(initialSnapshot.company.handySession ? { handySession: initialSnapshot.company.handySession } : {}),
   });
   const [services, setServices] = useState(initialServices);
   const [draft, setDraft] = useState(emptyService());
@@ -292,7 +293,8 @@ export function SettingsAdminClient({
         <label>Name<input value={editingUser.fullName} onChange={(event) => setEditingUser({ ...editingUser, fullName: event.target.value })} /></label>
         <label>Kürzel<input value={editingUser.shortCode} maxLength={3} onChange={(event) => setEditingUser({ ...editingUser, shortCode: event.target.value.toUpperCase() })} /></label>
         <label>Bezeichnung (optional)<input value={editingUser.designation} onChange={(event) => setEditingUser({ ...editingUser, designation: event.target.value })} /></label>
-        <label>Neuer Code<input type="password" inputMode="numeric" placeholder="unverändert" value={editPin} onChange={(event) => setEditPin(event.target.value.replace(/\D/g, "").slice(0, 4))} /></label>
+        <label>Neuer Code<input type="password" inputMode="numeric" placeholder="unverändert" value={editPin} aria-describedby="managed-user-pin-change-hint" onChange={(event) => setEditPin(event.target.value.replace(/\D/g, "").slice(0, 4))} /></label>
+        <small id="managed-user-pin-change-hint">{MANAGED_USER_COPY.pinChange(user.fullName)}</small>
         <label className={styles.check}><input type="checkbox" checked={editingUser.active} disabled={editingUser.isCurrent} onChange={(event) => setEditingUser({ ...editingUser, active: event.target.checked })} />Aktiv</label>
         <button type="button" disabled={pending} onClick={() => updateUser(editingUser)}>Übernehmen</button>
         <button type="button" disabled={pending} onClick={() => { setEditingUser(null); setEditPin(""); setEditUserMessage(null); }}>Abbrechen</button>
@@ -391,6 +393,21 @@ export function SettingsAdminClient({
         <label>{PAGE_READ_COPY.timeout}<input type="number" min="1" disabled={initialSnapshot.company.pageReadsSchemaReady!==true} value={company.pageReads?.queryTimeoutMs??''} onChange={event=>setCompany(current=>current.pageReads?{...current,pageReads:{...current.pageReads,queryTimeoutMs:Number(event.target.value)}}:current)}/></label>
       </div>
       {initialSnapshot.company.pageReadsSchemaReady!==true?<p role="status">{PAGE_READ_COPY.settingsPending}</p>:null}
+      {company.handySession && initialSnapshot.company.handyInactivityMinutes !== undefined ? <div className={styles.grid}>
+        <label className={styles.check}>
+          <input type="checkbox" checked={company.handySession.abmelden} onChange={event => {
+            const abmelden = event.currentTarget.checked;
+            setCompany(current => current.handySession ? { ...current, handySession: { ...current.handySession, abmelden } } : current);
+          }} />
+          {MANAGED_USER_COPY.handySignOut(initialSnapshot.company.handyInactivityMinutes)}
+        </label>
+        <label>
+          {MANAGED_USER_COPY.handyDuration}: <input type="number" min="1" step="1" value={company.handySession.angemeldet_bleiben_tage === 0 ? '' : company.handySession.angemeldet_bleiben_tage} onChange={event => {
+            const angemeldet_bleiben_tage = Number(event.currentTarget.value);
+            setCompany(current => current.handySession ? { ...current, handySession: { ...current.handySession, angemeldet_bleiben_tage } } : current);
+          }} /> {MANAGED_USER_COPY.handyDays}
+        </label>
+      </div> : null}
       <button disabled={pending} onClick={saveCompany}>Firmendaten speichern</button>
       <ShippingSettingsEditor />
       {canManageFinancial ? <div id="extra-work-rate"><h3>Mehrarbeit</h3><div className={styles.grid}><label>Stundensatz Mehrarbeit (€/h)<input inputMode="decimal" value={hourlyRateEuro} onChange={(event) => setHourlyRateEuro(event.target.value)} placeholder="z. B. 85,00" /></label></div><button disabled={pending} onClick={saveHourlyRate}>Stundensatz speichern</button></div> : null}

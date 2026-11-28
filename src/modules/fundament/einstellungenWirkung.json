@@ -9,7 +9,7 @@
     "schluessel": "inaktivitaet_abmelden_geraete",
     "status": "wirkt",
     "leser": "src/lib/auth/sessionInactivity.ts#readSessionInactivity",
-    "wirkung": "Verwendet für das jeweilige Gerät die dafür eingestellte Zeit."
+    "wirkung": "Nach einer Anfrage bleibt das Handy für die eingestellte Dauer angemeldet. Der Schalter bestimmt, ob es sich früher ohne Bedienung abmeldet."
   },
   {
     "schluessel": "inaktivitaet_abmelden_rollen",

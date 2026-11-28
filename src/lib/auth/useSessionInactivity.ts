@@ -8,6 +8,8 @@ import { captureIdleClock, makeConfirmedIdleClock, readPendingShellMetadata, rem
 import { INACTIVITY_COPY } from '@/ui/inaktivitaetTexte';
 import type { SessionInactivity } from './sessionInactivity';
 
+const maxTimerDelayMs = 2 ** 31 - 1;
+
 export function useSessionInactivity(initial: SessionInactivity | undefined): boolean {
   const [expired, setExpired] = useState(false);
 
@@ -71,7 +73,9 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
 
     function schedule() {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void expire(), Math.max(0, windowState.expiresAt - serverNow()));
+      const remaining = windowState.expiresAt - serverNow();
+      const delay = Math.max(0, Math.min(remaining, maxTimerDelayMs));
+      timer = window.setTimeout(remaining > maxTimerDelayMs ? schedule : () => void expire(), delay);
     }
 
     const interact = async (event: Event) => {
