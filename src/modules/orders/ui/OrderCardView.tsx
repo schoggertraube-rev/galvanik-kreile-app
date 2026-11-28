@@ -455,7 +455,9 @@ function GoodsOutDialog({
   const storedTrackingNumber = parcel?.trackingNumber ?? shipmentGroup?.members.find((row) => row.trackingNumber)?.trackingNumber ?? null;
   const trackingNumber = (trackingDraft ?? storedTrackingNumber ?? "").trim();
   const reasonRequired = formatRequired || Boolean(storedTrackingNumber && trackingNumber !== storedTrackingNumber);
-  const shippingReady = !manualShipping || Boolean(shipping && (openParcels.length <= 1 || parcel) && trackingNumber && (!reasonRequired || shippingReason.trim()));
+  const shipOnAgreement = Boolean(shipping && agreement?.type === "ausgabe_ohne_zahlung"
+    && openParcels.length === 0 && !trackingNumber);
+  const shippingReady = !manualShipping || shipOnAgreement || Boolean(shipping && (openParcels.length <= 1 || parcel) && trackingNumber && (!reasonRequired || shippingReason.trim()));
   const copyText = [shipping?.copyText, parcel?.weightKg && (versandCopy.weight + ": " + parcel.weightKg + " kg")].filter(Boolean).join("\n");
   const busy = actions.feedback.kind === "submitting" || sending;
   const failure = actions.feedback.kind === "error" || actions.feedback.kind === "conflict"
@@ -478,7 +480,7 @@ function GoodsOutDialog({
 
   const record = async () => {
     if (!mode) return;
-    if (manualShipping) {
+    if (manualShipping && !shipOnAgreement) {
       if (!shipping || !shippingReady || sending) return;
       setSending(true);
       setShippingFailure(null);
@@ -563,7 +565,8 @@ function GoodsOutDialog({
         data-spec-id={agreementSpecId}
         art={paymentAtPickup ? "sekundaer" : "primaer"}
         icon="truck"
-        text={manualShipping ? versandCopy.sent : agreementButton ?? ""}
+        text={manualShipping && agreement?.type !== "ausgabe_ohne_zahlung"
+          ? versandCopy.sent : agreementButton ?? ""}
         disabled={busy || mode === null || !shippingReady}
         onClick={() => void record()}
       /> : null}
