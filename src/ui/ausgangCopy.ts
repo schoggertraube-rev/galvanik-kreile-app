@@ -1,6 +1,7 @@
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
 // PL14Nov18:09: one payment line per real existing invoice payment.
-export const DELIVERY_NOTE_COPY={title:'Lieferschein',date:'Datum:',order:'Auftrag',description:'Beschreibung',quantity:'Anzahl Teile',payment:(date:string,amount:string)=>`Bezahlt am ${date}: ${amount}`,invalid:'Wähle den Auftrag erneut.',sourceMissing:'Für diesen Auftrag ist noch keine Rechnung bezahlt. Öffne die Zahlung am Auftrag.',changed:'Die Zahlung hat sich geändert. Lade den Auftrag neu und erzeuge den Lieferschein erneut.',unavailable:'Geht nur mit Netz'} as const;
+export const DELIVERY_NOTE_COPY={title:'Lieferschein',date:'Datum:',order:'Auftrag',description:'Beschreibung',quantity:'Anzahl Teile',payment:(date:string,amount:string)=>`Bezahlt am ${date}: ${amount}`,invalid:'Wähle den Auftrag erneut.',sourceMissing:'Für diesen Auftrag ist noch keine Rechnung bezahlt. Öffne die Zahlung am Auftrag.',changed:'Die Zahlung hat sich geändert. Lade den Auftrag neu und erzeuge den Lieferschein erneut.',unavailable:'Geht nur mit Netz',popupBlocked:'Dein Browser hat das Fenster blockiert. Erlaube das PDF-Fenster für diese Seite und öffne den Lieferschein erneut.'} as const;
+export const DELIVERY_NOTE_PRINT_LABEL = 'Lieferschein drucken';
 export const DELIVERY_NOTE_PREVIEW_COPY = {
   'delivery_note.preview_payment_required': 'Vorab-Lieferschein – Ware erst nach Zahlung',
 } as const;

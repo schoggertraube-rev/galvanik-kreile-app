@@ -170,10 +170,11 @@ export async function generateOrderLabel(orderIds: string | string[]): Promise<s
 }
 
 export async function generateDeliveryNote(orderIds:string|string[]):Promise<string>;
+export async function generateDeliveryNote(orderIds:string|string[], options:{withResult:true}):Promise<import('@/lib/domain/deliveryNoteContract').DeliveryNoteResult>;
 export async function generateDeliveryNote(input:import('@/lib/domain/deliveryNoteContract').DeliveryNoteInput):Promise<import('@/lib/domain/deliveryNoteContract').DeliveryNoteResult>;
-export async function generateDeliveryNote(input:string|string[]|import('@/lib/domain/deliveryNoteContract').DeliveryNoteInput):Promise<string|import('@/lib/domain/deliveryNoteContract').DeliveryNoteResult>{
+export async function generateDeliveryNote(input:string|string[]|import('@/lib/domain/deliveryNoteContract').DeliveryNoteInput, options?:{withResult:true}):Promise<string|import('@/lib/domain/deliveryNoteContract').DeliveryNoteResult>{
  return observeAction('generateDeliveryNote',subjectForAction('generateDeliveryNote',input),async()=>{
- const legacy=typeof input==='string'||Array.isArray(input);
+ const legacy=(typeof input==='string'||Array.isArray(input))&&options?.withResult!==true;
  const {resolveAuthorization,hasAuthorizationArea}=await import('@/lib/server/authorization');
  const {LEGACY_ACTION_ACCESS_COPY}=await import('@/ui/situationCatalog');
  const auth=await resolveAuthorization();
