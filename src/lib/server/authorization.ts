@@ -3,7 +3,7 @@ import {withAuthorizationReadBudget} from '@/db/readBudget';
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import {PACKAGE_SWITCHES,mapPackageSwitchRows} from '@/modules/fundament/public';
 import type {PackageSwitchValues} from '@/modules/fundament/public';
-import {observeResolvedAuthorization,observeAuthorizationAttempt,reportObservedTechnical} from './actionObservation';
+import {observeResolvedAuthorization,observeAuthorizationAttempt,recordObservedFailure,reportObservedTechnical} from './actionObservation';
 import { COOKIE_NAME, pinCredentialFingerprint, readAppSession, readAppSessionCookies, renewedHandyLease, type AppSession } from "@/lib/server/appSession";
 import { readHandySessionPolicy, readSessionInactivity, type SessionInactivity, type SessionInactivitySettings } from '@/lib/auth/sessionInactivity';
 import { db } from "@/db";
@@ -216,7 +216,13 @@ async function resolveSignedSessionAuthorization(session: AppSession): Promise<A
     }
     areas = [...new Set(rawAreas as AccessArea[])];
   } catch (err) {
-    console.error("resolveAuthorization database error:", err);
+    const cause = err instanceof Error ? err.cause ?? err : err;
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === '21000') {
+      recordObservedFailure('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
+      console.error('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
+    } else {
+      console.error("resolveAuthorization database error:", err);
+    }
     return {
       ok: false,
       reason: "AUTHORIZATION_UNAVAILABLE",
