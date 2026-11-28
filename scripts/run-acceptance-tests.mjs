@@ -6,7 +6,10 @@ const cli=resolve('node_modules/vitest/vitest.mjs');
 const isolated=['src/test/acceptance/storage_letter.integration.test.ts','src/test/acceptance/dispatch_call.integration.test.ts',
  'src/test/acceptance/order_notification.integration.test.ts',
  'src/test/acceptance/s08b_customer_credit_payout.integration.test.ts',
- 'src/test/acceptance/s08_pl2305_quote_followup.integration.test.ts'];
+ 'src/test/acceptance/s08_pl2305_quote_followup.integration.test.ts',
+ 'src/test/acceptance/i01_invoice_sources.integration.test.ts',
+ 'src/test/acceptance/i02_invoice_original.integration.test.ts',
+ 'src/test/acceptance/i01_testgegenproben.integration.test.ts'];
 const flags=['--maxWorkers=1','--no-file-parallelism'];
 const started=Date.now();
 let failed=false;

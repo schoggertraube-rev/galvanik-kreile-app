@@ -79,7 +79,13 @@
     ],
     "src/app/actions/eingang.actions.ts#saveIncomingInvoiceAction": [
       "src/test/h18_invoice_actions.integration.test.ts",
-      "src/test/acceptance/supplier_bank_access.integration.test.ts"
+      "src/test/acceptance/supplier_bank_access.integration.test.ts",
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
+    ],
+    "src/app/actions/eingang.actions.ts#getIncomingInvoiceAction": [
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#changeIncomingInvoiceStatusAction": [
       "src/test/h18_invoice_actions.integration.test.ts"
@@ -323,10 +329,15 @@
       "src/test/i3_ware_ohne_bezug.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#openIntakeOriginalAction": [
-      "src/test/h18_customer_actions.integration.test.ts"
+      "src/test/h18_customer_actions.integration.test.ts",
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i02_invoice_original.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#confirmIntakeOriginalAction": [
-      "src/test/h18_customer_actions.integration.test.ts"
+      "src/test/h18_customer_actions.integration.test.ts",
+      "src/test/acceptance/i02_invoice_original.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#saveIntakeTaskAction": [
       "src/test/h18_customer_actions.integration.test.ts",
