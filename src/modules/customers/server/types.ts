@@ -106,6 +106,7 @@ export type CustomerFreeTextAgreementInput = {
 export type UpdateCustomerInput = Partial<Omit<CreateCustomerInput, "clientEventId">> & {
   clientEventId: string;
   customerId: string;
+  expected?: Partial<Omit<CreateCustomerInput, "clientEventId" | "name" | "contactPerson">>;
   /** Only Kunde bearbeiten sends the complete visible free-text list. */
   agreements?: CustomerFreeTextAgreementInput[];
 };

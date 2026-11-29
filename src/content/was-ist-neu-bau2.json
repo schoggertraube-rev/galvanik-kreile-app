@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-29",
+    "pr": 399,
+    "seite": "kunden",
+    "ziel": "/customers",
+    "punkte": [
+      "Wenn jemand gleichzeitig Kundendaten ändert, bleiben deine Eingaben in den übrigen Feldern erhalten."
+    ]
+  },
+  {
+    "datum": "2026-11-29",
     "pr": 398,
     "seite": "rechnungen",
     "ziel": "/buchhaltung/rechnungen",
