@@ -1128,11 +1128,6 @@ export async function updateOrderDb(id: string, changes: {
   };
 }
 
-export async function getRiskOrders(_limit = 3): Promise<{ ok: false; error: "NOT_AVAILABLE"; message: string }> {
-  void _limit;
-  return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Terminrisiken benötigen eine kanonische, quellgestützte Berechnung." };
-}
-
 // F0-W2C quarantine: transitionOrderProcess is an unsafe transition port without
 // the W3 command contract. It denies every station transition until W3 replaces it.
 

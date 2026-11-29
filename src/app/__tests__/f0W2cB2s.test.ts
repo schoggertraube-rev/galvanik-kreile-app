@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
 const source = (file: string) => readFileSync(resolve(root, file), "utf8");
@@ -95,20 +95,6 @@ describe("F0 W2C-B2S page truth containment", () => {
 });
 
 describe("F0 W2C-B2S local provider denials", () => {
-  it("denies risk orders before database and revalidation effects", async () => {
-    const select = vi.fn();
-    const revalidatePath = vi.fn();
-    vi.doMock("@/db", () => ({ db: { select } }));
-    vi.doMock("next/cache", () => ({ revalidatePath }));
-    const { getRiskOrders } = await import("@/app/actions/orders.actions");
-    await expect(getRiskOrders()).resolves.toMatchObject({
-      ok: false,
-      error: "NOT_AVAILABLE",
-    });
-    expect(select).not.toHaveBeenCalled();
-    expect(revalidatePath).not.toHaveBeenCalled();
-  });
-
   it("keeps KI and browser provider adapters locally denied with no callable provider port", async () => {
     const [ki, mollie, resend] = [
       source("src/features/analyse/hooks/useKiInsight.ts"),
