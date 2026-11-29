@@ -55,17 +55,28 @@ export function customerWriteDiagnostic(error: unknown) {
   return { code: typeof cause.code === "string" ? cause.code : "CUSTOMER_WRITE_FAILED", message,
     constraint: typeof cause.constraint_name === "string" ? cause.constraint_name : null };
 }
+function validFieldValue(key: string, value: unknown): boolean {
+  if (key === "autoInfo" || key === "vorrang") return typeof value === "boolean";
+  if (key === "paymentTermDays") return value === null || (Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 120);
+  return value === null || typeof value === "string";
+}
+
 export function customerWriteObject(input: unknown, update = false): Record<string, unknown> | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const value = input as Record<string, unknown>;
-  if (Object.keys(value).some(key => ![...fieldNames, ...legacyNames, "clientEventId", ...(update ? ["customerId", "agreements"] : [])].includes(key))) return null;
+  if (Object.keys(value).some(key => ![...fieldNames, ...legacyNames, "clientEventId", ...(update ? ["customerId", "agreements", "expected"] : [])].includes(key))) return null;
   if (typeof value.clientEventId !== "string" || !CUSTOMER_UUID.test(value.clientEventId)) return null;
   if (update && (typeof value.customerId !== "string" || !value.customerId.trim() || value.customerId.length > 128)) return null;
   for (const [key, candidate] of Object.entries(value)) {
     if (key === "agreements") { if (!update || !parseCustomerFreeTextAgreements(candidate)) return null; continue; }
-    if (key === "autoInfo" || key === "vorrang") { if (typeof candidate !== "boolean") return null; }
-    else if (key === "paymentTermDays") { if (candidate !== null && (!Number.isInteger(candidate) || Number(candidate) < 0 || Number(candidate) > 120)) return null; }
-    else if (candidate !== null && typeof candidate !== "string") return null;
+    if (key === "expected") {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
+      const expected = candidate as Record<string, unknown>;
+      if (Object.entries(expected).some(([field, original]) => !fieldNames.includes(field) || !Object.hasOwn(value, field) || !validFieldValue(field, original))) return null;
+      if ([...fieldNames.filter(field => field !== "customerType"), ...legacyNames].some(field => Object.hasOwn(value, field) && !Object.hasOwn(expected, field))) return null;
+      continue;
+    }
+    if (!validFieldValue(key, candidate)) return null;
   }
   return value;
 }

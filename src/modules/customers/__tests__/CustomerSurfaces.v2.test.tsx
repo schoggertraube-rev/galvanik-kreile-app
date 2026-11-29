@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CustomerCardView,CustomerAgreementDialog,KundeFormular,EMPTY_CUSTOMER_FORM,type CustomerCardModel } from "../public";
 
@@ -12,6 +12,110 @@ const card: CustomerCardModel = {
 };
 
 describe("Customer card V2", () => {
+  it("sendet nur das geänderte Telefon und wiederholt denselben Inhalt mit derselben Kennung", async () => {
+    const save = vi.fn().mockResolvedValue({ok:false,code:"UNAVAILABLE",message:"TEST Verbindungsabbruch"});
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
+    async function submit(times:number){
+      fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+      const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+      if(partial)fireEvent.click(partial);
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(times));
+      await screen.findByText(/Ich weiß nicht sicher, ob gespeichert wurde/);
+    }
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
+    await submit(1);
+    const request={clientEventId:expect.any(String),customerId:card.id,customerType:"business",phone:"+49 711 5550189",expected:{phone:card.phone}};
+    expect(save).toHaveBeenNthCalledWith(1,request);
+    await submit(2);
+    expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]);
+    fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
+    await submit(3);
+    expect(save.mock.calls[2][0].clientEventId).not.toBe(save.mock.calls[1][0].clientEventId);
+  });
+
+  it.each([
+    {ortBearbeitet:false,konflikttext:/Straße wurde inzwischen geändert/},
+    {ortBearbeitet:true,konflikttext:/Straße, Ort wurde inzwischen geändert/},
+  ])("behält konfliktfreie Eingaben und kennzeichnet Konflikte beim Nachladen (Ort bearbeitet: $ortBearbeitet)", async ({ortBearbeitet,konflikttext}) => {
+    const current={...card,address:"TEST Weg 2",city:"TEST Ort"};
+    const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
+    let finish!:(result:typeof response)=>void;
+    const save=vi.fn(()=>new Promise<typeof response>(resolve=>{finish=resolve}));
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
+    const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    const city=container.querySelector('[data-spec-id="kundebearbeiten.ort"]')!;
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
+    fireEvent.change(street,{target:{value:"TEST Weg 3"}});
+    fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+    if(partial)fireEvent.click(partial);
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
+    if(ortBearbeitet)fireEvent.change(city,{target:{value:"TEST Eigener Ort"}});
+    await act(async()=>finish(response));
+    expect(await screen.findByText(konflikttext)).toBeInTheDocument();
+    expect(street).toHaveValue(current.address);
+    expect(phone).toHaveValue("+49 711 5550199");
+    expect(city).toHaveValue(current.city);
+  });
+
+  it.each([false,true])("behält eine während des Speicherns hinzugefügte Absprache (Serverliste geändert: %s)", async (serverChanged) => {
+    const current:CustomerCardModel={...card,address:"TEST Weg 2",agreements:serverChanged?[{
+      id:"test-agreement-1",customerId:card.id,orderId:null,position:0,label:"TEST Abholung",
+      value:"TEST vorher anrufen",type:null,targetDays:null,money:false,notice:false,validUntil:null,
+      reason:null,version:1,revokedAt:null,revokedBy:null,revokeReason:null,createdAt:card.createdAt,createdBy:null,
+    }]:[]};
+    const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
+    let finish!:(result:typeof response)=>void;
+    const save=vi.fn().mockImplementationOnce(()=>new Promise<typeof response>(resolve=>{finish=resolve})).mockResolvedValue({ok:true});
+    const reload=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
+      ...current,agreements:current.agreements?.map(agreement=>({...agreement,value:"TEST nachmittags anrufen"})),
+    });
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save} onReloadCustomer={reload}/>);
+    const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
+    fireEvent.change(street,{target:{value:"TEST Weg 3"}});
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
+    fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+    if(partial)fireEvent.click(partial);
+    await waitFor(()=>expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0]).not.toHaveProperty("agreements");
+
+    fireEvent.click(screen.getByRole("button",{name:"Absprache hinzufügen"}));
+    fireEvent.change(container.querySelector('[data-spec-id="kundebearbeiten.absprache.bezeichnung"]')!,{target:{value:"TEST Verpackung"}});
+    fireEvent.change(container.querySelector('[data-spec-id="kundebearbeiten.absprache.wert"]')!,{target:{value:"TEST gepolstert verpacken"}});
+    await act(async()=>finish(response));
+
+    expect(street).toHaveValue(current.address);
+    expect(screen.getByDisplayValue("TEST gepolstert verpacken")).toBeInTheDocument();
+    if(serverChanged){
+      expect(screen.getByText(/Wenn du den aktuellen Stand lädst/)).toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Speichern"})).toBeDisabled();
+      fireEvent.submit(street.closest("form")!);
+      expect(save).toHaveBeenCalledOnce();
+      const reloadButton=screen.getByRole("button",{name:"Aktuellen Stand laden"});
+      fireEvent.click(reloadButton);
+      await screen.findByText("Der aktuelle Stand konnte nicht geladen werden.");
+      expect(screen.getByDisplayValue("TEST gepolstert verpacken")).toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Speichern"})).toBeDisabled();
+      fireEvent.click(reloadButton);
+      await screen.findByDisplayValue("TEST nachmittags anrufen");
+      expect(screen.queryByDisplayValue("TEST gepolstert verpacken")).not.toBeInTheDocument();
+      expect(phone).toHaveValue("+49 711 5550189");
+      fireEvent.click(screen.getByRole("button",{name:"Erneut speichern"}));
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+      expect(save.mock.calls[1][0]).toMatchObject({phone:"+49 711 5550189",expected:{phone:card.phone}});
+      expect(save.mock.calls[1][0]).not.toHaveProperty("agreements");
+      return;
+    }
+    fireEvent.click(screen.getByRole("button",{name:"Erneut speichern"}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0].agreements).toEqual([expect.objectContaining({bezeichnung:"TEST Verpackung",wert:"TEST gepolstert verpacken"})]);
+  });
+
   it('C15 opens the existing customer editor at the reported original field without replacing any current value',async()=>{
     const save=vi.fn(),current={...card,companyName:'TEST business',address:'TEST Weg \u{1D11E}'};
     const {container}=render(<CustomerCardView state={{kind:'data',card:current}} initialEdit takeover={{invoiceCorrection:{field:'street',codePoint:0x1D11E}}} onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
