@@ -340,14 +340,3 @@ it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspät
   await act(async () => late.reject(new TypeError("TEST Netzwerkfehler")));
   expect(ports.pendingItem).toHaveBeenCalledExactlyOnceWith("TEST-WERKSTATT", true, ports.finishItem.mock.calls[0][0]);
 });
-
-it("merkt die Fertigmeldung bei einem reinen Serverausfall mit derselben Kennung vor", async () => {
-  ports.offlineEnabled = true;
-  ports.finishItem.mockResolvedValueOnce({ code: "UNAVAILABLE", message: "TEST Datenbank nicht erreichbar" });
-  ports.pendingItem.mockResolvedValueOnce({ code: "QUEUED" });
-  openCard();
-  fireEvent.click(await screen.findByRole("button", { name: "Teil fertig melden" }));
-
-  await waitFor(() => expect(ports.pendingItem).toHaveBeenCalledExactlyOnceWith(
-    "TEST-WERKSTATT", true, ports.finishItem.mock.calls[0][0]));
-});

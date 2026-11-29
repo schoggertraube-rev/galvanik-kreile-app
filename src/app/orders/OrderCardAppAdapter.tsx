@@ -2,7 +2,7 @@
 import {captureDeviceReadFence,retainDevicePortResponse} from '@/lib/offline/devicePortRead';
 import {capturePendingItemFinished} from '@/lib/offline/pendingStore';
 import { ORDER_CARD_NETWORK_COPY } from '@/ui/ordersCopy';
-import {readServerReachability, reportServerUnavailable, subscribeServerReachability} from '@/lib/offline/serverReachability';
+import {readServerReachability, subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {invoiceSettingsCorrection} from '@/lib/client/invoiceSourceCorrection';
 import {E_INVOICE_CORRECTION_COPY} from '@/ui/situationCatalog';
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
@@ -1224,13 +1224,6 @@ export function OrderCardAppAdapter({
     if(!readServerReachability()){await queueOriginal();return;}
     const result = await submit(() => setOrderItemFinishedAction({ orderId, itemId, ...request, finished }), { queueOffline: queueOriginal, requestKeys: [key] });
     if (!result) return;
-    if (result.code === "UNAVAILABLE") {
-      reportServerUnavailable();
-      if (finished) {
-        await queueOriginal();
-        return;
-      }
-    }
     if (result.code !== "OK") { await fail(result, { requestKey: key }); return; }
     const fresh = await load(true);
     if (fresh?.card.version !== result.receipt.aggregateVersion) {
