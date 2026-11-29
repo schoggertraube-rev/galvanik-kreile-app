@@ -61,14 +61,23 @@ describe("Customer card V2", () => {
     expect(city).toHaveValue(current.city);
   });
 
-  it("behält eine während des Speicherns hinzugefügte Absprache nach einem Feldkonflikt", async () => {
-    const current={...card,address:"TEST Weg 2"};
+  it.each([false,true])("behält eine während des Speicherns hinzugefügte Absprache (Serverliste geändert: %s)", async (serverChanged) => {
+    const current:CustomerCardModel={...card,address:"TEST Weg 2",agreements:serverChanged?[{
+      id:"test-agreement-1",customerId:card.id,orderId:null,position:0,label:"TEST Abholung",
+      value:"TEST vorher anrufen",type:null,targetDays:null,money:false,notice:false,validUntil:null,
+      reason:null,version:1,revokedAt:null,revokedBy:null,revokeReason:null,createdAt:card.createdAt,createdBy:null,
+    }]:[]};
     const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
     let finish!:(result:typeof response)=>void;
     const save=vi.fn().mockImplementationOnce(()=>new Promise<typeof response>(resolve=>{finish=resolve})).mockResolvedValue({ok:true});
-    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const reload=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
+      ...current,agreements:current.agreements?.map(agreement=>({...agreement,value:"TEST nachmittags anrufen"})),
+    });
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save} onReloadCustomer={reload}/>);
     const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
     fireEvent.change(street,{target:{value:"TEST Weg 3"}});
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
     fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
     const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
     if(partial)fireEvent.click(partial);
@@ -82,6 +91,26 @@ describe("Customer card V2", () => {
 
     expect(street).toHaveValue(current.address);
     expect(screen.getByDisplayValue("TEST gepolstert verpacken")).toBeInTheDocument();
+    if(serverChanged){
+      expect(screen.getByText(/Wenn du den aktuellen Stand lädst/)).toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Speichern"})).toBeDisabled();
+      fireEvent.submit(street.closest("form")!);
+      expect(save).toHaveBeenCalledOnce();
+      const reloadButton=screen.getByRole("button",{name:"Aktuellen Stand laden"});
+      fireEvent.click(reloadButton);
+      await screen.findByText("Der aktuelle Stand konnte nicht geladen werden.");
+      expect(screen.getByDisplayValue("TEST gepolstert verpacken")).toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Speichern"})).toBeDisabled();
+      fireEvent.click(reloadButton);
+      await screen.findByDisplayValue("TEST nachmittags anrufen");
+      expect(screen.queryByDisplayValue("TEST gepolstert verpacken")).not.toBeInTheDocument();
+      expect(phone).toHaveValue("+49 711 5550189");
+      fireEvent.click(screen.getByRole("button",{name:"Erneut speichern"}));
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+      expect(save.mock.calls[1][0]).toMatchObject({phone:"+49 711 5550189",expected:{phone:card.phone}});
+      expect(save.mock.calls[1][0]).not.toHaveProperty("agreements");
+      return;
+    }
     fireEvent.click(screen.getByRole("button",{name:"Erneut speichern"}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1][0].agreements).toEqual([expect.objectContaining({bezeichnung:"TEST Verpackung",wert:"TEST gepolstert verpacken"})]);

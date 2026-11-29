@@ -2,6 +2,7 @@ import {ORDER_REQUEST_COPY} from './ordersCopy';
 export const CUSTOMER_LOOKUP_COPY={invalidId:'Gib eine gültige Kundenkennung an.',invalidQuery:'Gib einen Suchbegriff als Text ein.'} as const;
 export const CUSTOMER_METRICS_COPY={classificationMissing:'Grenzen für die Einstufung eintragen'} as const;
 export const CUSTOMER_EDIT_COPY = {
+  "customer.agreements_conflict": "Die Absprachen wurden inzwischen geändert. Wenn du den aktuellen Stand lädst, ersetzt er deine Änderungen an den Absprachen.",
   kundeUnsicher: "Ich weiß nicht sicher, ob gespeichert wurde – tipp noch einmal auf Speichern; doppelt wird nichts gespeichert.",
   kundeFeldGeaendert: (felder: readonly string[]) => `${felder.join(", ")} wurde inzwischen geändert – ich zeige dir den neuen Stand. Trag deinen Wert noch einmal ein, wenn er gelten soll.`,
 } as const;

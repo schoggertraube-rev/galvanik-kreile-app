@@ -8,6 +8,7 @@ import { kundeVollstaendigkeit } from "../orderReadiness";
 import type { CustomerCardModel, CustomerFreeTextAgreementInput, UpdateCustomerInput } from "../server/types";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
 import { CUSTOMER_EDIT_COPY } from "@/ui/customersCopy";
+import { V45_TEXT } from "@/ui/generated/v45Texte.generated";
 
 export type CustomerEditorSaveResult = {ok:true} | {
   ok:false;
@@ -72,17 +73,19 @@ function transferState(card:CustomerCardModel,input:unknown) {
   return {baseline,value,proposals,origins};
 }
 
-export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBank=false,canDecide=false,missingFirst=false,onClose,onSaved,onSave,checkAddress}: {
+export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBank=false,canDecide=false,missingFirst=false,onClose,onSaved,onSave,onReload,checkAddress}: {
   card:CustomerCardModel;canManageMoney:boolean;canManageSupplierBank?:boolean;canDecide?:boolean;missingFirst?:boolean;
   takeover?:unknown;
   onClose:()=>void;onSaved:(message:string)=>void;
   onSave:(input:UpdateCustomerInput)=>Promise<CustomerEditorSaveResult>;
+  onReload?:()=>Promise<CustomerCardModel|null>;
   checkAddress?:(input:CustomerAddressInput)=>Promise<{code:"OK";data:CustomerAddressResult}|{code:string;message:string}>;
 }) {
   const [initial]=useState(()=>({...transferState(card,takeover),agreements:initialAgreements(card,canManageMoney)}));
   const [invoiceCorrectionFields]=useState(()=>invoiceCustomerCorrectionFields(initial.value,takeover));
   const [baseline,setBaseline]=useState(initial.baseline);
   const [baselineAgreements,setBaselineAgreements]=useState(initial.agreements);
+  const [agreementConflict,setAgreementConflict]=useState<"changed"|"read-failed"|null>(null);
   const [value,setRenderedValue]=useState(initial.value);
   const activeValue=useRef(initial.value);
   const setValue=(next:CustomerFormValue)=>{
@@ -166,8 +169,25 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
     const active=document.activeElement;if(active?.matches("input,textarea,select"))focused.current=active.getAttribute("data-spec-id");
     setClosePrompt(true);return false;
   };
+  const reloadAgreements=async()=>{
+    if(saving.current||!onReload)return;
+    const draftAtReload=activeAgreements.current;
+    saving.current=true;setBusy(true);
+    try{
+      const current=await onReload();
+      if(!current){setAgreementConflict("read-failed");return;}
+      if(activeAgreements.current!==draftAtReload){setAgreementConflict("changed");return;}
+      const latest=initialAgreements(current,canManageMoney);
+      setBaselineAgreements(latest);setAgreements(latest);
+      setShowAgreementErrors(false);setAgreementConflict(null);
+    }catch{
+      setAgreementConflict("read-failed");
+    }finally{
+      saving.current=false;setBusy(false);
+    }
+  };
   const save=async(forcePartial=false)=>{
-    if(saving.current)return;
+    if(saving.current||agreementConflict)return;
     const invalid=kundeValidierung(value,baseline,{invoiceTermsEnabled:card.invoiceTermsEnabled});
     setErrors(invalid);
     const first=Object.keys(invalid)[0] as keyof CustomerFormValue|undefined;
@@ -211,9 +231,14 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
           setValue(merged);
           setBaseline(latest);setAddress(null);
           setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.has(field as keyof CustomerFormValue))));
-          if(JSON.stringify(activeAgreements.current)===JSON.stringify(baselineAgreements)){
-            const latestAgreements=initialAgreements(current,canManageMoney);
+          const latestAgreements=initialAgreements(current,canManageMoney);
+          const agreementBaseline=JSON.stringify(baselineAgreements);
+          const draftAgreements=JSON.stringify(activeAgreements.current);
+          const serverAgreements=JSON.stringify(latestAgreements);
+          if(draftAgreements===agreementBaseline||draftAgreements===serverAgreements){
             setBaselineAgreements(latestAgreements);setAgreements(latestAgreements);
+          }else if(serverAgreements!==agreementBaseline){
+            setAgreementConflict("changed");
           }
           setFailure(CUSTOMER_EDIT_COPY.kundeFeldGeaendert(Array.from(conflicts,field=>CUSTOMER_FIELD_LABELS[field])));
         }else setFailure(result.code==="UNAVAILABLE"?CUSTOMER_EDIT_COPY.kundeUnsicher:`Nicht gespeichert · Eingaben sind noch da · ${result.message}`);
@@ -227,7 +252,7 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
   };
   return <>
     <Dialog titel="Kunde bearbeiten" icon="edit" onSchliessen={onClose} vorSchliessen={beforeClose} schliessenSpecId="kundebearbeiten.schliessen"
-      fuss={<><Button data-spec-id="kundebearbeiten.abbrechen" text="Abbrechen" onClick={()=>{if(beforeClose())onClose()}}/><Button data-spec-id="kundebearbeiten.speichern" art="erledigen" icon="check" text={busy?"Wird gespeichert …":"Speichern"} onClick={()=>void save()}/></>}>
+      fuss={<><Button data-spec-id="kundebearbeiten.abbrechen" text="Abbrechen" onClick={()=>{if(beforeClose())onClose()}}/><Button data-spec-id="kundebearbeiten.speichern" art="erledigen" icon="check" text={busy&&!agreementConflict?"Wird gespeichert …":"Speichern"} disabled={Boolean(agreementConflict)} onClick={()=>void save()}/></>}>
       <form onFocusCapture={event=>{if(event.target instanceof HTMLElement&&event.target.matches("input,textarea,select"))focused.current=event.target.getAttribute("data-spec-id")}} onSubmit={event=>{event.preventDefault();void save()}} noValidate>
         <div className="kr-stapel"><div className="ev-kf-diff"><strong>{card.customerNumber ?? "Kundennummer fehlt"}</strong> · {card.companyName || card.name}</div>
         <p className="ev-kf-adrz">Kundennummer <strong>{card.customerNumber ?? "fehlt"} · fest</strong></p>
@@ -266,13 +291,19 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
           {agreementLimitReached?<Hinweis ton="warn">Höchstens 20 Absprachen möglich.</Hinweis>:null}
           <Button data-spec-id="kundebearbeiten.absprache-hinzufuegen" icon="plus" text="Absprache hinzufügen" disabled={agreementLimitReached} onClick={addAgreement}/>
         </section>
-        {failure?<div data-spec-id="kundebearbeiten.zustand.fehler" role="alert"><Hinweis ton="warn">{failure}</Hinweis><Button data-spec-id="kundebearbeiten.erneut-speichern" text="Erneut speichern" onClick={()=>void save(true)}/></div>:null}</div>
+        {(failure||agreementConflict)?<div data-spec-id="kundebearbeiten.zustand.fehler" role="alert">
+          {failure?<Hinweis ton="warn">{failure}</Hinweis>:null}
+          {agreementConflict?<><Hinweis ton="warn">{CUSTOMER_EDIT_COPY["customer.agreements_conflict"]}</Hinweis>
+            {agreementConflict==="read-failed"?<Hinweis ton="warn">{V45_TEXT.common$read_failed}</Hinweis>:null}
+            <Button text={V45_TEXT.common$reload} disabled={busy||!onReload} onClick={()=>void reloadAgreements()}/></>
+            :<Button data-spec-id="kundebearbeiten.erneut-speichern" text="Erneut speichern" onClick={()=>void save(true)}/>}
+        </div>:null}</div>
       </form>
     </Dialog>
     {partialPrompt?<Dialog titel="Unvollständig für Auftrag" onSchliessen={()=>setPartialPrompt(false)}><div data-spec-id="kundebearbeiten.zustand.teilweise"><p>Für Auftrag fehlt noch: {readiness.fehlt.join(", ")}</p>
       <Button data-spec-id="kundebearbeiten.trotzdem-speichern" art="primaer" text="Trotzdem speichern" onClick={()=>void save(true)}/><Button data-spec-id="kundebearbeiten.weiter-ausfuellen" text="Weiter ausfüllen" onClick={()=>{setPartialPrompt(false);focus(readiness.felder[0])}}/></div></Dialog>:null}
     {closePrompt?<Rueckfrage felder={[...(Object.keys(value) as Array<keyof CustomerFormValue>).filter(key=>value[key]!==baseline[key]).map(key=>CUSTOMER_FIELD_LABELS[key]),...(agreementsChanged?["Absprachen & Eigenheiten"]:[])]}
-      hauptaktion={{text:"Speichern",lauftext:"Wird gespeichert …",ausfuehren:()=>void save()}} beschaeftigt={busy}
+      hauptaktion={agreementConflict?undefined:{text:"Speichern",lauftext:"Wird gespeichert …",ausfuehren:()=>void save()}} beschaeftigt={busy}
       fehler={failure||Object.values(errors).filter(Boolean).join(" · ")||null} onVerwerfen={onClose} onWeiter={continueEditing}/>:null}
   </>;
 }
