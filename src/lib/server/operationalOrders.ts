@@ -23,21 +23,3 @@ export async function getOperationalOrderCount(
 ): Promise<number> {
   return readTenantOperationalOrderCount(authorization);
 }
-
-export async function moveOperationalOrderToStationService(
-  orderId: string,
-  stationId: string,
-  actorId?: string,
-) {
-  void orderId;
-  void stationId;
-  void actorId;
-  throw new Error("NOT_AVAILABLE: Stationswechsel benötigt den W3-Command-Vertrag.");
-}
-
-export async function startProcessingStationService(orderId: string, stationId: string, actorId?: string) {
-  void orderId;
-  void stationId;
-  void actorId;
-  throw new Error("NOT_AVAILABLE: Stationsstart benötigt den W3-Command-Vertrag.");
-}
