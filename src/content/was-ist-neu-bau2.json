@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-29",
+    "pr": 405,
+    "seite": "rechnungen",
+    "ziel": "/buchhaltung/rechnungen",
+    "punkte": [
+      "Wenn du zugesagte Mehrarbeit vor der Rechnung kürzt oder zurücknimmst, wird nur der verbleibende bestätigte Aufwand berechnet."
+    ]
+  },
+  {
+    "datum": "2026-11-29",
     "pr": 399,
     "seite": "kunden",
     "ziel": "/customers",
