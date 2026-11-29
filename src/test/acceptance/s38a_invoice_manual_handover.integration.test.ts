@@ -152,6 +152,11 @@ it.each([
   expect(await withSession(full,()=>sendCustomerMailAction(mail))).toMatchObject({code:ausgang==='gesendet'?'OK':'UNAVAILABLE'});
   if(adresseGeaendert){
    await sql`UPDATE public.customers SET email='TEST-neu@example.invalid' WHERE tenant_id=${tenant} AND id=${customerId}`;
+   if(code==='OK'){
+    const retry=await withSession(full,()=>sendCustomerMailAction({...mail,confirmedResend:true}));
+    expect(retry).toMatchObject({code:'CONFLICT',message:expect.not.stringContaining('übergeben')});
+    expect(sends).toBe(1);
+   }
   }
   if(erneut)expect(await withSession(full,()=>sendCustomerMailAction({...mail,confirmedResend:true}))).toMatchObject({code:'UNAVAILABLE'});
   const delivered=await withSession(full,()=>confirmInvoiceHandoverAction(paper));
@@ -159,6 +164,8 @@ it.each([
   if(code==='OK'){
    expect(await withSession(full,()=>sendCustomerMailAction({...mail,confirmedResend:true})))
     .toMatchObject({code:'CONFLICT',message:expect.stringContaining('übergeben')});
+   expect(await sql`SELECT id FROM public.events WHERE tenant_id=${tenant} AND event_type='COMMUNICATION_MAIL_RESEND_CONFIRMED_V1' AND correlation_id=${mail.clientRequestId}::uuid`)
+    .toHaveLength(0);
   }
   expect(sends).toBe(erneut?2:1);
   expect(await sql`SELECT id FROM public.events WHERE tenant_id=${tenant} AND event_type='COMMUNICATION_INVOICE_HANDED_OVER_V1' AND payload->>'invoiceId'=${invoiceId}`)
