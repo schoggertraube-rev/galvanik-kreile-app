@@ -131,8 +131,12 @@ for (const [width, height, mobile] of [[390, 844, true], [360, 740, true], [844,
       await home;
       expect((await context.cookies()).find(cookie => cookie.name === "kreile_app_session")?.httpOnly).toBe(true);
       await page.getByRole("button", { name: "Mehr", exact: true }).click();
-      await assertSheetFits(page.getByRole("dialog", { name: "Mehr" }));
-      await capture(page, "mehr");
+      const menu = page.getByRole("dialog", { name: "Mehr", exact: true });
+      await menu.getByRole("button", { name: /^Was ist neu/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Was ist neu", exact: true });
+      await expect(sheet).toHaveAttribute("data-r53-form", "blatt");
+      await assertSheetFits(sheet);
+      await capture(page, "was-ist-neu");
     } finally {
       await context.close();
     }
