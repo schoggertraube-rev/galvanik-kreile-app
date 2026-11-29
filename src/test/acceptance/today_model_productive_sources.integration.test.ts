@@ -199,12 +199,12 @@ it('requires the exact runtime bearer proof even for a diagnostic session and ne
 
 it('uses only the real existing diagnostic permission when no Cron credential is configured',async()=>{
  vi.stubEnv('CRON_SECRET','');
- const operator=await createFixture(['wartung'],'developer');
  await readyInvoiceOrder('TEST eigener Diagnoseaufbau');
  const now=Date.now(),nachZweiUhr=Date.parse(berlinCalendarDay(new Date(now))+'T06:00:00Z');
  vi.useFakeTimers({toFake:['Date']});
  try{
   vi.setSystemTime(Math.max(now,nachZweiUhr));
+  const operator=await createFixture(['wartung'],'developer');
   const accepted=await withSession(operator,()=>rebuildRoute(request()));
   expect(accepted.status).toBe(204);expect(await accepted.text()).toBe('');
   expect(accepted.headers.get('Cache-Control')).toBe('private, no-store');

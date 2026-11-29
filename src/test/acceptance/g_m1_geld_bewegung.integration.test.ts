@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+
+const mandant = vi.hoisted(() => `TEST-ablauf-g-m1-${globalThis.crypto.randomUUID()}`);
+vi.mock("@/lib/tenant", () => ({ KREILE_TENANT_SLUG: mandant }));
+
 import { sql } from "../../../e2e/ablauf/replayHarness";
 
 it("sichert eine Geldbewegung je Quelle und verhindert Änderungen am Beleg", async () => {
-  const mandant = `TEST-g-m1-${randomUUID()}`;
   const andererMandant = `TEST-g-m1-${randomUUID()}`;
   const zurueckrollen = new Error("TEST_G_M1_ROLLBACK");
 
