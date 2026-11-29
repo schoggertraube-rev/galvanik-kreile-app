@@ -238,12 +238,53 @@ function unresolvedInvoiceMailReceipt(){
      AND completed.user_id=sent.user_id AND completed.payload->>'threadId'=sent.payload->>'threadId'
      AND completed.payload->'document'=sent.payload->'document' AND completed.payload->>'intent'=sent.payload->>'intent'))`;
 }
-function invoiceMailUnresolved(tenantId:string,invoiceId:SQL){
- return sql`EXISTS(SELECT 1 FROM public.events sent
+function unresolvedInvoiceMailRows(tenantId:string,invoiceId:SQL){
+ return sql`SELECT sent.tenant_id, sent.correlation_id, sent.user_id, sent.payload
+  FROM public.events sent
   LEFT JOIN public.communication_threads thread ON thread.tenant_id=sent.tenant_id AND thread.id::text=sent.payload->>'threadId'
   WHERE sent.tenant_id=${tenantId} AND sent.event_type='COMMUNICATION_DOCUMENT_PREPARED_V1' AND sent.status='success'
    AND ${invoiceSentMembership(invoiceId)}
-   AND ${unresolvedInvoiceMailReceipt()})`;
+   AND ${unresolvedInvoiceMailReceipt()}`;
+}
+function invoiceMailUnresolved(tenantId:string,invoiceId:SQL){
+ return sql`EXISTS(${unresolvedInvoiceMailRows(tenantId,invoiceId)})`;
+}
+
+export async function readUnresolvedInvoiceMail(tx:PrivilegedTenantTransaction,tenantId:string,invoiceId:string){
+ const rows=await tx.execute<{
+  requestId:string; attemptId:string|null; recipient:string|null; customerName:string|null;
+  preparedAt:string|null; attemptAt:string|null; expired:boolean|null; document:CommunicationDocument;
+ }>(sql`
+  SELECT pending.correlation_id::text AS "requestId", coalesce(resend.id,mail.id)::text AS "attemptId",
+   mail.payload->>'recipient' AS recipient, customer.name AS "customerName",
+   to_char(mail.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "preparedAt",
+   to_char(coalesce(resend.created_at,mail.created_at),'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "attemptAt",
+   statement_timestamp()>=(coalesce(resend.created_at,mail.created_at) AT TIME ZONE 'UTC')+interval '10 minutes' AS expired,
+   pending.payload->'document' AS document
+  FROM (${unresolvedInvoiceMailRows(tenantId,sql`${invoiceId}`)}) pending
+  LEFT JOIN public.events mail ON mail.tenant_id=pending.tenant_id AND mail.correlation_id=pending.correlation_id
+   AND mail.event_type='COMMUNICATION_MAIL_PREPARED_V1' AND mail.status='success' AND mail.user_id=pending.user_id
+   AND mail.payload->>'threadId'=pending.payload->>'threadId'
+  LEFT JOIN public.customers customer ON customer.tenant_id=mail.tenant_id AND customer.id::text=mail.payload->>'customerId'
+  LEFT JOIN LATERAL (
+   SELECT id,created_at FROM public.events retry
+   WHERE retry.tenant_id=mail.tenant_id AND retry.correlation_id=mail.correlation_id
+    AND retry.event_type='COMMUNICATION_MAIL_RESEND_CONFIRMED_V1' AND retry.status='success'
+    AND retry.payload->>'threadId'=mail.payload->>'threadId'
+   ORDER BY retry.created_at DESC,retry.id DESC LIMIT 1
+  ) resend ON true
+  WHERE ${invoiceManualHandoverState(tenantId,sql`${invoiceId}::uuid`)} IS DISTINCT FROM true
+   AND NOT ${invoiceAlreadySent(tenantId,sql`${invoiceId}`)}
+  LIMIT 2`);
+ if(rows.length>1)throw Error('INVOICE_MAIL_UNRESOLVED_AMBIGUOUS');
+ const [row]=rows;
+ if(!row)return null;
+ const {requestId,attemptId,recipient,customerName,preparedAt,attemptAt,expired,document}=row;
+ if(!requestId||!attemptId||!recipient||!customerName||!preparedAt||!attemptAt||typeof expired!=='boolean'||document?.kind!=='INVOICE'){
+  throw Error('INVOICE_MAIL_UNRESOLVED_SOURCE_INCOMPLETE');
+ }
+ return {requestId,attemptId,recipient,customerName,preparedAt,attemptAt,expired,
+  memberIds:[document.id,...(document.bundle??[]).map(member=>member.id)]};
 }
 export class InvoiceAlreadySent extends Error{
  constructor(readonly number:string,readonly sentOn:string,readonly delivery:'mail'|'manual_handover'='mail'){super('INVOICE_ALREADY_SENT');}
@@ -254,12 +295,15 @@ async function assertInvoiceNotHandedOver(tx:PrivilegedTenantTransaction,tenantI
  if(!paper||typeof paper.state!=='boolean')throw Error('INVOICE_MANUAL_HANDOVER_SOURCE_INCOMPLETE');
  if(paper.state){if(!paper.handed_on)throw Error('INVOICE_MANUAL_HANDOVER_TIME_MISSING');throw new InvoiceAlreadySent(invoice.number,paper.handed_on,'manual_handover');}
 }
-export async function assertInvoiceNotSent(tx:PrivilegedTenantTransaction,tenantId:string,invoice:{id:string;number:string}){
- await assertInvoiceNotHandedOver(tx,tenantId,invoice);
+async function assertInvoiceNotMailed(tx:PrivilegedTenantTransaction,tenantId:string,invoice:{id:string;number:string}){
  const rows=await tx.execute<{sent_on:string}>(sql`SELECT to_char(sent.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin','DD.MM.YYYY') AS sent_on FROM public.events sent
   WHERE sent.tenant_id=${tenantId} AND sent.event_type='COMMUNICATION_DOCUMENT_SENT_V1' AND sent.status='success'
   AND ${invoiceSentMembership(sql`${invoice.id}`)} ORDER BY sent.created_at,sent.id LIMIT 1`);
  if(rows.length)throw new InvoiceAlreadySent(invoice.number,rows[0].sent_on);
+}
+export async function assertInvoiceNotSent(tx:PrivilegedTenantTransaction,tenantId:string,invoice:{id:string;number:string}){
+ await assertInvoiceNotHandedOver(tx,tenantId,invoice);
+ await assertInvoiceNotMailed(tx,tenantId,invoice);
  const pending=await tx.execute<{blocked:boolean}>(sql`SELECT ${invoiceMailUnresolved(tenantId,sql`${invoice.id}`)} AS blocked`);
  if(pending.length!==1||pending[0].blocked)throw Error('COMMUNICATION_OUTCOME_UNCLEAR');
 }
@@ -603,8 +647,15 @@ export async function bindCanceledInvoiceMailTask(tx:PrivilegedTenantTransaction
 /** One qualification of the actual paper receipt for every delivery consumer. */
 function invoiceManualHandoverState(tenantId:string,invoiceId:SQL){return sql`private.invoice_manual_handover_state(${tenantId},${invoiceId})`;}
 export class InvoiceManualHandoverConflict extends Error{}
-export async function recordInvoiceManualHandover(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,input:{invoiceId:string;clientRequestId:string;originalSha256:string}){
- const [invoice]=await tx.execute<{id:string;customer_id:string;order_id:string|null;pdf_sha256:string;status:string;contract_version:number}>(sql`SELECT id::text,customer_id,order_id,pdf_sha256,status,contract_version FROM public.invoices WHERE tenant_id=${auth.tenantId} AND id=${input.invoiceId}::uuid FOR UPDATE`);
+type UnresolvedInvoiceMail=NonNullable<Awaited<ReturnType<typeof readUnresolvedInvoiceMail>>>;
+export class InvoiceManualHandoverMailOpen extends Error{
+ constructor(readonly kind:'bundle'|'running'|'proof_missing',readonly number:string,readonly mail:UnresolvedInvoiceMail){
+  super('INVOICE_MANUAL_HANDOVER_MAIL_OPEN');
+ }
+}
+type InvoiceMailNotFoundProof={requestId:string;attemptId:string;notFound:true};
+export async function recordInvoiceManualHandover(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,input:{invoiceId:string;clientRequestId:string;originalSha256:string;mailProof?:InvoiceMailNotFoundProof}){
+ const [invoice]=await tx.execute<{id:string;customer_id:string;order_id:string|null;pdf_sha256:string;status:string;contract_version:number;invoice_number:string}>(sql`SELECT id::text,customer_id,order_id,pdf_sha256,status,contract_version,invoice_number FROM public.invoices WHERE tenant_id=${auth.tenantId} AND id=${input.invoiceId}::uuid FOR UPDATE`);
  if(!invoice||invoice.pdf_sha256!==input.originalSha256)throw new InvoiceManualHandoverConflict('INVOICE_MANUAL_HANDOVER_ORIGINAL_CHANGED');
  const prior=await tx.execute<{invoice_id:string;actor_id:string}>(sql`SELECT payload->>'invoiceId' AS invoice_id,user_id::text AS actor_id FROM public.events WHERE tenant_id=${auth.tenantId} AND event_type='COMMUNICATION_INVOICE_HANDED_OVER_V1' AND client_event_id=${input.clientRequestId}::uuid`);
  if(prior.length&&(prior.length!==1||prior[0].invoice_id!==invoice.id||prior[0].actor_id!==auth.userId))throw new InvoiceManualHandoverConflict('INVOICE_MANUAL_HANDOVER_REQUEST_CHANGED');
@@ -612,6 +663,15 @@ export async function recordInvoiceManualHandover(tx:PrivilegedTenantTransaction
  const [before]=await read();if(!before||typeof before.state!=='boolean')throw Error('INVOICE_MANUAL_HANDOVER_SOURCE_INCOMPLETE');
  if(before.state)return {receipt:before.receipt,replayed:true};
  if(prior.length||invoice.status!=='issued'||invoice.contract_version!==1)throw new InvoiceManualHandoverConflict('INVOICE_MANUAL_HANDOVER_INVOICE_CHANGED');
+ await assertInvoiceNotMailed(tx,auth.tenantId,{id:invoice.id,number:invoice.invoice_number});
+ const mail=await readUnresolvedInvoiceMail(tx,auth.tenantId,invoice.id);
+ if(mail){
+  if(mail.memberIds.length>1)throw new InvoiceManualHandoverMailOpen('bundle',invoice.invoice_number,mail);
+  if(!mail.expired)throw new InvoiceManualHandoverMailOpen('running',invoice.invoice_number,mail);
+  if(input.mailProof?.notFound!==true||input.mailProof.requestId!==mail.requestId||input.mailProof.attemptId!==mail.attemptId){
+   throw new InvoiceManualHandoverMailOpen('proof_missing',invoice.invoice_number,mail);
+  }
+ }
  const inserted=await tx.execute(sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,description,payload,status,user_id,client_event_id,correlation_id,event_schema_version,created_at)
   VALUES(${randomUUID()},${auth.tenantId},${invoice.order_id},'COMMUNICATION_INVOICE_HANDED_OVER_V1',${INVOICE_DELIVERY_COPY.manualHandoverSaved},
    jsonb_build_object('invoiceId',${invoice.id}::text,'customerId',${invoice.customer_id}::text,'originalSha256',${invoice.pdf_sha256}::text,'actorId',${auth.userId}::text,'handedAt',to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'source','manual_handover'),
