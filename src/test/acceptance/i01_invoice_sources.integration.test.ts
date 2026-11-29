@@ -175,9 +175,15 @@ it('M03–M05 saves 95 and 55 on separate original files of a twice delivered ma
   expect(new Uint8Array(await download.arrayBuffer())).toEqual(mime);
   const bookkeepingOnly = await createFixture(['buchhaltung']);
   const restricted = await withSession(bookkeepingOnly, () => getIncomingInvoiceAction({ id: first.id }));
-  expect(restricted.code).toBe('OK');
-  if (restricted.code !== 'OK') throw Error('TEST_I01_RESTRICTED_INVOICE_REQUIRED');
-  expect(restricted.view.originals.some(file => file.id === mailOriginal.id)).toBe(false);
+  expect(restricted).toEqual({ code: 'FORBIDDEN', message: 'Dafür fehlt dir das Recht Original' });
+  const invoicePdf = await withSession(bookkeepingOnly, () => openIntakeOriginalAction({
+    fileId: fileIds[0], invoiceId: first.id, clientEventId: randomUUID(),
+  }));
+  expect(invoicePdf).toMatchObject({ code: 'OK', original: { invoiceId: first.id, invoiceOnly: true } });
+  if (invoicePdf.code !== 'OK' || !invoicePdf.original.downloadUrl) throw Error('TEST_I01_INVOICE_PDF_REQUIRED');
+  const invoiceDownload = await nativeFetch(invoicePdf.original.downloadUrl);
+  expect(invoiceDownload.ok).toBe(true);
+  expect(new Uint8Array(await invoiceDownload.arrayBuffer())).toEqual(new Uint8Array(firstOriginal.bytes));
   expect(await withSession(full, () => getIncomingInvoiceAction({ id: itemId, fileId: mailOriginal.id })))
     .toMatchObject({ code: 'NOT_FOUND' });
   expect((await invoice(itemId, fileIds[1])).invoice?.id).toBe(second.id);
