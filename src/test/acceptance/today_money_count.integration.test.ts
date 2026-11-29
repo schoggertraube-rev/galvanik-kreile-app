@@ -7,6 +7,7 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {sql,full,withSession,createFixture} from '../../../e2e/ablauf/replayHarness';
 import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixture';
 import {resolveAuthorization} from '@/lib/server/authorization';
+import {previousWorkingDay} from '@/lib/domain/workingDays';
 import {sql as query} from 'drizzle-orm';
 import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {readTodayDashboard,readTodaySource} from '@/lib/server/todayDashboard';
@@ -77,7 +78,9 @@ it('W-TAG keeps the next real daily query readable after a failed source savepoi
 it('W-TAG T05-6 combines a real overdue order and an explicit historical invoice fixture in one source-bound challenge',async()=>{
  const customerId=await customerFixture('TEST S05 Doppelgrund'),order=await intakeOrderFixture('TEST S05 Doppelgrund',customerId);
  const [clock]=await sql`SELECT ((statement_timestamp() AT TIME ZONE 'Europe/Berlin')::date-1)::text AS yesterday`;
- expect(await withSession(full,()=>changeOrderPromisedDueDateAction({orderId:order.receipt.orderId,expectedVersion:1,dueDate:clock.yesterday,reason:'TEST dokumentierter historischer Termin',clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
+ const dueDate=previousWorkingDay(clock.yesterday);
+ if(!dueDate)throw Error('TEST_S05_PAST_WORKING_DAY_REQUIRED');
+ expect(await withSession(full,()=>changeOrderPromisedDueDateAction({orderId:order.receipt.orderId,expectedVersion:1,dueDate,reason:'TEST dokumentierter historischer Termin',clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
  const invoiceId=randomUUID();
  // Explicit synthetic historical invoice, never an invoice-writer proof.
  await sql`INSERT INTO public.invoices(id,tenant_id,order_id,customer_id,invoice_number,amount_total,status,due_date,gross_amount_cents,payment_contract_version,payment_mode,payment_status,payment_open_amount_cents,payment_paid_amount_cents,payment_currency,payment_version)
