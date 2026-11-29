@@ -359,16 +359,7 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
   await tx.execute(sql`INSERT INTO public.supplier_invoice(id,tenant_id,nummer_intern,item_id,file_id,seite_von,seite_bis,lieferant_id,nummer,datum,netto,ust,brutto,faellig_am,iban,iban_geprueft,ust_saetze,zahlstatus,bezahlt_am,nachweis_file_id,verweis_id,dublette_grund,unklar_grund,erfasst_von)
    VALUES(${id}::uuid,${auth.tenantId},${number.value},${row.id}::uuid,${input.fileId}::uuid,${pages?.from??null},${pages?.to??null},${selected?.id??null},${f.nummer.trim()||null},${f.datum||null}::date,${money(f.netto)}::numeric,${money(f.ust)}::numeric,${money(f.brutto)}::numeric,
     ${f.faelligAm||null}::date,${normaliseIban(f.iban)||null},${f.ibanGeprueft},${breakdown.rates===null?null:JSON.stringify(breakdown.rates)}::jsonb,${savedStatus},${savedStatus==='bezahlt'?input.paidDate:null}::date,${widerspruch?null:input.proofFileId}::uuid,${savedStatus==='doppelt'?input.duplicateId:null}::uuid,${input.duplicateReason?.trim()||null},${savedStatus==='unklar'?unclearReason!.trim():null},${auth.userId}::uuid)`);
-  const canManageMoney=hasAuthorizationArea(auth,'zahlungen');
-  if(canManageMoney&&f.ibanGeprueft&&!widerspruch&&(savedStatus==='offen'||savedStatus==='bezahlt')&&selected&&!selected.iban&&f.iban.trim()){
-   const [verdacht]=await tx.execute<{offen:boolean}>(sql`SELECT EXISTS (SELECT 1 FROM public.intake_suggestion
-    WHERE tenant_id=${auth.tenantId} AND item_id=${row.id}::uuid AND feld='text.verdacht' AND status='offen') AS offen`);
-   if(verdacht.offen===false){
-    const updated=await deps.updateCustomer(tx,{tenantId:auth.tenantId,userId:auth.userId,capabilities:{canCreateCustomer:false,canEditCustomer:true,canManageMoney,canDecide:hasAuthorizationArea(auth,'entscheiden')}},
-     {customerId:selected.id,clientEventId:input.clientKey,iban:normaliseIban(f.iban)});
-    if(updated.code!=='OK')throw new Rejected(updated);
-   }
-  }
+  await uebernehmeBestaetigteIban(tx,auth,deps,row.id,input.clientKey,f,selected,savedStatus,widerspruch);
   if(savedStatus==='unklar'){
    const taskId=await deps.createTask(tx,auth,{invoiceId:id,clientKey:input.clientKey,reason:unclearReason!.trim()});
    await tx.execute(sql`UPDATE public.supplier_invoice SET aufgabe_id=${taskId}::uuid WHERE tenant_id=${auth.tenantId} AND id=${id}::uuid`);
@@ -385,6 +376,18 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
   return {code:'OK' as const,invoice:after,replayed:false};
  });}catch(error){return failure(error);}
 }
+async function uebernehmeBestaetigteIban(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,deps:InvoiceDependencies,itemId:string,clientKey:string,fields:InvoiceFields,selected:InvoiceSupplier|null,savedStatus:string,widerspruch:boolean){
+ const canManageMoney=hasAuthorizationArea(auth,'zahlungen');
+  if(canManageMoney&&fields.ibanGeprueft&&!widerspruch&&(savedStatus==='offen'||savedStatus==='bezahlt')&&selected&&!selected.iban&&fields.iban.trim()){
+   const [verdacht]=await tx.execute<{offen:boolean}>(sql`SELECT EXISTS (SELECT 1 FROM public.intake_suggestion
+    WHERE tenant_id=${auth.tenantId} AND item_id=${itemId}::uuid AND feld='text.verdacht' AND status='offen') AS offen`);
+   if(verdacht.offen===false){
+    const updated=await deps.updateCustomer(tx,{tenantId:auth.tenantId,userId:auth.userId,capabilities:{canCreateCustomer:false,canEditCustomer:true,canManageMoney,canDecide:hasAuthorizationArea(auth,'entscheiden')}},
+     {customerId:selected.id,clientEventId:clientKey,iban:normaliseIban(fields.iban)});
+    if(updated.code!=='OK')throw new Rejected(updated);
+   }
+  }
+}
 export async function changeIncomingInvoice(input:unknown,deps:InvoiceDependencies,clarify=false):Promise<InvoiceResult>{
  if(!validChange(input))return {code:'VALIDATION_ERROR',message:'Rechnungsänderung ist ungültig.'};
  if(!clarify&&!['offen','bezahlt'].includes(input.result))return {code:'VALIDATION_ERROR',message:'Statuswechsel ist ungültig.'};
@@ -398,25 +401,32 @@ export async function changeIncomingInvoice(input:unknown,deps:InvoiceDependenci
   if((before.unklar_grund===eingangCopy.rechnungswiderspruch||hatRechnungswiderspruch(vorschlaege))&&['offen','bezahlt'].includes(input.result))
    reject('CONFLICT',eingangCopy.rechnungswiderspruch);
   if(clarify?before.zahlstatus!=='unklar':!['offen','bezahlt'].includes(before.zahlstatus))reject('VALIDATION_ERROR',clarify?'Rechnung ist nicht unklar':'Dieser Status wird ausschließlich in Rechnung klären geändert.');
-  if(!clarify&&input.fields!==null)reject('VALIDATION_ERROR','Status ändern verändert keine Rechnungsfelder.');
+
   if(input.result==='ungueltig'&&(!input.reason||input.reason.trim().length<3))reject('VALIDATION_ERROR','Grund fehlt',{reason:'Grund fehlt · 3 bis 200 Zeichen'});
-  const fields=input.fields??fieldsFrom(before);
+  const previous=fieldsFrom(before),fields=input.fields??previous;
+  const confirmingIban=!previous.ibanGeprueft&&fields.ibanGeprueft&&!!previous.iban;
+  const onlyConfirmingIban=confirmingIban&&!clarify;
+  if(!clarify&&input.fields!==null&&(!confirmingIban||input.result!==before.zahlstatus||input.paidDate!==before.bezahlt_am||
+   input.proofFileId!==before.nachweis_file_id||input.duplicateId!==null||input.reason!==null||
+   (Object.keys(previous) as Array<keyof InvoiceFields>).some(key=>key!=='ibanGeprueft'&&fields[key]!==previous[key])))
+   reject('VALIDATION_ERROR','Status ändern verändert keine Rechnungsfelder.');
   const addingSupplier=clarify&&!before.lieferant_id&&before.unklar_grund==='Lieferant fehlt'&&Boolean(fields.lieferantId);
-  if(!addingSupplier&&fields.lieferantId!==(before.lieferant_id??'')||normaliseIban(fields.iban)!==normaliseIban(before.iban??'')||fields.ibanGeprueft!==before.iban_geprueft)reject('VALIDATION_ERROR','Klärung berichtigt Nummer, Datum, Beträge und Fälligkeit; Lieferant und IBAN bleiben erhalten.');
+  if(!addingSupplier&&fields.lieferantId!==(before.lieferant_id??'')||normaliseIban(fields.iban)!==normaliseIban(before.iban??'')||fields.ibanGeprueft!==before.iban_geprueft&&!confirmingIban)reject('VALIDATION_ERROR','Klärung berichtigt Nummer, Datum, Beträge und Fälligkeit; Lieferant und IBAN bleiben erhalten.');
   if(!fields.lieferantId&&input.result!=='ungueltig')reject('VALIDATION_ERROR','Lieferant fehlt.',{lieferantId:'Lieferant fehlt'});
-  await validate(tx,auth,fields,input.result,input.paidDate,input.proofFileId,row.id,deps);
+  const selected=await validate(tx,auth,fields,input.result,input.paidDate,input.proofFileId,row.id,deps);
   await verifyDuplicate(tx,auth,fields,input.result,input.duplicateId,before.dublette_grund,before.id);
   const money=(raw:string)=>raw.trim()?invoiceDecimal(invoiceCents(raw)!):null;
   const breakdown=taxRates(vorschlaege,fields.ust,before);
-  await writeInvoiceChange(tx,auth,before,sql`lieferant_id=${fields.lieferantId||null},nummer=${fields.nummer.trim()||null},datum=${fields.datum||null}::date,
+  await writeInvoiceChange(tx,auth,before,onlyConfirmingIban?sql`iban_geprueft=true`:sql`lieferant_id=${fields.lieferantId||null},nummer=${fields.nummer.trim()||null},datum=${fields.datum||null}::date,
    netto=${money(fields.netto)}::numeric,ust=${money(fields.ust)}::numeric,brutto=${money(fields.brutto)}::numeric,ust_saetze=${breakdown.rates===null?null:JSON.stringify(breakdown.rates)}::jsonb,faellig_am=${fields.faelligAm||null}::date,iban=${normaliseIban(fields.iban)||null},iban_geprueft=${fields.ibanGeprueft},
    zahlstatus=${input.result},bezahlt_am=${input.result==='bezahlt'?input.paidDate:null}::date,nachweis_file_id=${input.proofFileId}::uuid,verweis_id=${input.result==='doppelt'?input.duplicateId:null}::uuid,
    ungueltig_grund=${input.result==='ungueltig'?input.reason!.trim():null}`);
+  if(confirmingIban)await uebernehmeBestaetigteIban(tx,auth,deps,row.id,input.clientKey,fields,selected,input.result,false);
   if(addingSupplier&&row.vorgang_id===before.id)await tx.execute(sql`UPDATE public.intake_item SET kunde_id=${fields.lieferantId},zuordnung='hand',version=version+1,geaendert_von=${auth.userId}::uuid,geaendert_am=statement_timestamp(),updated_at=statement_timestamp() WHERE tenant_id=${auth.tenantId} AND id=${row.id}::uuid`);
   if(clarify){if(!before.aufgabe_id)reject('CONFLICT',eingangCopy.rechnungAufgabeFehlt);await deps.resolveTask(tx,auth,{invoiceId:before.id,taskId:before.aufgabe_id,note:'Rechnung geklärt · '+input.result+(input.reason?' · '+input.reason.trim():'')});}
   const after=await findInvoice(tx,auth,before.id);if(!after||after.version!==before.version+1)throw Error('INVOICE_STATUS_READBACK_FAILED');
   await record(tx,auth,row,input.clientKey,command,input,before,after,deps);
-  if(input.fields)await speichereErkennungskorrekturen(tx,auth,{itemId:row.id,befehlId:input.clientKey,absender:row.sender,
+  if(input.fields&&!onlyConfirmingIban)await speichereErkennungskorrekturen(tx,auth,{itemId:row.id,befehlId:input.clientKey,absender:row.sender,
    korrekturen:rechnungKorrekturen(vorschlaege,fieldsFrom(before),fieldsFrom(after))});
   if(breakdown.warning)recordObservedFailure('INCOMING_INVOICE_TAX_BREAKDOWN_MISMATCH');
   return {code:'OK' as const,invoice:after,replayed:false};
