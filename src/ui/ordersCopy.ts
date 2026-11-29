@@ -81,3 +81,9 @@ export const ORDER_CARD_NETWORK_COPY = {
   notSent: OFFLINE_ITEM_FINISHED_COPY.networkRequired,
   unknown: "Ergebnis unklar",
 } as const;
+
+export const ORDER_CARD_PHOTO_COPY = {
+  wartetAufNetz: "Foto wartet auf Netz – wird gesendet, sobald du online bist",
+  erneutWaehlen: "Datei erneut wählen",
+  ersetzt: "Altes Foto ist ersetzt – nichts zu tun",
+} as const;

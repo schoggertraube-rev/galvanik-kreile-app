@@ -1039,18 +1039,28 @@ export function OrderCardAppAdapter({
 
   const sendManualShipment = useCallback<ManualShippingPort["send"]>(async (input, agreement) => {
     const key = JSON.stringify([orderId, input, agreement?.id, agreement?.version]);
-    if (pendingManualShipment.current?.key !== key) {
-      pendingManualShipment.current = {
-        key,
-        shipmentId: input.shipmentId ?? crypto.randomUUID(),
-        trackingClientEventId: crypto.randomUUID(),
-        trackingSaved: false,
-      };
-    }
-    const pending = pendingManualShipment.current;
+    const noResponse = (startedOnline: boolean) => ({
+      code: "ERROR" as const,
+      message: startedOnline ? ORDER_CARD_NETWORK_COPY.unknown : ORDER_CARD_NETWORK_COPY.notSent,
+    });
     try {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+      const suffix = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const trackingKey = "versand-nummer-" + suffix;
+      const handoverKey = "versand-uebergabe-" + suffix;
+      if (pendingManualShipment.current?.key !== key) {
+        const { clientEventId } = requestId(trackingKey);
+        pendingManualShipment.current = {
+          key,
+          shipmentId: input.shipmentId ?? clientEventId,
+          trackingClientEventId: clientEventId,
+          trackingSaved: false,
+        };
+      }
+      const pending = pendingManualShipment.current;
       if (!pending.trackingSaved && input.trackingNumber !== input.storedTrackingNumber) {
-        const saved = await saveManualTrackingAction({
+        const startedOnline = readServerReachability();
+        const saved = await submit(() => saveManualTrackingAction({
           orderId,
           shipmentId: pending.shipmentId,
           expectedUpdatedAt: input.expectedUpdatedAt,
@@ -1058,7 +1068,8 @@ export function OrderCardAppAdapter({
           reason: input.reason,
           allowFormatMismatch: input.allowFormatMismatch,
           clientEventId: pending.trackingClientEventId,
-        });
+        }));
+        if (!saved) return noResponse(startedOnline);
         if (saved.code !== "OK") {
           return { code: "reason" in saved && saved.reason === "TRACKING_FORMAT_CONFIRMATION_REQUIRED" ? "FORMAT" : "ERROR", message: saved.message };
         }
@@ -1085,7 +1096,7 @@ export function OrderCardAppAdapter({
           orderId,
           groupId: group.id,
           expectedGroupVersion: group.version,
-          clientEventId: crypto.randomUUID(),
+          clientEventId: requestId(handoverKey).clientEventId,
           members: [...orders].map(([memberId, expectedVersion]) => ({
             orderId: memberId,
             expectedVersion,
@@ -1097,12 +1108,18 @@ export function OrderCardAppAdapter({
       if (pending.confirmation === "order") {
         const completed = await onRecordGoodsOut("versand", agreement);
         if (!completed) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
+        forgetRequest(trackingKey, pending.trackingClientEventId);
         pendingManualShipment.current = null;
         return { code: "OK", completed };
       }
 
-      const result = await recordGoodsOutAction(pending.confirmation);
+      const confirmation = pending.confirmation;
+      const startedOnline = readServerReachability();
+      const result = await submit(() => recordGoodsOutAction(confirmation), { requestKeys: [handoverKey] });
+      if (!result) return noResponse(startedOnline);
       if (result.code !== "OK") return { code: "ERROR", message: result.message };
+      forgetRequest(handoverKey, confirmation.clientEventId);
+      forgetRequest(trackingKey, pending.trackingClientEventId);
       const completed = result.receipt.shipments.some((row) => row.orderId === orderId && row.goodsOutEventId !== null);
       pendingManualShipment.current = null;
       await load(true);
@@ -1110,7 +1127,7 @@ export function OrderCardAppAdapter({
     } catch {
       return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
     }
-  }, [load, onRecordGoodsOut, orderId, readManualShipment]);
+  }, [forgetRequest, load, onRecordGoodsOut, orderId, readManualShipment, requestId, submit]);
 
   const onSaveContent = useCallback(async (input: Parameters<NonNullable<OrderCardActionPorts["onSaveContent"]>>[0]) => {
     if (!snapshot) return;
@@ -1188,21 +1205,34 @@ export function OrderCardAppAdapter({
       return;
     }
     const items = snapshot.card.items.map((item) => ({ catalogServiceId: item.catalogServiceId ?? null, name: item.name, quantity: item.quantity, material: item.material, surfaceRequested: item.surfaceRequested, unit: item.unit ?? null, unitPriceCents: item.unitPriceCents ?? null, vatRateBasisPoints: item.vatRateBasisPoints ?? null }));
+    const dueDate = snapshot.card.dueAt.slice(0, 10);
     setFeedback({ kind: "submitting", message: "Auftrag wird als neuer Eingang dupliziert." });
     const clientEventId = requestId("duplicate").clientEventId;
-    const result = await createOrderIntakeAction({
-      clientEventId,
-      customer: { mode: "EXISTING", customerId: snapshot.card.customerId },
-      dueDate: snapshot.card.dueAt.slice(0, 10),
-      handoverMode: "pickup",
-      paymentMode: snapshot.payment?.mode ?? "vorkasse",
-      note: snapshot.card.note,
-      items,
-    });
-    if (result.code !== "OK") { await fail(result); return; }
-    forgetRequest("duplicate");
-    success("duplicate", { actorId: result.receipt.actorId, occurredAt: result.receipt.recordedAt, eventId: result.receipt.eventId, receiptId: result.receipt.receiptId }, `Auftrag wurde als ${result.receipt.orderNumber} dupliziert.`);
-  }, [fail, snapshot, success, requestId, forgetRequest]);
+    const activeCard = interruption.current;
+    const result = await submit(async () => {
+      const outcome = await createOrderIntakeAction({
+        clientEventId,
+        geprueft: false,
+        customer: { mode: "EXISTING", customerId: snapshot.card.customerId },
+        dueDate,
+        handoverMode: "pickup",
+        paymentMode: snapshot.payment?.mode ?? "vorkasse",
+        note: snapshot.card.note,
+        items,
+      });
+      if (outcome.code === "OK" && interruption.current === activeCard &&
+          requests.current[orderId]?.duplicate?.clientEventId === clientEventId) {
+        const { receipt } = outcome;
+        forgetRequest("duplicate", clientEventId);
+        success("duplicate", { actorId: receipt.actorId, occurredAt: receipt.recordedAt, eventId: receipt.eventId, receiptId: receipt.receiptId }, `Auftrag wurde als ${receipt.orderNumber} dupliziert.`);
+      }
+      return outcome;
+    }, { requestKeys: ["duplicate"] });
+    if (result && result.code !== "OK" && interruption.current === activeCard &&
+        requests.current[orderId]?.duplicate?.clientEventId === clientEventId) {
+      await fail(result, { requestKey: "duplicate" });
+    }
+  }, [fail, forgetRequest, orderId, requestId, snapshot, submit, success]);
   const attachmentPorts = useGalvanikHandoffAttachmentPorts();
   const attachmentVisible = snapshot?.card.station === "galvanik";
   const actions = useMemo<OrderCardActionPorts>(() => {

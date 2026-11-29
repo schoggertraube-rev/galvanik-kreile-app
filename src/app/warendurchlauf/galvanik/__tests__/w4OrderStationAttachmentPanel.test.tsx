@@ -412,7 +412,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    expect(await screen.findByText("Upload ausstehend")).toBeInTheDocument();
+    expect(await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist")).toBeInTheDocument();
     expect(screen.getByText("Bestätigt")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Bestätigung prüfen" }),
@@ -661,7 +661,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
     await screen.findByText("Noch kein Übergabeoriginal erfasst.");
     await chooseFile();
     await waitFor(() => expect(ports.getAttachments).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("Upload ausstehend")).toBeInTheDocument();
+    expect(await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist")).toBeInTheDocument();
     expect(ports.upload).not.toHaveBeenCalled();
     expect(ports.finalize).not.toHaveBeenCalled();
     expect(
@@ -692,7 +692,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    await screen.findByText("Upload ausstehend");
+    await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
     await chooseFile();
     await waitFor(() => expect(ports.reserve).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(ports.getAttachments).toHaveBeenCalledTimes(3));
@@ -915,7 +915,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    await screen.findAllByText("Upload ausstehend");
+    await screen.findAllByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
     await chooseFile();
     await waitFor(() => expect(ports.reserve).toHaveBeenCalledTimes(1));
     expect(ports.finalize).toHaveBeenCalledWith({
@@ -967,7 +967,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    await screen.findByText("Upload ausstehend");
+    await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
     await chooseFile();
     expect(await screen.findByText("Bestätigt")).toBeInTheDocument();
     expect(ports.reserve).toHaveBeenCalledWith(
@@ -1008,7 +1008,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    await screen.findByText("Upload ausstehend");
+    await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
     await chooseFile();
     expect(
       await screen.findByText("Erneute Prüfung erforderlich"),
@@ -1086,7 +1086,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
         items={[{ id: ITEM_ID, name: "Teil A" }]}
       />,
     );
-    await screen.findByText("Upload ausstehend");
+    await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
     await chooseFile();
     expect(
       await screen.findByText("Erneute Prüfung erforderlich"),
@@ -1098,6 +1098,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
     expect(ports.finalize).toHaveBeenNthCalledWith(2, {
       reservationId: RESERVATION,
     });
+    expect(await screen.findByText("Altes Foto ist ersetzt – nichts zu tun")).toBeInTheDocument();
     expect(ports.reserve).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -1132,7 +1133,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
           items={[{ id: ITEM_ID, name: "Teil A" }]}
         />,
       );
-      await screen.findByText("Upload ausstehend");
+      await screen.findByText("Foto wartet auf Netz – wird gesendet, sobald du online bist");
       await chooseFile();
       expect(
         await screen.findByText("Neue Reservierung erforderlich"),

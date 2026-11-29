@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OrderCardActionPorts, OrderCardState } from "@/modules/orders/public";
 import { OrderCardAppAdapter } from "../orders/OrderCardAppAdapter";
@@ -11,6 +12,10 @@ const ports = vi.hoisted(() => ({
   content: vi.fn(),
   confirmPayment: vi.fn(),
   finishItem: vi.fn(),
+  duplicate: vi.fn(),
+  saveTracking: vi.fn(),
+  readShipping: vi.fn(),
+  recordGoodsOut: vi.fn(),
   pendingItem: vi.fn(),
   offlineEnabled: false,
   readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
@@ -28,14 +33,16 @@ vi.mock("@/app/actions/orders.actions", () => ({
   changeOrderPromisedDueDateAction: ports.dueDate,
   changeOrderContentAction: ports.content,
   setOrderItemFinishedAction: ports.finishItem,
+  saveManualTrackingAction: ports.saveTracking,
+  getManualShippingAction: ports.readShipping,
 }));
 vi.mock("@/app/actions/payments.actions", () => ({
   getOrderPaymentStateAction: ports.readPayment,
   confirmPaymentAction: ports.confirmPayment,
 }));
-vi.mock("@/app/actions/eingang.actions", () => ({}));
+vi.mock("@/app/actions/eingang.actions", () => ({ createOrderIntakeAction: ports.duplicate }));
 vi.mock("@/app/actions/invoices.actions", () => ({}));
-vi.mock("@/app/actions/goodsOut.actions", () => ({}));
+vi.mock("@/app/actions/goodsOut.actions", () => ({ recordGoodsOutAction: ports.recordGoodsOut }));
 vi.mock("@/app/actions/pdf.actions", () => ({ generateDeliveryNote: ports.deliveryNote }));
 vi.mock("@/app/actions/customers.actions", () => ({}));
 vi.mock("@/app/actions/complaints.actions", () => ({ getComplaints: vi.fn() }));
@@ -60,6 +67,12 @@ vi.mock("@/modules/orders/public", () => ({
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onConfirmPayment("bar")}>Zahlung bestätigen</button>
     <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>
+    <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onDuplicate?.()}>Duplizieren</button>
+    <button onClick={() => void actions.manualShipping?.send({
+      shipmentId: "TEST-PAKET", expectedUpdatedAt: null, groupId: "TEST-GRUPPE",
+      groupOrderVersions: { [orderId]: 1 }, trackingNumber: "TEST-NUMMER",
+      storedTrackingNumber: null, reason: null, allowFormatMismatch: false,
+    })}>Versenden</button>
     {state.card.payment.kind === "available" && <p>{state.card.payment.value.openAmountCents} Cent offen</p>}
   </>,
 }));
@@ -77,6 +90,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   ports.offlineEnabled = false;
 });
@@ -104,6 +118,51 @@ it("lässt die Karte bei bekanntem Netzausfall bedienbar", async () => {
   expect(await screen.findByText("Geht nur mit Netz")).toBeVisible();
   expect(button).toBeEnabled();
   expect(ports.dueDate).not.toHaveBeenCalled();
+});
+
+it("dupliziert nach einer verlorenen Antwort mit derselben Kennung", async () => {
+  ports.duplicate.mockRejectedValueOnce(new TypeError("TEST Netzabbruch")).mockResolvedValueOnce({
+    code: "OK", replayed: true, receipt: {
+      actorId: "TEST-NUTZER", recordedAt: "2026-11-29T07:00:00.000Z", eventId: "TEST-EREIGNIS",
+      receiptId: "TEST-QUITTUNG", orderNumber: "TEST-KOPIE",
+    },
+  });
+  openCard();
+  const button = await screen.findByRole("button", { name: "Duplizieren" });
+  fireEvent.click(button);
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  expect(button).toBeEnabled();
+  const first = ports.duplicate.mock.calls[0][0];
+  expect(sessionStorage.getItem(`karte:duplicate:${orderId}`)).toContain(first.clientEventId);
+  fireEvent.click(button);
+  expect(await screen.findByText("Auftrag wurde als TEST-KOPIE dupliziert.")).toBeVisible();
+  expect(ports.duplicate.mock.calls[1][0]).toEqual(first);
+});
+
+it("verwendet nach Netzabbruch dieselben Kennungen für Sendungsnummer und Versand", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  ports.saveTracking.mockRejectedValueOnce(new TypeError("TEST Netzabbruch")).mockResolvedValueOnce({ code: "OK" });
+  ports.readShipping.mockResolvedValue({ code: "OK", data: {
+    shipments: [], shipmentGroups: [{ id: "TEST-GRUPPE", version: "TEST-FASSUNG", members: [
+      { orderId, orderVersion: 1, shipmentId: "TEST-PAKET", trackingNumber: "TEST-NUMMER", sendungId: "TEST-GRUPPE" },
+    ] }],
+  } });
+  ports.recordGoodsOut.mockRejectedValueOnce(new TypeError("TEST Netzabbruch")).mockResolvedValueOnce({
+    code: "OK", receipt: { shipments: [{ orderId, goodsOutEventId: "TEST-EREIGNIS" }] },
+  });
+  const card = openCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  const tracking = ports.saveTracking.mock.calls[0][0];
+  card.unmount();
+  openCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  expect(ports.saveTracking.mock.calls[1][0]).toEqual(tracking);
+  const handover = ports.recordGoodsOut.mock.calls[0][0];
+  fireEvent.click(screen.getByRole("button", { name: "Versenden" }));
+  await waitFor(() => expect(ports.recordGoodsOut).toHaveBeenCalledTimes(2));
+  expect(ports.recordGoodsOut.mock.calls[1][0]).toEqual(handover);
 });
 
 it.each([

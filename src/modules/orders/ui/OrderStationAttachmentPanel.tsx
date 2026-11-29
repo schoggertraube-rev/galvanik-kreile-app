@@ -28,6 +28,7 @@ import type {
 } from "@/lib/server/orderStationAttachment";
 import type { EvidenceReadRecord } from "@/lib/server/evidenceRead";
 import {INTAKE_FILE_CONTEXT_COPY} from '@/ui/eingangCopy';
+import { ORDER_CARD_PHOTO_COPY } from "@/ui/ordersCopy";
 
 const BUCKET_ID = "item-photos";
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
@@ -751,6 +752,7 @@ function OrderStationAttachmentPanelInner({
     actorId: string,
     scope: WorkflowScope,
     replayReservationId?: string,
+    ersetztAltesFoto = false,
   ): Promise<void> => {
     if (!workflowIsCurrent(scope)) return;
     setOperation("reserving");
@@ -814,9 +816,8 @@ function OrderStationAttachmentPanelInner({
         return;
       }
       if (!workflowIsCurrent(scope)) return;
-      setMessage(
-        "Original war bereits sicher gespeichert und wurde erneut bestätigt.",
-      );
+      setMessage(ersetztAltesFoto ? ORDER_CARD_PHOTO_COPY.ersetzt :
+        "Original war bereits sicher gespeichert und wurde erneut bestätigt.");
       return;
     }
 
@@ -899,9 +900,8 @@ function OrderStationAttachmentPanelInner({
       return;
     }
     if (!workflowIsCurrent(scope)) return;
-    setMessage(
-      "Original sicher gespeichert und separat aus der Datenbank bestätigt.",
-    );
+    setMessage(ersetztAltesFoto ? ORDER_CARD_PHOTO_COPY.ersetzt :
+      "Original sicher gespeichert und separat aus der Datenbank bestätigt.");
   };
 
   const handleFile = async (file: File) => {
@@ -947,12 +947,12 @@ function OrderStationAttachmentPanelInner({
         restartSelection?.reservationId === pending.reservationId &&
         restartSelection.intentKey === fileIntentKey(intent);
 
-      const captureInIntake=async()=>{
+      const captureInIntake=async(ersetztAltesFoto=false)=>{
         if(!ports.capture)return false;
         setOperation('uploading');
         const result=await ports.capture({orderId,itemId:selectedItemId,expectedVersion,file});
         if(!workflowIsCurrent(scope))return true;
-        if(result.code==='OK')await loadReceipts(undefined,scope);
+        if(result.code==='OK')await loadReceipts(ersetztAltesFoto?ORDER_CARD_PHOTO_COPY.ersetzt:undefined,scope);
         else setMessage(result.message);
         return true;
       };
@@ -965,13 +965,15 @@ function OrderStationAttachmentPanelInner({
         if (!workflowIsCurrent(scope) || outcome !== "NOT_READY") return;
         if (restartMatches) {
           setRestartSelection(null);
-          if(await captureInIntake())return;
+          if(await captureInIntake(true))return;
           await reserveUploadFinalize(
             analyzed.bytes,
             intent,
             crypto.randomUUID().toLowerCase(),
             actorId,
             scope,
+            undefined,
+            true,
           );
           return;
         }
@@ -987,13 +989,15 @@ function OrderStationAttachmentPanelInner({
       }
 
       if (restartMatches) setRestartSelection(null);
-      if(await captureInIntake())return;
+      if(await captureInIntake(restartMatches))return;
       await reserveUploadFinalize(
         analyzed.bytes,
         intent,
         crypto.randomUUID().toLowerCase(),
         actorId,
         scope,
+        undefined,
+        restartMatches,
       );
     } catch {
       await refreshAfterFailure(
@@ -1256,7 +1260,7 @@ function OrderStationAttachmentPanelInner({
                         ? restartSelection?.reason === "UPLOAD_GRANT_EXPIRED"
                           ? "Erneute Prüfung erforderlich"
                           : "Neue Reservierung erforderlich"
-                        : "Upload ausstehend"}
+                        : ORDER_CARD_PHOTO_COPY.wartetAufNetz}
                   </span>
                   <span>
                     {receipt.mimeType} ·{" "}
@@ -1376,7 +1380,7 @@ function OrderStationAttachmentPanelInner({
               <Upload className="h-4 w-4" />
             )}
             {restartSelection?.reason === "UPLOAD_GRANT_EXPIRED"
-              ? "Datei erneut wählen: altes Objekt prüfen, bei Bedarf neu hochladen"
+              ? ORDER_CARD_PHOTO_COPY.erneutWaehlen
               : restartSelection
                 ? "Datei erneut wählen und bewusst neu reservieren"
                 : `Neues Original für ${selectedItem.name}`}
