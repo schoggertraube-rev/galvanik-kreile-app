@@ -26,7 +26,7 @@ export type InvoiceDependencies={
  resolveTask:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,input:{invoiceId:string;taskId:string;note:string})=>Promise<void>;
 };
 type InvoiceReadDependencies=Pick<InvoiceDependencies,'findSuppliers'|'readCustomer'>;
-type InvoiceSupplierDependencies=Pick<InvoiceDependencies,'readCustomer'|'resolveTask'>;
+export type InvoiceSupplierDependencies=Pick<InvoiceDependencies,'readCustomer'|'resolveTask'>;
 type Source={id:string;version:number;at:string;channel:string;sender:string|null;kunde_id:string|null;vorgang_art:string|null;vorgang_id:string|null;einsatz:string;anliegen_offen:string[];aussortiert:string|null};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -57,6 +57,12 @@ async function findInvoice(tx:PrivilegedTenantTransaction,auth:AuthorizationSnap
   ${fileId?sql`AND file_id=${fileId}::uuid`:sql``} LIMIT 2 ${lock?sql`FOR UPDATE`:sql``}`);
  if(rows.length>1)reject('CONFLICT',invalidInvoiceRequest);
  return rows[0]??null;
+}
+
+export function readActiveIncomingInvoices(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,lock=false){
+ return tx.execute<IncomingInvoice>(sql`SELECT ${columns} FROM public.supplier_invoice
+  WHERE tenant_id=${auth.tenantId} AND item_id=${itemId}::uuid AND zahlstatus NOT IN ('doppelt','ungueltig')
+  ORDER BY id ${lock?sql`FOR UPDATE`:sql``}`);
 }
 
 /** Hält den Rechnungsstand bis zum Ende der Geldtransaktion fest. */

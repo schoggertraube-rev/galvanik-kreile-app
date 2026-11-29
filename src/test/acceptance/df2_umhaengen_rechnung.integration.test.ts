@@ -1,0 +1,92 @@
+// @vitest-environment node
+import {createHash,randomUUID} from 'node:crypto';
+import {PDFDocument} from 'pdf-lib';
+import {beforeAll,expect,it,vi} from 'vitest';
+
+const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
+vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
+
+import {full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
+import {createCustomerAction} from '@/app/actions/customers.actions';
+import {assignIntakeCustomerAction,changeIncomingInvoiceStatusAction,clarifyIncomingInvoiceAction,finishIntakeFileAction,getIncomingInvoiceAction,prepareIntakeFileAction,saveIncomingInvoiceAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
+import {createAdminClient} from '@/lib/supabase/admin';
+import {eingangCopy} from '@/ui/eingangCopy';
+
+let lieferantA:string,lieferantB:string,kunde:string;
+
+beforeAll(async()=>{
+ const entities=await withSession(full,async()=>{
+  const suppliers=[];
+  for(const name of ['A','B'])suppliers.push(await createCustomerAction({clientEventId:randomUUID(),customerType:'lieferant',companyName:`TEST DF2 ${name}`,country:'DE'}));
+  const customer=await createCustomerAction({clientEventId:randomUUID(),customerType:'privat',firstName:'TEST',lastName:'DF2',phone:'+49 711 5550909',country:'DE'});
+  return [...suppliers,customer];
+ });
+ [lieferantA,lieferantB,kunde]=entities.map(result=>{
+  if(result.code!=='OK')throw Error(`TEST_DF2_CUSTOMER:${result.code}`);
+  return result.customer.id;
+ });
+ await sql`INSERT INTO public.tenant_features(tenant,feature_id,enabled) VALUES (${tenant},'E04',false)
+  ON CONFLICT (tenant,feature_id) DO UPDATE SET enabled=false`;
+});
+
+async function eingang(status:'offen'|'unklar'='offen'){
+ const itemId=randomUUID(),fileId=randomUUID(),dateiname='TEST-DF2.pdf',pdf=await PDFDocument.create();
+ pdf.addPage().drawText(`TEST DF2 ${itemId}`);
+ const bytes=await pdf.save();
+ const grant=await withSession(full,()=>prepareIntakeFileAction({itemId,fileId,name:dateiname,mime:'application/pdf',
+  bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
+ if(grant.code!=='OK'||!grant.upload)throw Error('TEST_DF2_UPLOAD');
+ expect((await createAdminClient().storage.from(grant.upload.bucket).uploadToSignedUrl(grant.upload.path,grant.upload.token,bytes,
+  {contentType:'application/pdf',upsert:false})).error).toBeNull();
+ expect(await withSession(full,()=>finishIntakeFileAction(fileId),true)).toMatchObject({code:'OK'});
+ const view=await withSession(full,()=>getIncomingInvoiceAction({id:itemId,fileId}));
+ if(view.code!=='OK')throw Error(`TEST_DF2_READ:${view.code}`);
+ const saved=await withSession(full,()=>saveIncomingInvoiceAction({itemId,fileId,version:view.view.item.version,clientKey:randomUUID(),
+  fields:{lieferantId:lieferantA,nummer:`TEST-${itemId}`,datum:'2026-11-27',netto:'10,00',ust:'0,00',brutto:'10,00',faelligAm:'2026-12-15',iban:'',ibanGeprueft:false},
+  status,paidDate:null,proofFileId:null,duplicateId:null,duplicateReason:null,unclearReason:status==='unklar'?'TEST Rechnung klären':null}));
+ if(saved.code!=='OK')throw Error(`TEST_DF2_INVOICE:${saved.code}`);
+ return {itemId,fileId,dateiname,invoice:saved.invoice};
+}
+
+async function stand(itemId:string){
+ const [row]=await sql<{kunde_id:string|null;vorgang_id:string|null;version:number}[]>`
+   SELECT kunde_id,vorgang_id,version FROM public.intake_item WHERE tenant_id=${tenant} AND id=${itemId}::uuid`;
+ return row;
+}
+
+it.each(['lieferant','kunde','bezahlt'] as const)('hält Eingang und Rechnung beim Umhängen zusammen · %s',async fall=>{
+ const {itemId,fileId,dateiname,invoice}=await eingang();
+ if(fall==='bezahlt')expect(await withSession(full,()=>changeIncomingInvoiceStatusAction({invoiceId:invoice.id,version:invoice.version,clientKey:randomUUID(),
+  result:'bezahlt',paidDate:'2026-11-27',proofFileId:fileId,duplicateId:null,reason:null,fields:null}))).toMatchObject({code:'OK'});
+ const vorher=await stand(itemId);
+ const command={itemId,version:vorher.version,customerId:fall==='kunde'?kunde:lieferantB,mode:'move' as const,clientEventId:randomUUID()};
+ const result=await withSession(full,()=>assignIntakeCustomerAction(command));
+ if(fall==='lieferant'){
+  expect(result).toMatchObject({code:'OK',replayed:false});
+  expect(await withSession(full,()=>assignIntakeCustomerAction(command))).toMatchObject({code:'OK',replayed:true});
+  expect(await stand(itemId)).toEqual({...vorher,kunde_id:lieferantB,version:vorher.version+1,vorgang_id:invoice.id});
+ }else{
+  expect(result).toMatchObject({code:'CONFLICT',message:fall==='kunde'?eingangCopy.umhaengenRechnungKunde(dateiname,invoice.nummer_intern):expect.stringContaining(invoice.nummer_intern)});
+  expect(await stand(itemId)).toEqual(vorher);
+ }
+ expect(await sql`SELECT lieferant_id FROM public.supplier_invoice WHERE tenant_id=${tenant} AND id=${invoice.id}::uuid`)
+  .toEqual([{lieferant_id:fall==='lieferant'?lieferantB:lieferantA}]);
+ const events=await sql`SELECT id FROM public.intake_event WHERE tenant_id=${tenant} AND item_id=${itemId}::uuid AND nachher->>'command'='rechnung.lieferant'`;
+ expect(events).toHaveLength(fall==='lieferant'?1:0);
+});
+
+it('sperrt Kein Vorgang auch am Altstand ohne Link und gibt ihn nach der Klärung frei',async()=>{
+ const {itemId,invoice}=await eingang('unklar');
+ const {itemId:originalId}=await eingang();
+ await sql`UPDATE public.intake_item SET einsatz='offen',anliegen=ARRAY['kontakt'],anliegen_offen=ARRAY['kontakt'],vorgang_art=NULL,vorgang_id=NULL
+  WHERE tenant_id=${tenant} AND id=${itemId}::uuid`;
+ const vorher=await stand(itemId);
+ const noBusiness={itemId,version:vorher.version,clientEventId:randomUUID(),reason:'doppelt' as const,originalId};
+ expect(await withSession(full,()=>setIntakeNoBusinessAction(noBusiness)))
+  .toMatchObject({code:'CONFLICT',message:eingangCopy.keinVorgangMitRechnung(invoice.nummer_intern)});
+ expect(await stand(itemId)).toEqual(vorher);
+ expect(await withSession(full,()=>clarifyIncomingInvoiceAction({invoiceId:invoice.id,version:invoice.version,clientKey:randomUUID(),
+  result:'ungueltig',reason:'TEST ungültiger Beleg',paidDate:null,proofFileId:null,duplicateId:null,fields:null}))).toMatchObject({code:'OK'});
+ const geklaert=await stand(itemId);
+ expect(await withSession(full,()=>setIntakeNoBusinessAction({...noBusiness,version:geklaert.version}))).toEqual({code:'OK'});
+});

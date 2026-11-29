@@ -35,6 +35,13 @@ export const eingangCopy = {
     `Rechnung ${nummerIntern} ist ${status} – den Lieferanten änderst du nur an einer offenen oder unklaren Rechnung.`,
   rechnungLieferantGesetzt: (name:string) => `Lieferant gesetzt · ${name}`,
   rechnungAufgabeFehlt: 'Rechnungsaufgabe fehlt.',
+  umhaengenRechnungKunde: (datei:string,nummerIntern:string) =>
+    `${datei} trägt Rechnung ${nummerIntern} eines Lieferanten. Lege die Rechnung zuerst als ungültig ab, dann hängst du den Eingang an einen Kunden.`,
+  keinVorgangMitRechnung: (nummerIntern:string) =>
+    `Rechnung ${nummerIntern} hängt an diesem Eingang. Klär sie zuerst als doppelt oder ungültig, dann legst du den Eingang ohne Vorgang ab.`,
+  // TODO_PL: Wortlaut für eine Rechnung, deren Lieferantenwechsel der Schreibkern ablehnt.
+  umhaengenRechnungFehlgeschlagen: (nummerIntern:string) =>
+    `Rechnung ${nummerIntern} konnte nicht umgehängt werden. Öffne die Rechnung und lies ihren aktuellen Stand.`,
   rechnungIbanNurAmBeleg: (iban:string,lieferant:string) =>
     `IBAN ${iban} steht nur an dieser Rechnung – bestätige sie telefonisch, dann übernimmt die App sie für ${lieferant}.`,
   rechnungSeitenBelegt: (von:number,bis:number,datei:string,nummerIntern:string) =>

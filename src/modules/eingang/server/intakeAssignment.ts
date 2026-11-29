@@ -2,6 +2,7 @@ import 'server-only';
 import {sql} from 'drizzle-orm';
 import {speichereErkennungskorrekturen} from './eingangsRegeln';
 import {isDeepStrictEqual} from 'node:util';
+import {randomUUID} from 'node:crypto';
 import {hasAuthorizationArea,resolveAuthorization,type AuthorizationSnapshot} from '@/lib/server/authorization';
 import {withPrivilegedTenantTransaction,type PrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {ACCESS_AREAS,canAssignIntakeCustomer} from '@/lib/auth/authorizationContract';
@@ -12,6 +13,8 @@ import type {CustomerCreateCommandResult} from '@/modules/customers/public';
 import type {AssignmentReadResult,AssignmentFailure,AssignmentCustomer,AssignmentInput,AssignmentResult,NoBusinessInput,NoBusinessResult} from '../assignmentContract';
 import {intakeInvoiceReviewRequired,intakeRequiredEffect} from '../intakeLifecycleContract';
 import {MAIL_PROMISE_COPY} from '@/ui/eingangMailCopy';
+import {eingangCopy} from '@/ui/eingangCopy';
+import {readActiveIncomingInvoices,writeInvoiceSupplierInTransaction,type InvoiceSupplierDependencies} from './incomingInvoice';
 
 type CustomerReader=(tx:PrivilegedTenantTransaction,tenantId:string,id:string)=>Promise<Pick<CustomerStoredProfile,'id'|'name'|'customerType'>|null>;
 type Source={id:string;version:number;kanal:string;richtung:string;zuordnung:string;einsatz:string;erstellt_von:string;geaendert_von:string|null;kunde_id:string|null;vorgang_art:string|null;vorgang_id:string|null;gruppe_adresse:string|null;absender_name:string|null;absender_adresse:string|null;betreff:string|null;text:string|null;at:string;anliegen:string[];anliegen_offen:string[]};
@@ -58,11 +61,11 @@ async function event(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,r
 /** The existing source-assignment gate, shared with read-only U2 binding.
  * Target-specific customer/supplier checks still run in the same writer. */
 export {canAssignIntakeCustomer} from '@/lib/auth/authorizationContract';
-export async function assignIntakeCustomer(input:unknown,readCustomer:CustomerReader):Promise<AssignmentResult>{
+export async function assignIntakeCustomer(input:unknown,readCustomer:CustomerReader,invoiceEffects:InvoiceSupplierDependencies):Promise<AssignmentResult>{
  if(!object(input)||Object.keys(input).sort().join(',')!=='clientEventId,customerId,itemId,mode,version'||!validIdentity(input)||typeof input.customerId!=='string'||!input.customerId.trim()||input.customerId.length>128||!['confirm','manual','move'].includes(String(input.mode)))return {code:'VALIDATION_ERROR',message:'Kunde oder Eingangsstand ist ungültig.'};
  const value=input as AssignmentInput;
  try{const auth=await session();if(!canAssignIntakeCustomer(auth))reject('FORBIDDEN','Zuordnen benötigt Eingang sowie das Recht des Ziels.');
-  return await withPrivilegedTenantTransaction(auth,tx=>assignInTransaction(tx,auth,value,readCustomer));
+  return await withPrivilegedTenantTransaction(auth,tx=>assignInTransaction(tx,auth,value,readCustomer,true,undefined,invoiceEffects));
  }catch(error){return failed(error);}
 }
 export async function readLockedAssignmentSource(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string){
@@ -71,7 +74,7 @@ export async function readLockedAssignmentSource(tx:PrivilegedTenantTransaction,
  return source(tx,auth,itemId,true);
 }
 export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,value:AssignmentInput,readCustomer:CustomerReader,
- propagate=true,beleg?:{row:Source;rechnungId:string|null}):Promise<Exclude<AssignmentResult,AssignmentFailure>>{
+ propagate=true,beleg?:{row:Source;rechnungId:string|null},invoiceEffects?:InvoiceSupplierDependencies):Promise<Exclude<AssignmentResult,AssignmentFailure>>{
    const row=beleg?.row??await readLockedAssignmentSource(tx,auth,value.itemId);
    if(beleg&&row.id!==value.itemId.toLowerCase())reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
    const target=await customer(tx,auth,value.customerId,readCustomer),intent={command:'eingang.zuordnen',customerId:value.customerId,mode:value.mode,version:value.version};
@@ -80,6 +83,29 @@ export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:Au
    if(receipts.length){const receipt=receipts[0];if(receipts.length!==1||receipt.von!==auth.userId||!isDeepStrictEqual(receipt.nachher.intent,intent)||row.kunde_id!==target.id||row.version!==receipt.nachher.version)reject('CONFLICT','Diese Anfragekennung gehört zu einem anderen Zuordnungsstand.');return {code:'OK' as const,customer:target,version:row.version,additional:receipt.nachher.additional,replayed:true};}
    if(value.mode!=='move'&&row.zuordnung!=='offen')return {code:'ALREADY_ASSIGNED' as const,customer:row.kunde_id?await customer(tx,auth,row.kunde_id,readCustomer):null};
    if(row.version!==value.version)reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
+   const rechnungen=value.mode==='move'&&!beleg?await readActiveIncomingInvoices(tx,auth,row.id,true):[];
+   // TODO_PL: Unterschied zwischen ungültigem Beleg und verwaistem Rechnungsverweis klären.
+   if(value.mode==='move'&&!beleg&&row.vorgang_art==='rechnung'&&!rechnungen.length)
+    reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
+   if(rechnungen.length){
+    if(target.type!=='lieferant'){
+     const rechnung=rechnungen.find(entry=>entry.id===row.vorgang_id)??rechnungen[0];
+     const [original]=await tx.execute<{dateiname:string}>(sql`SELECT dateiname FROM public.intake_file
+      WHERE tenant_id=${auth.tenantId} AND id=${rechnung.file_id}::uuid AND item_id=${row.id}::uuid`);
+     if(!original)throw Error('INTAKE_INVOICE_ORIGINAL_MISSING');
+     reject('CONFLICT',eingangCopy.umhaengenRechnungKunde(original.dateiname,rechnung.nummer_intern));
+    }
+    if(!invoiceEffects)throw Error('INTAKE_INVOICE_MOVE_PORT_MISSING');
+    for(const rechnung of rechnungen){
+     if(rechnung.lieferant_id!==row.kunde_id||rechnung.lieferant_id===target.id)continue;
+     try{
+      // Each invoice records its own operation inside the same transaction as the move.
+      await writeInvoiceSupplierInTransaction(tx,auth,rechnung,target.id,{row,befehlId:randomUUID()},invoiceEffects);
+     }catch{
+      reject('CONFLICT',eingangCopy.umhaengenRechnungFehlgeschlagen(rechnung.nummer_intern));
+     }
+    }
+   }
    const proposals=await suggestions(tx,auth,row.id);
    if(value.mode==='confirm'&&(new Set(proposals.filter(proposal=>typeof proposal.wert==='string').map(proposal=>proposal.wert)).size!==1||!proposals.some(proposal=>proposal.wert===target.id)))reject('CONFLICT','Kundenvorschlag ist nicht mehr eindeutig.');
    const alteVorschlaege=[...new Set(proposals.flatMap(proposal=>typeof proposal.wert==='string'?[proposal.wert]:[]))];
@@ -91,11 +117,16 @@ export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:Au
    const additional:Source[]=[];
    if(propagate&&value.mode!=='move'&&row.gruppe_adresse){
     const siblings=await tx.execute<{id:string}>(sql`SELECT id::text FROM public.intake_item WHERE tenant_id=${auth.tenantId} AND gruppe_adresse=${row.gruppe_adresse} AND zuordnung='offen' AND id<>${row.id}::uuid ORDER BY id`);
-    for(const candidate of siblings){const sibling=await source(tx,auth,candidate.id,true);if((await suggestions(tx,auth,sibling.id)).some(proposal=>typeof proposal.wert==='string'&&proposal.wert!==target.id))continue;additional.push(sibling);}
+    for(const candidate of siblings){
+     const sibling=await source(tx,auth,candidate.id,true);
+     if(sibling.vorgang_art==='rechnung'||(await readActiveIncomingInvoices(tx,auth,sibling.id)).length)continue;
+     if((await suggestions(tx,auth,sibling.id)).some(proposal=>typeof proposal.wert==='string'&&proposal.wert!==target.id))continue;
+     additional.push(sibling);
+    }
    }
    for(const candidate of [row,...additional]){
     const assigned=value.mode==='confirm'&&candidate.id===row.id?'bestaetigt':'hand',art=value.mode==='move'&&!beleg?'umgehaengt':'zugeordnet';
-    const loeseAltenBezug=value.mode==='move'&&(!beleg?.rechnungId||candidate.vorgang_id!==beleg.rechnungId||candidate.vorgang_art!=='rechnung');
+    const loeseAltenBezug=value.mode==='move'&&!rechnungen.length&&(!beleg?.rechnungId||candidate.vorgang_id!==beleg.rechnungId||candidate.vorgang_art!=='rechnung');
     const changed=await tx.execute(sql`UPDATE public.intake_item SET kunde_id=${target.id},vorgang_art=${loeseAltenBezug?null:candidate.vorgang_art},vorgang_id=${loeseAltenBezug?null:candidate.vorgang_id},zuordnung=${assigned},version=version+1,
      geaendert_von=${auth.userId}::uuid,geaendert_am=statement_timestamp(),updated_at=statement_timestamp() WHERE tenant_id=${auth.tenantId} AND id=${candidate.id}::uuid AND version=${candidate.version} RETURNING id`);
     if(changed.length!==1)throw Error('INTAKE_ASSIGNMENT_WRITE_CONFLICT');
@@ -207,6 +238,9 @@ export async function setIntakeNoBusiness(input:unknown):Promise<NoBusinessResul
    if(receipts.length){if(receipts.length!==1||receipts[0].von!==auth.userId||!isDeepStrictEqual(receipts[0].nachher.intent,intent)||row.version!==receipts[0].nachher.version)reject('CONFLICT','Anfragekennung gehört zu einem anderen Eingangsstand.');return {code:'OK' as const};}
    if(row.version!==value.version)reject('CONFLICT','Eingang wurde inzwischen geändert.');
    if(row.einsatz!=='offen')reject('CONFLICT','Eingang ist bereits erledigt · zuerst mit Grund wieder öffnen.');
+   const rechnungen=await readActiveIncomingInvoices(tx,auth,row.id);
+   const rechnung=rechnungen.find(entry=>entry.id===row.vorgang_id)??rechnungen[0];
+   if(rechnung)reject('CONFLICT',eingangCopy.keinVorgangMitRechnung(rechnung.nummer_intern));
    if(intakeInvoiceReviewRequired(row.anliegen,row.vorgang_art,row.vorgang_id))return {code:'INVOICE_REVIEW_REQUIRED' as const,itemId:row.id,message:'Sieht aus wie eine Rechnung · Eingang bleibt offen. Rechnung prüfen.'};
    const required=value.reason==='info'?intakeRequiredEffect(row.anliegen_offen):null;if(required)reject('VALIDATION_ERROR',required+' · Eingang bleibt offen.');
    if(value.reason==='doppelt'){
