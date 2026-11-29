@@ -89,7 +89,12 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
     activeValue.current=next;
     setRenderedValue(next);
   };
-  const [agreements,setAgreements]=useState<CustomerFreeTextAgreementInput[]>(baselineAgreements);
+  const [agreements,setRenderedAgreements]=useState<CustomerFreeTextAgreementInput[]>(baselineAgreements);
+  const activeAgreements=useRef(agreements);
+  const setAgreements=(next:CustomerFreeTextAgreementInput[])=>{
+    activeAgreements.current=next;
+    setRenderedAgreements(next);
+  };
   const [showAgreementErrors,setShowAgreementErrors]=useState(false);
   const [priorityFields,setPriorityFields]=useState(()=>missingFirst ? kundeVollstaendigkeit({...initial.value,invoiceTermsEnabled:card.invoiceTermsEnabled},{geld:canManageMoney}).felder : []);
   const [proposals,setProposals]=useState(initial.proposals);
@@ -112,17 +117,21 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
     setValue(next);
   };
   const changeAgreement=(index:number,patch:Partial<CustomerFreeTextAgreementInput>)=>{
-    setAgreements(current=>current.map((agreement,entryIndex)=>entryIndex===index?{...agreement,...patch}:agreement));
+    setAgreements(activeAgreements.current.map((agreement,entryIndex)=>entryIndex===index?{...agreement,...patch}:agreement));
   };
   const moveAgreement=(index:number,direction:-1|1)=>{
+    const next=[...activeAgreements.current];
     const nextIndex=index+direction;
-    if(nextIndex<0||nextIndex>=agreements.length)return;
-    setAgreements(current=>{const next=[...current];const [entry]=next.splice(index,1);if(!entry)return current;next.splice(nextIndex,0,entry);return next;});
+    if(nextIndex<0||nextIndex>=next.length)return;
+    const [entry]=next.splice(index,1);
+    if(!entry)return;
+    next.splice(nextIndex,0,entry);
+    setAgreements(next);
   };
-  const removeAgreement=(index:number)=>setAgreements(current=>current.filter((_,entryIndex)=>entryIndex!==index));
+  const removeAgreement=(index:number)=>setAgreements(activeAgreements.current.filter((_,entryIndex)=>entryIndex!==index));
   const addAgreement=()=>{
-    if(agreementLimitReached)return;
-    setAgreements(current=>[...current,{id:null,bezeichnung:"",wert:"",geld:false,hinweis:false,gueltigBis:null}]);
+    if(activeAgreements.current.length>=agreementSlotsAvailable)return;
+    setAgreements([...activeAgreements.current,{id:null,bezeichnung:"",wert:"",geld:false,hinweis:false,gueltigBis:null}]);
   };
   const focus=useCallback((field:keyof CustomerFormValue|undefined)=>{
     if(!field)return;
@@ -202,7 +211,7 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
           setValue(merged);
           setBaseline(latest);setAddress(null);
           setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.has(field as keyof CustomerFormValue))));
-          if(!agreementsChanged){
+          if(JSON.stringify(activeAgreements.current)===JSON.stringify(baselineAgreements)){
             const latestAgreements=initialAgreements(current,canManageMoney);
             setBaselineAgreements(latestAgreements);setAgreements(latestAgreements);
           }

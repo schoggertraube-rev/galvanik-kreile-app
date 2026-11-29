@@ -61,6 +61,32 @@ describe("Customer card V2", () => {
     expect(city).toHaveValue(current.city);
   });
 
+  it("behält eine während des Speicherns hinzugefügte Absprache nach einem Feldkonflikt", async () => {
+    const current={...card,address:"TEST Weg 2"};
+    const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
+    let finish!:(result:typeof response)=>void;
+    const save=vi.fn().mockImplementationOnce(()=>new Promise<typeof response>(resolve=>{finish=resolve})).mockResolvedValue({ok:true});
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    fireEvent.change(street,{target:{value:"TEST Weg 3"}});
+    fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+    if(partial)fireEvent.click(partial);
+    await waitFor(()=>expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0]).not.toHaveProperty("agreements");
+
+    fireEvent.click(screen.getByRole("button",{name:"Absprache hinzufügen"}));
+    fireEvent.change(container.querySelector('[data-spec-id="kundebearbeiten.absprache.bezeichnung"]')!,{target:{value:"TEST Verpackung"}});
+    fireEvent.change(container.querySelector('[data-spec-id="kundebearbeiten.absprache.wert"]')!,{target:{value:"TEST gepolstert verpacken"}});
+    await act(async()=>finish(response));
+
+    expect(street).toHaveValue(current.address);
+    expect(screen.getByDisplayValue("TEST gepolstert verpacken")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Erneut speichern"}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0].agreements).toEqual([expect.objectContaining({bezeichnung:"TEST Verpackung",wert:"TEST gepolstert verpacken"})]);
+  });
+
   it('C15 opens the existing customer editor at the reported original field without replacing any current value',async()=>{
     const save=vi.fn(),current={...card,companyName:'TEST business',address:'TEST Weg \u{1D11E}'};
     const {container}=render(<CustomerCardView state={{kind:'data',card:current}} initialEdit takeover={{invoiceCorrection:{field:'street',codePoint:0x1D11E}}} onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
