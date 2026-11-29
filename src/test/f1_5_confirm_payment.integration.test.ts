@@ -63,6 +63,7 @@ const CLIENT_EVENTS = {
   uninitialized: "15151515-1515-4151-8151-151515151526",
   forbidden: "15151515-1515-4151-8151-151515151527",
   paidOverpay: "15151515-1515-4151-8151-151515151528",
+  rollback: "15151515-1515-4151-8151-151515151529",
 } as const;
 
 const sql = postgres(DATABASE_URL, { max: 2, prepare: false });
@@ -125,7 +126,7 @@ async function assertFreshReset() {
         ${CLIENT_EVENTS.stale}::uuid, ${CLIENT_EVENTS.overpay}::uuid,
         ${CLIENT_EVENTS.foreign}::uuid, ${CLIENT_EVENTS.cancelled}::uuid,
         ${CLIENT_EVENTS.uninitialized}::uuid, ${CLIENT_EVENTS.forbidden}::uuid,
-        ${CLIENT_EVENTS.paidOverpay}::uuid
+        ${CLIENT_EVENTS.paidOverpay}::uuid, ${CLIENT_EVENTS.rollback}::uuid
       )) AS events
   `;
   expect(state).toEqual({ users: 0, customers: 0, orders: 0, invoices: 0, events: 0 });
@@ -285,7 +286,9 @@ describe("F1.5 confirmPayment real command integration — AUTH_ADAPTER_SYNTHETI
   it("proves authorization, tenant isolation, partial-to-full payment, replay, conflicts and null mutation", async () => {
     await assertFreshReset();
     await seedFixtures();
-    const { confirmPayment } = await import("@/lib/server/commands/confirmPaymentCommand");
+    const { confirmPayment, confirmPaymentInTransaction } = await import("@/lib/server/commands/confirmPaymentCommand");
+    const { resolveAuthorization } = await import("@/lib/server/authorization");
+    const { withPrivilegedTenantTransaction } = await import("@/lib/server/privilegedDb");
 
     const happyPristine = await snapshot(INVOICES.happy);
     const foreignPristine = await snapshot(INVOICES.foreign);
@@ -298,6 +301,23 @@ describe("F1.5 confirmPayment real command integration — AUTH_ADAPTER_SYNTHETI
       payment_version: 0,
     });
     expect(happyPristine.events).toEqual([]);
+
+    setSession(USERS.buero, "buero");
+    const authorization = await resolveAuthorization();
+    if (!authorization.ok) throw new Error("F1_5_ROLLBACK_AUTHORIZATION_MISSING");
+    const rollback = new Error("F1_5_CANCEL_COMPOSED_PAYMENT");
+    await expect(withPrivilegedTenantTransaction(authorization.data, async (tx) => {
+      const result = await confirmPaymentInTransaction(tx, authorization.data, {
+        invoiceId: INVOICES.happy,
+        amount: 2_500,
+        method: "ueberweisung",
+        expectedVersion: 0,
+        clientEventId: CLIENT_EVENTS.rollback,
+      });
+      expect(result).toMatchObject({ code: "OK", receipt: { openAmountCents: 7_500 } });
+      throw rollback;
+    })).rejects.toBe(rollback);
+    expect(await snapshot(INVOICES.happy)).toEqual(happyPristine);
 
     readAppSessionSpy.mockResolvedValueOnce({ ok: false, reason: "NO_COOKIE" });
     await expect(confirmPayment({
