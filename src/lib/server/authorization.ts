@@ -125,6 +125,7 @@ const readAuthorizationRow = cache(async (userId:string,sessionTenantId:string) 
           ELSE flag.enabled END,'roles',flag.roles_allowed))
           FROM public.feature_flags flag WHERE flag.id IN (${sql.join(PACKAGE_SWITCHES.map(({id})=>sql`${id}`),sql`,`)}))`,
         updatedAt: appUsers.updatedAt,
+        serverAt: sql<number>`floor(extract(epoch from statement_timestamp()) * 1000)::double precision`,
         inactivitySettings: sessionSettings(sessionTenantId),
         areas: sql<string[]>`(
           SELECT COALESCE(array_agg(rights.bereich ORDER BY rights.bereich), ARRAY[]::text[])
@@ -296,7 +297,10 @@ async function resolveSignedSessionAuthorization(session: AppSession): Promise<A
       message: 'AUTH_SESSION_INACTIVITY_SETTINGS_UNAVAILABLE',
     };
   }
-  const serverAt = Date.now();
+  const { serverAt } = dbUser;
+  if (!Number.isSafeInteger(serverAt) || serverAt <= 0) {
+    return { ok:false, reason:'AUTHORIZATION_UNAVAILABLE', message:'AUTH_SESSION_INACTIVITY_SETTINGS_UNAVAILABLE' };
+  }
   if (serverAt >= sessionInactivity.expiresAt) {
     return { ok: false, reason: 'INVALID_SESSION', message: 'AUTH_SESSION_INACTIVE' };
   }
