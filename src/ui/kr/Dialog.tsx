@@ -17,7 +17,7 @@ const groessen = {
   normal:'normal', breit:'breit', schmal:'kompakt', karte:'akte', werkbank:'antwort',
 } satisfies Record<NonNullable<DialogProps['groesse']>, GlasDialogProps['groesse']>;
 
-export function Dialog({titel,unterzeile,icon='file',groesse='normal',onSchliessen,vorSchliessen,onZurueck,
+export function Dialog({titel,unterzeile,icon,groesse='normal',onSchliessen,vorSchliessen,onZurueck,
   schliessenSpecId,fuss,meldung,children,beschaeftigt=false,dataSpecId,oeffner,amDock}:DialogProps) {
   const [offen,setOffen]=useState(true);
   const geraet=useKrGeraet();
@@ -29,7 +29,7 @@ export function Dialog({titel,unterzeile,icon='file',groesse='normal',onSchliess
     schliessenText={V45_TEXT.common$close} schliessenSymbol={<Icon name="x"/>} schliessenSpecId={schliessenSpecId}
     schliesstGesperrt={beschaeftigt} beschaeftigt={beschaeftigt} dataSpecId={dataSpecId} oeffner={opener}
     onSchliessen={()=>{if(vorSchliessen?.()===false)return false;setOffen(false);}} onGeschlossen={onSchliessen}
-    kopfSymbol={<Icon name={icon}/>} kopfAktionen={onZurueck && <Button art="leise" icon="back"
+    kopfSymbol={icon && <Icon name={icon}/>} kopfAktionen={onZurueck && <Button art="leise" icon="back"
       label={V45_TEXT.common$back} disabled={beschaeftigt} onClick={onZurueck}/>} fuss={fuss}>
     {meldung && <DialogAktionsmeldung meldung={meldung}/>}
     {children}
