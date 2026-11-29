@@ -191,6 +191,9 @@
   .dialog[data-r53-form='blatt'] .inhalt:last-child {
     padding-block-end: max(var(--r53-form-modal-scroll-padding), env(safe-area-inset-bottom));
   }
+  .dialog[data-r53-form='blatt'] .inhalt:has([data-spec-id='was-ist-neu']) {
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--r53-form-modal-scroll-padding)), transparent);
+  }
 }
 
 .schliessen {

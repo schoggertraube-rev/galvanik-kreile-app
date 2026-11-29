@@ -11,7 +11,7 @@ const ordered=[...entries,...entriesBau2].sort((a,b)=>b.datum.localeCompare(a.da
 function readSeen(raw:string|null):string[]{if(!raw||raw===UNAVAILABLE)return [];try{const value:unknown=JSON.parse(raw);return Array.isArray(value)&&value.every(item=>typeof item==='string')?value:[];}catch(error){console.warn('[WHAT_NEW_MARKER_INVALID]',{code:error instanceof Error?error.name:'INVALID_MARKER'});return [];}}
 
 /** UI reading history only. All release content comes from the one committed JSON source. */
-export function WasIstNeu({loginHandle,onNavigate}:{loginHandle:string;geraet:Geraet;onNavigate:(path:string)=>boolean}){
+export function WasIstNeu({loginHandle,geraet,onNavigate}:{loginHandle:string;geraet:Geraet;onNavigate:(path:string)=>boolean}){
  const key='kreile:was-ist-neu:'+loginHandle,[dialog,setDialog]=useState<{host:Element;oeffner:HTMLButtonElement}|null>(null),[memorySeen,setMemorySeen]=useState<string[]|null>(null),[writeUnavailable,setWriteUnavailable]=useState(false),[now]=useState(()=>Date.now()),[message,setMessage]=useState<string|null>(null);
  const subscribe=useCallback((notify:()=>void)=>{
   const onStorage=(event:StorageEvent)=>{if(event.key===key||event.key===null)notify();};
@@ -33,7 +33,7 @@ export function WasIstNeu({loginHandle,onNavigate}:{loginHandle:string;geraet:Ge
  return <><button type="button" className="kr-btn kr-btn--leise" data-spec-id="app.was-ist-neu" aria-label={'Was ist neu'+(unread?' · '+unread+' ungelesen':'')} onClick={show}>
   <Icon name="file"/><span>Was ist neu</span>{unread?<span className="kr-nav-badge" data-spec-id="app.was-ist-neu.anzahl">{unread}</span>:null}
  </button>{!dialog&&message?<Hinweis ton="warn">{message}</Hinweis>:null}
- {dialog?createPortal(<Dialog titel="Was ist neu" icon="file" oeffner={dialog.oeffner} onSchliessen={close} fuss={<Button text="Schließen" onClick={close}/>}>
+ {dialog?createPortal(<Dialog titel="Was ist neu" oeffner={dialog.oeffner} onSchliessen={close} fuss={geraet==='handy'?undefined:<Button text="Schließen" onClick={close}/>}>
   <div data-spec-id="was-ist-neu" className="kr-stapel">{message?<Hinweis ton="warn">{message}</Hinweis>:null}{visible.length===0?<p>In den letzten sieben Tagen gibt es keine neuen Einträge.</p>:null}{visible.map(entry=><section key={entry.pr} className="kr-block"><h3>{new Intl.DateTimeFormat('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(entry.datum+'T12:00:00Z'))} · #{entry.pr}</h3>
    {entry.punkte.map(point=><button type="button" key={point} className="kr-zeile" onClick={()=>{if(onNavigate(entry.ziel))close();else setMessage('Dieser Punkt gehört zur Vorschau #'+entry.pr+' und ist in diesem Stand noch nicht freigegeben.');}}>{point}<Icon name="arrow"/></button>)}
   </section>)}</div>
