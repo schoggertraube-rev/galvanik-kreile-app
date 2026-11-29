@@ -10,7 +10,7 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 import {enableOutlookTestFixture, createFixture, full, nativeFetch, sql, withSession } from '../../../e2e/ablauf/replayHarness';
 import { importOutlookMailAction } from '@/app/actions/communications.actions';
 import { createCustomerAction } from '@/app/actions/customers.actions';
-import { getIncomingInvoiceAction, openIntakeOriginalAction, saveIncomingInvoiceAction } from '@/app/actions/eingang.actions';
+import { changeIncomingInvoiceStatusAction, getIncomingInvoiceAction, openIntakeOriginalAction, saveIncomingInvoiceAction } from '@/app/actions/eingang.actions';
 import { resolveAuthorization } from '@/lib/server/authorization';
 import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
 import type { InvoiceSaveInput } from '@/modules/eingang/public';
@@ -112,6 +112,55 @@ async function save(input: InvoiceSaveInput) {
   if (result.code !== 'OK') throw Error(`TEST_I01_SAVE:${result.code}`);
   return result.invoice;
 }
+
+it.each([
+  { name: 'ungeprüft', verified: false, status: 'offen', suspicion: false, money: true, transfer: false },
+  { name: 'telefonisch bestätigt', verified: true, status: 'offen', suspicion: false, money: true, transfer: true },
+  { name: 'unklar', verified: true, status: 'unklar', suspicion: false, money: true, transfer: false },
+  { name: 'Verdacht am Original', verified: true, status: 'offen', suspicion: true, money: true, transfer: false },
+  { name: 'ohne Zahlrecht', verified: true, status: 'offen', suspicion: false, money: false, transfer: false },
+] as const)('übernimmt die IBAN in den Lieferantenstamm nur mit Beleg und Recht · $name', async (entry) => {
+  const iban = 'DE02120300000000202051';
+  const supplierId = await supplier(entry.name);
+  const { itemId, fileIds: [fileId] } = await deliverTwice([await document('TEST-IBAN.pdf')]);
+  const initial = await invoice(itemId, fileId);
+  if (entry.suspicion) {
+    // Isolierter TEST-Eingang mit synthetischem Erkennungsbefund, echter Schreibweg.
+    await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,feld,wert,sicherheit,status)
+      VALUES (${tenant},${itemId}::uuid,'text.verdacht','{"muster":["TEST"]}'::jsonb,'unsicher','offen')`;
+  }
+  const input = command(itemId, fileId, initial.item.version, supplierId, `TEST-IBAN-${entry.name}`, '95,00');
+  input.fields.iban = iban;
+  input.fields.ibanGeprueft = entry.verified;
+  input.status = entry.status;
+  input.unclearReason = entry.status === 'unklar' ? 'TEST Betrag noch offen' : null;
+  const actor = entry.money ? full : await createFixture(['buchhaltung', 'eingang', 'mails', 'kunden']);
+  const result = await withSession(actor, () => saveIncomingInvoiceAction(input));
+  expect(result).toMatchObject({ code: 'OK', invoice: { iban, zahlstatus: entry.status } });
+  expect(await sql`SELECT iban FROM public.customers WHERE tenant_id=${tenant} AND id=${supplierId}`)
+    .toEqual([{ iban: entry.transfer ? iban : null }]);
+  const stored = await invoice(itemId, fileId);
+  expect(stored).toMatchObject({ invoice: { iban }, conflict: entry.transfer ? null
+    : `IBAN ${iban} steht nur an dieser Rechnung – bestätige sie telefonisch, dann übernimmt die App sie für ${stored.supplier?.name}.` });
+});
+
+it('bestätigt eine bereits offene Rechnung ohne Änderung anderer Rechnungsdaten',async()=>{
+  const iban='DE02120300000000202051',supplierId=await supplier('TEST Telefon');
+  const {itemId,fileIds:[fileId]}=await deliverTwice([await document('TEST-IBAN-Telefon.pdf')]);
+  const initial=await invoice(itemId,fileId);
+  const input=command(itemId,fileId,initial.item.version,supplierId,'TEST-IBAN-Telefon','95,00');
+  input.fields.iban=iban;
+  const saved=await save(input);
+  const stored=await invoice(itemId,fileId);
+  const confirmation={invoiceId:saved.id,version:saved.version,clientKey:randomUUID(),result:'offen' as const,
+    paidDate:null,proofFileId:null,duplicateId:null,reason:null,fields:{...stored.fields,ibanGeprueft:true}};
+  expect(await withSession(full,()=>changeIncomingInvoiceStatusAction({...confirmation,fields:{...confirmation.fields,brutto:'55,00'}})))
+    .toMatchObject({code:'VALIDATION_ERROR'});
+  expect(await withSession(full,()=>changeIncomingInvoiceStatusAction(confirmation)))
+    .toMatchObject({code:'OK',invoice:{iban,iban_geprueft:true,zahlstatus:'offen',brutto:saved.brutto}});
+  expect(await withSession(full,()=>changeIncomingInvoiceStatusAction(confirmation))).toMatchObject({code:'OK',replayed:true});
+  expect(await sql`SELECT iban FROM public.customers WHERE tenant_id=${tenant} AND id=${supplierId}`).toEqual([{iban}]);
+});
 
 it('M03–M05 saves 95 and 55 on separate original files of a twice delivered mail', async () => {
   const [supplierA, supplierB] = await Promise.all([supplier('A'), supplier('B')]);
