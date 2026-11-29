@@ -3,7 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { hasAuthorizationArea, resolveAuthorization, type AuthorizationSnapshot } from "@/lib/server/authorization";
 import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
-import { ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
+import { assertOrderTransition, ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
 
 const SOURCE_STATION = "angenommen";
 const TARGET_STATION = "galvanik";
@@ -656,6 +656,7 @@ export async function transitionWareneingangToGalvanik(
         return { code: "VALIDATION_ERROR", message: "Auftragsteile sind nicht übergabefähig." };
       }
 
+      assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<UpdatedOrder>(sql`
         UPDATE public.orders
         SET station = ${TARGET_STATION},
@@ -1087,6 +1088,7 @@ export async function correctGalvanikToWareneingang(
         return { code: "VALIDATION_ERROR", message: "Auftragsteile sind nicht rücknahmefähig." };
       }
 
+      assertOrderTransition(TARGET_STATION, SOURCE_STATION);
       const updatedOrders = await tx.execute<UpdatedOrder>(sql`
         UPDATE public.orders
         SET station = ${SOURCE_STATION},

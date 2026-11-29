@@ -13,10 +13,13 @@ export { leseMehrarbeitsfreigabe, verteileMehrarbeit, type Auftragsmehrarbeit } 
 export { buildOrdersHomeProjection } from "./domain/buildOrdersHomeProjection";
 export type { OrdersHomeProjection, OrdersHomeSource } from "./domain/buildOrdersHomeProjection";
 export {
+  assertOrderTransition,
   isOrderLifecycleStatus,
+  istErlaubterUebergang,
   ORDER_ACCOUNTING_STATUS,
   ORDER_LIFECYCLE_STATUS,
   ORDER_LIFECYCLE_STATUS_SEQUENCE,
+  ORDER_LIFECYCLE_TRANSITIONS,
 } from "./domain/orderLifecycleContract";
 export type {
   OrderAccountingStatus,

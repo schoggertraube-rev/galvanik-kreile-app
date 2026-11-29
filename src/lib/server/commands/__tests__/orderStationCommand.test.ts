@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as orders from "@/modules/orders/public";
 
 const { resolveAuthorizationSpy, withTransactionSpy, executeSpy, receiptLookupSpy } = vi.hoisted(() => ({
   resolveAuthorizationSpy: vi.fn(),
@@ -136,12 +137,15 @@ describe("transitionWareneingangToGalvanik", () => {
   });
 
   it("makes missing and foreign orders indistinguishable", async () => {
+    using assertOrderTransitionSpy = vi.spyOn(orders, "assertOrderTransition");
     executeSpy.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     const { transitionWareneingangToGalvanik } = await import("../orderStationCommand");
     const missing = await transitionWareneingangToGalvanik(commandInput("missing", 1, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"));
     const foreign = await transitionWareneingangToGalvanik(commandInput("foreign", 1, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"));
     expect(missing).toEqual({ code: "NOT_FOUND", message: "Auftrag nicht verfügbar." });
     expect(foreign).toEqual(missing);
+    expect(executeSpy).toHaveBeenCalledTimes(2);
+    expect(assertOrderTransitionSpy).not.toHaveBeenCalled();
   });
 
   it("returns CONFLICT only for stale versions and guarded update misses", async () => {
