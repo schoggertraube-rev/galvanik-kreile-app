@@ -224,6 +224,10 @@ export function OrderCardView({
     ? actions.feedback
     : null;
   const payment = card.payment.kind === "available" ? card.payment.value : null;
+  if (paymentOpen && !actions.payment.visible && payment?.status === "bezahlt") {
+    setPaymentOpen(false);
+    setPaymentMethod("");
+  }
   const current = card.station === "abgeholt" ? 4 : payment?.status === "bezahlt" ? 3 : Math.max(0, STATIONS.indexOf(card.station as (typeof STATIONS)[number]));
   const paymentFree = payment?.status === "bezahlt" || payment?.mode === "rechnung" || payment?.mode === "keiner";
   const missingInvoicePrices = card.items.filter((item) => item.unitPriceCents === null || item.unitPriceCents === undefined);

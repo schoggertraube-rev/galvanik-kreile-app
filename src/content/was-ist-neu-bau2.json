@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-28",
+    "pr": 373,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Fehlt nach dem Speichern die Antwort, lädt die Auftragskarte den Stand nach. Du kannst sie weiter bedienen."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
     "pr": 371,
     "seite": "auftraege",
     "ziel": "/orders",
