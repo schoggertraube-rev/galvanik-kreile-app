@@ -298,23 +298,26 @@ jobs:
              changed="$(git diff --name-only origin/main...HEAD -- supabase/migrations)" &&
              [ -z "$changed" ]; then
             echo "required=false" >> "$GITHUB_OUTPUT"
+            if ! git diff --quiet origin/main...HEAD -- e2e/handy-vollbild.real.spec.ts src/components/start/StartScreenClient.module.css src/ui/kr/design-final/GlasDialog.module.css; then
+              echo "phone_viewport=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 24.18.0
           cache: npm
 
       - name: Install dependencies
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         run: npm ci
 
       - name: Verify pinned Supabase CLI and immutable W4 source anchors before DB start
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -327,7 +330,7 @@ jobs:
           node scripts/quality/check-w4-cross-module-read-ports.mjs --check
 
       - name: Start isolated local Supabase stack (Postgres + Storage + Auth, BF-007)
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         # War vorher "supabase db start" (nur Postgres-Container). BF-007 braucht die echte
         # Storage-REST-API (scripts/quality/f0-storage-http-tests.mjs) und liest deren Keys zur
         # Laufzeit aus "supabase status -o env" - dieser Befehl liefert API_URL/ANON_KEY/
@@ -339,7 +342,7 @@ jobs:
         run: ./node_modules/.bin/supabase start
 
       - name: Capture isolated local Supabase runtime credentials
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -551,7 +554,7 @@ jobs:
         run: ./node_modules/.bin/supabase db reset --local --no-seed
 
       - name: BF-006 build (gegen lokale Supabase-Replay-DB, echte Session-Kette)
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         env:
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
           NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
@@ -754,7 +757,7 @@ jobs:
             --maxWorkers=1 --no-file-parallelism
 
       - name: P3 current schema replay fresh from zero without seed (blocking)
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         run: ./node_modules/.bin/supabase db reset --local --no-seed
 
       - name: H12 F0/F2 schema EXPLAIN gate and self-test
@@ -783,7 +786,7 @@ jobs:
         run: npx vitest run src/test/search_tenant.integration.test.ts --maxWorkers=1 --no-file-parallelism
 
       - name: V5 shell browser smoke (blocking; not Production evidence)
-        if: steps.migrations.outputs.required == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         shell: bash
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -798,6 +801,7 @@ jobs:
           A3_CANDIDATE_SHA: ${{ github.sha }}
           A3_TEST_ORIGIN: https://localhost:3443
           A3_EVIDENCE_OUTPUT_DIR: test-results/path1-v5-shell-smoke/screens
+          FULL_MIGRATION_REPLAY: ${{ steps.migrations.outputs.required }}
         run: |
           set -euo pipefail
           test "$(node -p 'require("./package-lock.json").packages["node_modules/@playwright/test"].version')" = '1.60.0'
@@ -890,7 +894,11 @@ jobs:
               -e A3_EVIDENCE_OUTPUT_DIR \
               mcr.microsoft.com/playwright:v1.60.0-jammy npx playwright test "$@"
           }
-          run_browser e2e/path1-v5-shell-smoke.real.spec.ts --project=Tablet --workers=1 --trace=retain-on-failure
+          if [ "$FULL_MIGRATION_REPLAY" != true ]; then
+            run_browser e2e/handy-vollbild.real.spec.ts --project=Tablet --workers=1 --trace=retain-on-failure
+            exit 0
+          fi
+          run_browser e2e/path1-v5-shell-smoke.real.spec.ts e2e/handy-vollbild.real.spec.ts --project=Tablet --workers=1 --trace=retain-on-failure
           mapfile -t live_specs < <(node scripts/quality/select-live-regression-specs.mjs --list)
           if [ "${#live_specs[@]}" -eq 0 ]; then
             echo "No locally replayable live-line BUILD specs have been merged yet."
@@ -899,7 +907,7 @@ jobs:
           fi
 
       - name: Upload browser E2E failure diagnostics
-        if: (failure()) && steps.migrations.outputs.required == 'true'
+        if: (failure()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: e2e-failure
@@ -907,7 +915,7 @@ jobs:
           path: test-results/**
 
       - name: Upload V5 shell smoke screens and Exact-SHA receipt
-        if: (always()) && steps.migrations.outputs.required == 'true'
+        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: path1-v5-shell-smoke-screens
@@ -918,7 +926,7 @@ jobs:
             test-results/path1-v5-shell-smoke/screens/a-browser-receipt.json
 
       - name: Stop isolated local Supabase
-        if: (always()) && steps.migrations.outputs.required == 'true'
+        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
         run: ./node_modules/.bin/supabase stop --no-backup
 
   invoice-hybrid-validation:
