@@ -228,10 +228,10 @@ test.describe("Startzustände auf der isolierten Datenbank", () => {
   test("Leere Personenliste zeigt die E-Mail-Anmeldung", async ({ page }) => {
     const sql = database;
     if (!sql) throw new Error("HY4_TESTDATENBANK_FEHLT");
-    const active = await sql<{ id: string; designation: string }[]>`
+    const active = await sql<{ id: string; designation: string | null }[]>`
       SELECT id::text, bezeichnung AS designation FROM public.app_users WHERE tenant_id = ${tenant} AND active
     `;
-    if (active.some(row => !row.designation.startsWith("TEST "))) {
+    if (active.some(row => !row.designation?.startsWith("TEST "))) {
       throw new Error("Der leere Startzustand benötigt ausschließlich gekennzeichnete TEST-Logins.");
     }
     const ids = sql.array(active.map(row => row.id));
