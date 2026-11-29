@@ -16,7 +16,7 @@ import {randomUUID} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
-import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
+import {invoiceCompanySettingsFixture,readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {resolveAuthorization,hasAnyAuthorizationArea} from '@/lib/server/authorization';
 import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {readTodayModelInTransaction} from '@/lib/server/todayDashboard';
@@ -319,6 +319,7 @@ it('actual GET keeps the explicit live escape independent of model reads and pro
 // Isolated derived-cache faults, not fabricated business source receipts.
 it.each(['incomplete','tenant-epoch'] as const)('PL13:43 loads exactly the %s source live while qualified rows remain cached',async fault=>{
  const resolved=await withSession(full,()=>resolveAuthorization());if(!resolved.ok)throw Error('TEST_TARGETED_LIVE_AUTH');
+ await invoiceCompanySettingsFixture();
  expect((await rebuildTodayModel(tenant)).code).toBe('OK');
  const now=new Date();
  const baseline=await withSession(full,()=>readModelForCurrentSession());

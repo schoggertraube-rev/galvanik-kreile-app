@@ -36,9 +36,10 @@ it.each([[true,true],[false,false],[true,false]] as const)('task recipient compl
  const provider=vi.spyOn(globalThis,'fetch').mockImplementation((request,init)=>{const url=new URL(typeof request==='string'?request:request instanceof URL?request.href:request.url);return ocrHost&&url.hostname===ocrHost?Promise.resolve(new Response('TEST OCR unavailable',{status:503})):nativeFetch(request,init);});
  expect(await withSession(full,()=>finishIntakeFileAction(fileId)).finally(()=>provider.mockRestore())).toMatchObject({code:'OK'});
  if(!missingSupplier){const assignment=await withSession(full,()=>getIntakeAssignmentAction({itemId,mode:'normal'}));if(assignment.code!=='OK')throw Error('TEST_K36_ASSIGNMENT');expect(await withSession(full,()=>assignIntakeCustomerAction({itemId,version:assignment.view.version,clientEventId:randomUUID(),customerId:supplierId,mode:'manual'}))).toMatchObject({code:'OK'});}
- const view=await withSession(bookkeeping,()=>getIncomingInvoiceAction({id:itemId}));if(view.code!=='OK')throw Error('TEST_K36_READ');
+ const originalBookkeeper=await createFixture(['buchhaltung','eingang']);
+ const view=await withSession(originalBookkeeper,()=>getIncomingInvoiceAction({id:itemId}));if(view.code!=='OK')throw Error('TEST_K36_READ:'+view.code);
  const fields={lieferantId:missingSupplier?'':supplierId,nummer:'TEST-'+itemId,datum:'2026-11-17',netto:'100,00',ust:'19,00',brutto:'119,00',faelligAm:'2026-11-30',iban:'',ibanGeprueft:false};
- const saved=await withSession(bookkeeping,()=>saveIncomingInvoiceAction({itemId,fileId,version:view.view.item.version,clientKey:randomUUID(),fields,status:'unklar',paidDate:null,proofFileId:null,duplicateId:null,duplicateReason:null,unclearReason:missingSupplier?'Lieferant fehlt':'TEST Betrag prüfen'}));
+ const saved=await withSession(originalBookkeeper,()=>saveIncomingInvoiceAction({itemId,fileId,version:view.view.item.version,clientKey:randomUUID(),fields,status:'unklar',paidDate:null,proofFileId:null,duplicateId:null,duplicateReason:null,unclearReason:missingSupplier?'Lieferant fehlt':'TEST Betrag prüfen'}));
  expect(saved).toMatchObject({code:'OK'});if(saved.code!=='OK')throw Error('TEST_K36_SAVE:'+JSON.stringify(saved));
  const [task]=await sql`SELECT id::text,version,art,fuer_bereich FROM public.tasks WHERE tenant_id=${tenant} AND bezug_typ='eingangsrechnung' AND bezug_id=${saved.invoice.id}`;
  expect(task).toMatchObject({art:missingSupplier?'aufgabe':'rechnung',fuer_bereich:missingSupplier?'eingang':'buchhaltung'});
