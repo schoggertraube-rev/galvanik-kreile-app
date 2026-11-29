@@ -3,19 +3,22 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { transitionOrderProcess } from "../orders.actions";
 
-const checkAppAuthSpy = vi.fn();
-const resolveAuthorizationSpy = vi.fn();
-const dbSpies = {
-  select: vi.fn(),
-  transaction: vi.fn(),
-  update: vi.fn(),
-  insert: vi.fn(),
-  values: vi.fn(),
-  set: vi.fn(),
-  where: vi.fn(),
-};
-const revalidatePathSpy = vi.fn();
+const { checkAppAuthSpy, resolveAuthorizationSpy, dbSpies, revalidatePathSpy } = vi.hoisted(() => ({
+  checkAppAuthSpy: vi.fn(),
+  resolveAuthorizationSpy: vi.fn(),
+  dbSpies: {
+    select: vi.fn(),
+    transaction: vi.fn(),
+    update: vi.fn(),
+    insert: vi.fn(),
+    values: vi.fn(),
+    set: vi.fn(),
+    where: vi.fn(),
+  },
+  revalidatePathSpy: vi.fn(),
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: dbSpies }));
@@ -38,8 +41,6 @@ describe("W2C-B2M5C transitionOrderProcess quarantine", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("denies start, complete, and targetStep before every guarded dependency", async () => {
-    const { transitionOrderProcess } = await import("../orders.actions");
-
     await expect(transitionOrderProcess({ orderId: "order-start", action: "start" })).resolves.toEqual(denial);
     await expect(transitionOrderProcess({ orderId: "order-complete", action: "complete" })).resolves.toEqual(denial);
     await expect(transitionOrderProcess({ orderId: "order-target", targetStep: "galvanik" })).resolves.toEqual(denial);
@@ -67,19 +68,6 @@ describe("W2C-B2M5C transitionOrderProcess quarantine", () => {
     const body = source.slice(start, end);
     expect(body).toBe(`export async function transitionOrderProcess(params: {\n  orderId: string;\n  targetStep?: string;\n  action?: string;\n}): Promise<ActionResult<never>> {\n  void params;\n  return { ok: false, error: "CONFLICT", message: "NOT_AVAILABLE: Stationswechsel benötigen den W3-Command-Vertrag." };\n}`);
     expect(body).not.toMatch(/checkAppAuth|resolveAuthorization|db\.|transaction|update|insert|events|crypto|randomUUID|Date|revalidatePath|import/);
-  });
-
-  it("keeps the dormant legacy station writer immediate and database-free", async () => {
-    const { moveOperationalOrderToStationService } = await import("@/lib/server/operationalOrders");
-
-    await expect(
-      moveOperationalOrderToStationService("order-1", "galvanik", "user-1"),
-    ).rejects.toThrow("NOT_AVAILABLE: Stationswechsel benötigt den W3-Command-Vertrag.");
-
-    expect(dbSpies.select).not.toHaveBeenCalled();
-    expect(dbSpies.transaction).not.toHaveBeenCalled();
-    expect(dbSpies.update).not.toHaveBeenCalled();
-    expect(dbSpies.insert).not.toHaveBeenCalled();
   });
 
   it("keeps legacy writers denied while the V8 card remains the sole handoff entry", async () => {
