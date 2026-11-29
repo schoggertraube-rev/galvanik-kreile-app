@@ -6,7 +6,7 @@ import { hasCacheScopeMarker, readCacheScopeMarker } from '@/lib/offline/cacheSc
 import { logoutWithReadCleanup } from '@/lib/offline/logoutWithReadCleanup';
 import { captureIdleClock, makeConfirmedIdleClock, readPendingShellMetadata, rememberPendingShellDeadline, remainingIdleClock } from '@/lib/offline/pendingStore';
 import { INACTIVITY_COPY } from '@/ui/inaktivitaetTexte';
-import type { SessionInactivity } from './sessionInactivity';
+import { LOGOUT_RESPONSE_TIMEOUT_MS, type SessionInactivity } from './sessionInactivity';
 
 const maxTimerDelayMs = 2 ** 31 - 1;
 
@@ -18,6 +18,7 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
     let windowState = initial;
     let clockOffset = Math.max(windowState.serverAt ?? 0, Date.now()) - performance.now();
     let timer: number | undefined;
+    let logoutWait: AbortController | undefined;
     let disposed = false;
     let expiring = false;
     let recording = false;
@@ -28,6 +29,26 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
     let checkingCache = offlineEnabled;
     const sameLogin = () => Boolean(loginScope && root.dataset.offlineLoginScope === loginScope
       && readCacheScopeMarker() === loginScope);
+    const replacedLogin = () => loginScope && (hasCacheScopeMarker() && !hasCacheScopeMarker(loginScope)
+      || root.dataset.offlineLoginScope && root.dataset.offlineLoginScope !== loginScope);
+
+    const readOfflineTime = async () => {
+      if (!scope || !loginScope) return null;
+      try {
+        const state = await readPendingShellMetadata(scope, loginScope);
+        if (state.code !== 'OK' || state.metadata.scope !== loginScope) return null;
+        const deadline = state.metadata.idleDeadline;
+        if (!deadline || !('serverAt' in deadline)) return null;
+        // More recent server data may shorten the lease without restarting its clock.
+        const expiresAt = windowState.serverAt !== undefined && windowState.serverAt >= deadline.serverAt
+          ? Math.min(deadline.expiresAt, deadline.localAt + windowState.expiresAt - deadline.serverAt)
+          : deadline.expiresAt;
+        return remainingIdleClock({ ...deadline, expiresAt });
+      } catch {
+        console.error('[OFFLINE_SHELL_DEADLINE_READ_FAILED]');
+        return null;
+      }
+    };
 
     const applyServerTime = (current: SessionInactivity, started: ReturnType<typeof captureIdleClock>) => {
       windowState = current;
@@ -44,32 +65,53 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
     const serverNow = () => performance.now() + clockOffset;
 
     const expire = async () => {
-      if (disposed || expiring) return;
+      if (disposed || expiring || replacedLogin()) return;
       expiring = true;
       setExpired(true);
+      const controller = new AbortController();
+      logoutWait = controller;
+      const interrupted = new Promise<null>(resolve => {
+        controller.signal.addEventListener('abort', () => resolve(null), { once: true });
+      });
+      const deadline = window.setTimeout(() => controller.abort(), LOGOUT_RESPONSE_TIMEOUT_MS);
       try {
         const started = captureIdleClock();
-        const result = await logoutWithReadCleanup('inactivity', initial.sessionScope);
-        if (disposed || loginScope && hasCacheScopeMarker() && !hasCacheScopeMarker(loginScope)) return;
-        if (!result.ok) {
-          if (result.code === 'ACTIVE' && (!offlineEnabled
-            || (result.inactivity.sessionScope === loginScope && sameLogin()))) {
-            applyServerTime(result.inactivity, started);
-            expiring = false;
-            setExpired(false);
-            schedule();
-          } else {
-            window.location.replace('/start');
-          }
-          return;
+        const result = await Promise.race([
+          logoutWithReadCleanup('inactivity', loginScope, {
+            signal: controller.signal,
+            readOfflineTime: offlineEnabled && sameLogin() ? readOfflineTime : undefined,
+          }),
+          interrupted,
+        ]);
+        if (disposed || replacedLogin()) return;
+        if (result?.ok) {
+          const query = new URLSearchParams({ message: INACTIVITY_COPY.signedOut(windowState.minutes) });
+          window.location.replace(`/start?${query}`);
+        } else if (result?.code === 'ACTIVE' && (!offlineEnabled
+          || (result.inactivity.sessionScope === loginScope && sameLogin()))) {
+          applyServerTime(result.inactivity, started);
+          resume();
+        } else if (result?.code === 'OFFLINE_ACTIVE' && sameLogin()) {
+          clockOffset = windowState.expiresAt - result.remainingMs - performance.now();
+          resume();
+        } else {
+          window.location.replace('/start');
         }
       } catch {
         console.error('[APP_SESSION_INACTIVITY_LOGOUT_FAILED]');
+        if (!disposed && !replacedLogin()) window.location.replace('/start');
+      } finally {
+        window.clearTimeout(deadline);
+        logoutWait = undefined;
       }
-      if (disposed) return;
-      const query = new URLSearchParams({ message: INACTIVITY_COPY.signedOut(windowState.minutes) });
-      window.location.replace(`/start?${query}`);
     };
+
+    function resume() {
+      checkingCache = false;
+      expiring = false;
+      setExpired(false);
+      schedule();
+    }
 
     function schedule() {
       window.clearTimeout(timer);
@@ -110,26 +152,16 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
       const open = (remaining: number) => {
         if (disposed || !sameLogin()) return;
         clockOffset = windowState.expiresAt - remaining - performance.now();
-        checkingCache = false;
-        setExpired(false);
-        schedule();
+        resume();
       };
-      const openCache = async (scope: string, login: string) => {
-        const state = await readPendingShellMetadata(scope, login);
-        if (state.code !== 'OK' || state.metadata.scope !== login) return;
-        const deadline = state.metadata.idleDeadline;
-        if (!deadline || !('serverAt' in deadline)) return;
-        // More recent HTML may shorten the lease. Its timestamp never starts a new clock.
-        const expiresAt = initial.serverAt !== undefined && initial.serverAt >= deadline.serverAt
-          ? Math.min(deadline.expiresAt, deadline.localAt + initial.expiresAt - deadline.serverAt)
-          : deadline.expiresAt;
-        const remaining = remainingIdleClock({ ...deadline, expiresAt });
+      const openCache = async () => {
+        const remaining = await readOfflineTime();
         if (remaining !== null) open(remaining);
       };
       try {
         if (!scope || !loginScope || !sameLogin()) return;
         if (!navigator.onLine) {
-          await openCache(scope, loginScope);
+          await openCache();
           return;
         }
         // An available server may have shortened the deadline since the last offline snapshot.
@@ -140,7 +172,7 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
         } catch (error) {
           if (!(error instanceof TypeError)) throw error;
           // A connected device can lose its route to the app while a confirmed view is still readable.
-          if (!disposed && sameLogin()) await openCache(scope, loginScope);
+          if (!disposed && sameLogin()) await openCache();
           return;
         }
         if (disposed || !sameLogin() || !result.ok || result.data.offlineScope !== scope || result.data.offline24h !== true) return;
@@ -165,6 +197,7 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
     window.addEventListener('keydown', interact);
     return () => {
       disposed = true;
+      logoutWait?.abort();
       window.clearTimeout(timer);
       window.removeEventListener('pointerdown', interact);
       window.removeEventListener('wheel', interact);

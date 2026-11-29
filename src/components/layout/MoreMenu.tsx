@@ -10,6 +10,7 @@ import { requestGlobalCreate } from "./GlobalCreateFlow";
 import { Dialog, Icon } from '@/ui/kr';
 import { GlasNavigationsSymbol } from '@/ui/kr/design-final/Glasnavigation';
 import type { NavigationsEintrag } from '@/ui/navigation/register';
+import { OFFLINE_LOGOUT_COPY } from '@/ui/situationCatalog';
 import styles from "./TargetShell.module.css";
 
 export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
@@ -20,6 +21,7 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
   const openedAtPath=useRef(pathname);
   const { status, hasPermission, hasArea } = usePermissions();
   const [busy, setBusy] = useState(false);
+  const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
   const settingsVisible = hasPermission("perm_sys_toggles") || hasPermission("perm_sys_users") || hasPermission("perm_sys_diag");
   const supportedProfile = status === "authenticated";
 
@@ -49,11 +51,19 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
 
   const signOut = async () => {
     setBusy(true);
+    setLogoutUnconfirmed(false);
     try {
-      await logoutWithReadCleanup();
-    } finally {
+      const result = await logoutWithReadCleanup();
+      if (!result.ok) {
+        setLogoutUnconfirmed(true);
+        return;
+      }
       router.replace("/start");
       router.refresh();
+    } catch {
+      setLogoutUnconfirmed(true);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -69,6 +79,7 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
 
   return (
     <Dialog titel="Mehr" icon="grid" oeffner={oeffner} onSchliessen={onClose} beschaeftigt={busy} amDock={amDock}>
+        {logoutUnconfirmed && <p role="alert">{OFFLINE_LOGOUT_COPY.abmeldenNichtBestaetigt}</p>}
         <div className={amDock ? styles.moreDockGrid : styles.moreGrid}>
           {hasArea("mails") ? <a className={zielStil} data-spec-id="navigation.nachrichten" href="/nachrichten" onClick={nativeLink}>
             <GlasNavigationsSymbol bereich="nachrichten" /><strong>Nachrichten</strong>
