@@ -125,7 +125,7 @@ function canAccessHandoffOriginal(auth:AuthorizationSnapshot,file:OriginalRow,or
 
 function canAccessInvoiceOriginal(auth:AuthorizationSnapshot,file:OriginalRow,linkedInvoice=false){
  const access=originalAccess(auth,file,false,linkedInvoice);
- return canAccessHandoffOriginal(auth,file)&&access.permitted&&!access.restricted;
+ return canAccessHandoffOriginal(auth,file)&&access.permitted&&!access.restricted&&!access.invoiceOnly;
 }
 
 export async function readIntakeInvoiceOriginals(
