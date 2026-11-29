@@ -82,7 +82,7 @@ async function seedFixtures() {
   );
   await pool.query(
     `INSERT INTO public.app_user_rights (tenant_id, user_id, bereich, granted_by)
-     VALUES ($1, $2, 'auftraege', $2), ($1, $2, 'kunden', $2)`,
+     VALUES ($1, $2, 'auftraege', $2), ($1, $2, 'kunden', $2), ($1, $2, 'eingang', $2)`,
     [TENANT_A, USERS.buero],
   );
 
