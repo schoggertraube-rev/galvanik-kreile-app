@@ -7,11 +7,10 @@ import ts from 'typescript';
 const source='_review/quellen/vorfinal_2026-11-19/app/v10.html';
 const legacy='docs/project/endversion/ui/endversion_design.css';
 const output='src/ui/generated/vorfinalCss.json';
+const oldOutput='src/ui/generated/legacyStyle.json';
 const manifest='src/ui/generated/vorfinalStyle.json';
 const iconOutput='src/ui/generated/vorfinalIcons.json';
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const legacyAssetPath=sha=>'/design/kreile-start-'+sha.slice(0,12)+'.css';
-export const normalizeLegacyStylesheet=css=>css.replace(/[ \t]+(?=\r?$)/gm,'');
 
 /** Copy style bodies in document order; no reformatting, palette change or script. */
 export function extractVorfinalStyles(html){
@@ -48,10 +47,7 @@ function main(){
  if(check){
   const binding=JSON.parse(readFileSync(manifest,'utf8'));
   checkStyleArtifact(JSON.parse(readFileSync(output,'utf8')).css,binding.cssSha256);
-  if(binding.legacyAsset!==legacyAssetPath(binding.legacySha256))throw Error('VORFINAL_STYLE_ARTIFACT_CHANGED');
-  const legacySource=readFileSync(legacy,'utf8');
-  checkStyleArtifact(legacySource,binding.legacySha256);
-  checkStyleArtifact(readFileSync('public'+binding.legacyAsset),hash(normalizeLegacyStylesheet(legacySource)));
+  checkStyleArtifact(JSON.parse(readFileSync(oldOutput,'utf8')).css,binding.legacySha256);
   checkStyleArtifact(readFileSync(iconOutput),binding.iconsSha256);
  }else{
   const raw=readFileSync(source),old=readFileSync(legacy);
@@ -61,9 +57,8 @@ function main(){
   const icons=extractVorfinalIcons(script);
   if(!icons.arrow||!icons.plus||!icons.send||!icons.lager)throw Error('VORFINAL_ICON_SOURCE_INCOMPLETE');
   const iconArtifact=JSON.stringify(icons,null,2)+'\n';
-  const legacySha256=hash(old),legacyAsset=legacyAssetPath(legacySha256);
-  const binding={source,sourceSha256:hash(raw),styleBlocks:blocks.map(hash),cssSha256:hash(css),legacySha256,legacyAsset,iconsSha256:hash(iconArtifact)};
-  for(const [file,value] of [[output,JSON.stringify({css})+'\n'],['public'+legacyAsset,normalizeLegacyStylesheet(old.toString('utf8'))],[iconOutput,iconArtifact],[manifest,JSON.stringify(binding,null,2)+'\n']]){
+  const binding={source,sourceSha256:hash(raw),styleBlocks:blocks.map(hash),cssSha256:hash(css),legacySha256:hash(old),iconsSha256:hash(iconArtifact)};
+  for(const [file,value] of [[output,JSON.stringify({css})+'\n'],[oldOutput,JSON.stringify({css:old.toString('utf8')})+'\n'],[iconOutput,iconArtifact],[manifest,JSON.stringify(binding,null,2)+'\n']]){
    mkdirSync(dirname(file),{recursive:true});writeFileSync(file,value);
   }
  }

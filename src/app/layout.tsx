@@ -67,10 +67,7 @@ export default async function RootLayout({
       className={`${fraunces.variable} ${inter.variable} ${geistMono.variable} h-full antialiased`}
       style={{ "--sans": inter.style.fontFamily, "--serif": fraunces.style.fontFamily } as CSSProperties}
     >
-      <head>{'href' in rootStyle
-        ? <link rel="stylesheet" href={rootStyle.href} data-kreile-style="legacy" />
-        : <style data-kreile-style={rootStyle.enabled?'vorfinal-v10':'legacy'} dangerouslySetInnerHTML={{__html:rootStyle.css}} />
-      }</head>
+      <head><style data-kreile-style={rootStyle.enabled?'vorfinal-v10':'legacy'} dangerouslySetInnerHTML={{__html:rootStyle.css}} /></head>
       <body className="h-full">
         <ServiceWorkerRegister />
         <OfflineLogoutNotice />
