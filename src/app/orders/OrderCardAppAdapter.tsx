@@ -85,6 +85,7 @@ type Snapshot = {
 type ManualShippingPort = NonNullable<OrderCardActionPorts["manualShipping"]>;
 type PendingManualShipment = {
   key: string;
+  input: Parameters<ManualShippingPort["send"]>[0];
   shipmentId: string;
   trackingClientEventId: string;
   trackingSaved: boolean;
@@ -1038,43 +1039,65 @@ export function OrderCardAppAdapter({
   }, [orderId]);
 
   const sendManualShipment = useCallback<ManualShippingPort["send"]>(async (input, agreement) => {
-    const key = JSON.stringify([orderId, input, agreement?.id, agreement?.version]);
+    const key = JSON.stringify([orderId, input.trackingNumber, agreement?.id, agreement?.version, agreement?.type]);
+    const storageKey = "karte:versand-vorgang:" + orderId;
     const noResponse = (startedOnline: boolean) => ({
       code: "ERROR" as const,
       message: startedOnline ? ORDER_CARD_NETWORK_COPY.unknown : ORDER_CARD_NETWORK_COPY.notSent,
     });
     try {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-      const suffix = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const trackingKey = "versand-nummer-" + suffix;
-      const handoverKey = "versand-uebergabe-" + suffix;
-      if (pendingManualShipment.current?.key !== key) {
-        const { clientEventId } = requestId(trackingKey);
-        pendingManualShipment.current = {
-          key,
-          shipmentId: input.shipmentId ?? clientEventId,
-          trackingClientEventId: clientEventId,
-          trackingSaved: false,
-        };
+      let stored = pendingManualShipment.current;
+      if (stored?.key !== key) {
+        try { stored = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as PendingManualShipment | null; }
+        catch { console.error("[ORDER_CARD_REQUEST_STORAGE_UNAVAILABLE]", { orderId, action: "versand" }); }
       }
-      const pending = pendingManualShipment.current;
-      if (!pending.trackingSaved && input.trackingNumber !== input.storedTrackingNumber) {
+      const remembered = stored?.key === key && stored.input
+        && (!input.shipmentId || stored.shipmentId === input.shipmentId)
+        && (!input.groupId || !stored.input.groupId || stored.input.groupId === input.groupId) ? stored : null;
+      const trackingClientEventId = remembered?.trackingClientEventId ?? crypto.randomUUID();
+      const pending: PendingManualShipment = remembered ?? {
+        key, input, shipmentId: input.shipmentId ?? trackingClientEventId, trackingClientEventId, trackingSaved: false,
+      };
+      pendingManualShipment.current = pending;
+      const retain = (starting = false) => {
+        if (pendingManualShipment.current !== pending) return;
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as PendingManualShipment | null;
+          if (starting || saved?.trackingClientEventId === pending.trackingClientEventId) {
+            sessionStorage.setItem(storageKey, JSON.stringify(pending));
+          }
+        } catch { console.error("[ORDER_CARD_REQUEST_STORAGE_UNAVAILABLE]", { orderId, action: "versand" }); }
+      };
+      const finish = () => {
+        if (pendingManualShipment.current !== pending) return;
+        pendingManualShipment.current = null;
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as PendingManualShipment | null;
+          if (saved?.trackingClientEventId === pending.trackingClientEventId) sessionStorage.removeItem(storageKey);
+        } catch { console.error("[ORDER_CARD_REQUEST_STORAGE_UNAVAILABLE]", { orderId, action: "versand" }); }
+      };
+      const started = pending.input;
+      retain(!remembered);
+      if (!pending.trackingSaved && started.trackingNumber !== started.storedTrackingNumber) {
         const startedOnline = readServerReachability();
         const saved = await submit(() => saveManualTrackingAction({
           orderId,
           shipmentId: pending.shipmentId,
-          expectedUpdatedAt: input.expectedUpdatedAt,
-          trackingNumber: input.trackingNumber,
-          reason: input.reason,
-          allowFormatMismatch: input.allowFormatMismatch,
+          expectedUpdatedAt: started.expectedUpdatedAt,
+          trackingNumber: started.trackingNumber,
+          reason: started.reason,
+          allowFormatMismatch: started.allowFormatMismatch,
           clientEventId: pending.trackingClientEventId,
         }));
         if (!saved) return noResponse(startedOnline);
         if (saved.code !== "OK") {
-          return { code: "reason" in saved && saved.reason === "TRACKING_FORMAT_CONFIRMATION_REQUIRED" ? "FORMAT" : "ERROR", message: saved.message };
+          const format = "reason" in saved && saved.reason === "TRACKING_FORMAT_CONFIRMATION_REQUIRED";
+          if (format || saved.code === "CONFLICT" || saved.code === "VALIDATION_ERROR") finish();
+          return { code: format ? "FORMAT" : "ERROR", message: saved.message };
         }
       }
       pending.trackingSaved = true;
+      retain();
 
       if (!pending.confirmation) {
         const fresh = await readManualShipment();
@@ -1082,52 +1105,59 @@ export function OrderCardAppAdapter({
         const group = fresh.data.shipmentGroups.find((candidate) =>
           candidate.members.some((row) => row.shipmentId === pending.shipmentId && row.orderId === orderId),
         );
-        if (!group || (input.groupId && group.id !== input.groupId)) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+        if (!group || (started.groupId && group.id !== started.groupId)) {
+          finish();
+          return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+        }
 
         const orders = new Map(group.members.map((row) => [row.orderId, row.orderVersion]));
-        const matchesOrderSet = orders.size === Object.keys(input.groupOrderVersions).length
-          && [...orders].every(([memberId, version]) => input.groupOrderVersions[memberId] === version);
-        const hasNumber = group.members.some((row) => row.trackingNumber === input.trackingNumber);
-        const conflictingNumber = group.members.some((row) => row.trackingNumber && row.trackingNumber !== input.trackingNumber);
-        if (!matchesOrderSet || !hasNumber || conflictingNumber) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+        const matchesOrderSet = orders.size === Object.keys(started.groupOrderVersions).length
+          && [...orders].every(([memberId, version]) => started.groupOrderVersions[memberId] === version);
+        const hasNumber = group.members.some((row) => row.trackingNumber === started.trackingNumber);
+        const conflictingNumber = group.members.some((row) => row.trackingNumber && row.trackingNumber !== started.trackingNumber);
+        if (!matchesOrderSet || !hasNumber || conflictingNumber) {
+          finish();
+          return { code: "ERROR", message: SHIPMENT_GROUP_COPY.changed };
+        }
 
         const openParcels = fresh.data.shipments.filter((row) => row.status === "pending" || row.status === "created");
         pending.confirmation = orders.size === 1 && openParcels.length === 1 && group.members.every((row) => !row.sendungId) ? "order" : {
           orderId,
           groupId: group.id,
           expectedGroupVersion: group.version,
-          clientEventId: requestId(handoverKey).clientEventId,
+          clientEventId: crypto.randomUUID(),
           members: [...orders].map(([memberId, expectedVersion]) => ({
             orderId: memberId,
             expectedVersion,
             ...(memberId === orderId && agreement ? { agreement: { id: agreement.id, version: agreement.version, type: agreement.type } } : {}),
           })),
         };
+        retain();
       }
 
       if (pending.confirmation === "order") {
         const completed = await onRecordGoodsOut("versand", agreement);
         if (!completed) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
-        forgetRequest(trackingKey, pending.trackingClientEventId);
-        pendingManualShipment.current = null;
+        finish();
         return { code: "OK", completed };
       }
 
       const confirmation = pending.confirmation;
       const startedOnline = readServerReachability();
-      const result = await submit(() => recordGoodsOutAction(confirmation), { requestKeys: [handoverKey] });
+      const result = await submit(() => recordGoodsOutAction(confirmation));
       if (!result) return noResponse(startedOnline);
-      if (result.code !== "OK") return { code: "ERROR", message: result.message };
-      forgetRequest(handoverKey, confirmation.clientEventId);
-      forgetRequest(trackingKey, pending.trackingClientEventId);
+      if (result.code !== "OK") {
+        if (result.code === "CONFLICT" || result.code === "VALIDATION_ERROR") finish();
+        return { code: "ERROR", message: result.message };
+      }
       const completed = result.receipt.shipments.some((row) => row.orderId === orderId && row.goodsOutEventId !== null);
-      pendingManualShipment.current = null;
+      finish();
       await load(true);
       return { code: "OK", completed };
     } catch {
       return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
     }
-  }, [forgetRequest, load, onRecordGoodsOut, orderId, readManualShipment, requestId, submit]);
+  }, [load, onRecordGoodsOut, orderId, readManualShipment, submit]);
 
   const onSaveContent = useCallback(async (input: Parameters<NonNullable<OrderCardActionPorts["onSaveContent"]>>[0]) => {
     if (!snapshot) return;

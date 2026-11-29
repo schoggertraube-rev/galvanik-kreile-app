@@ -16,6 +16,7 @@ const ports = vi.hoisted(() => ({
   saveTracking: vi.fn(),
   readShipping: vi.fn(),
   recordGoodsOut: vi.fn(),
+  shippingState: { storedTrackingNumber: null as string | null, expectedUpdatedAt: null as string | null, orderVersion: 1 },
   pendingItem: vi.fn(),
   offlineEnabled: false,
   readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
@@ -69,9 +70,9 @@ vi.mock("@/modules/orders/public", () => ({
     <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onDuplicate?.()}>Duplizieren</button>
     <button onClick={() => void actions.manualShipping?.send({
-      shipmentId: "TEST-PAKET", expectedUpdatedAt: null, groupId: "TEST-GRUPPE",
-      groupOrderVersions: { [orderId]: 1 }, trackingNumber: "TEST-NUMMER",
-      storedTrackingNumber: null, reason: null, allowFormatMismatch: false,
+      shipmentId: "TEST-PAKET", expectedUpdatedAt: ports.shippingState.expectedUpdatedAt, groupId: "TEST-GRUPPE",
+      groupOrderVersions: { [orderId]: ports.shippingState.orderVersion }, trackingNumber: "TEST-NUMMER",
+      storedTrackingNumber: ports.shippingState.storedTrackingNumber, reason: null, allowFormatMismatch: false,
     })}>Versenden</button>
     {state.card.payment.kind === "available" && <p>{state.card.payment.value.openAmountCents} Cent offen</p>}
   </>,
@@ -93,6 +94,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   ports.offlineEnabled = false;
+  ports.shippingState = { storedTrackingNumber: null, expectedUpdatedAt: null, orderVersion: 1 };
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
@@ -154,15 +156,21 @@ it("verwendet nach Netzabbruch dieselben Kennungen für Sendungsnummer und Versa
   fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
   expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
   const tracking = ports.saveTracking.mock.calls[0][0];
+  ports.shippingState.storedTrackingNumber = "TEST-NUMMER";
+  ports.shippingState.expectedUpdatedAt = "2026-11-29T08:00:00.000Z";
   card.unmount();
-  openCard();
+  const reopened = openCard();
   fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
   expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
   expect(ports.saveTracking.mock.calls[1][0]).toEqual(tracking);
   const handover = ports.recordGoodsOut.mock.calls[0][0];
-  fireEvent.click(screen.getByRole("button", { name: "Versenden" }));
+  ports.shippingState.orderVersion = 2;
+  reopened.unmount();
+  openCard(2);
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
   await waitFor(() => expect(ports.recordGoodsOut).toHaveBeenCalledTimes(2));
   expect(ports.recordGoodsOut.mock.calls[1][0]).toEqual(handover);
+  expect(ports.saveTracking).toHaveBeenCalledTimes(2);
 });
 
 it.each([
