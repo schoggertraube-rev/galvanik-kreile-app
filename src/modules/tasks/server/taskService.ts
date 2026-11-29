@@ -50,7 +50,7 @@ import {invoiceMailRemainderAllowsCompletion,TASK_KINDS,taskUuid,taskValidation,
 
 export type TaskEffectRequest={key:string;taskId:string;action:'angelegt'|'geaendert'|'erledigt';kind:string;title:string;note:string|null;reference:TaskReferenceRead;itemId?:string;itemVersion?:number;priceTaskReceipt?:true;goodsOutNoticeMailEventId?:string};
 export type TaskEffects=(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,input:TaskEffectRequest)=>Promise<void|TaskFailure>;
-type Dependencies={effect:TaskEffects;beforeComplete?:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,task:TaskRecord,input:TaskCompleteInput)=>Promise<void|TaskFailure>;readInvoice?:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,id:string)=>Promise<{name:string|null;status:string;taskId:string|null}|null>;goodsOutNotice?:{key:string;mailEventId?:string}};
+type Dependencies={effect:TaskEffects;beforeComplete?:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,task:TaskRecord,input:TaskCompleteInput)=>Promise<void|TaskFailure>;readInvoice?:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,id:string)=>Promise<{name:string|null;status:string;taskId:string|null;supplierAssigned?:boolean}|null>;goodsOutNotice?:{key:string;mailEventId?:string}};
 type TodayNoteSave={todayNote:true};
 export const TODAY_NOTE_TASK_PREFIX='e468e52f-2c30-5';
 const isTodayNoteTaskKey=(key:string)=>key.startsWith(TODAY_NOTE_TASK_PREFIX);
@@ -328,9 +328,10 @@ async function finishTask(tx:PrivilegedTenantTransaction,auth:AuthorizationSnaps
 export async function resolveInvoiceClarificationTask(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,input:{invoiceId:string;taskId:string;note:string},deps:Dependencies):Promise<void>{
  if(!canCompleteTaskArea(auth,'buchhaltung'))reject('FORBIDDEN',FINANCIAL_ACCESS_COPY.clarifyBookkeeping);
  const invoice=await deps.readInvoice?.(tx,auth,input.invoiceId);
- if(!invoice||invoice.taskId!==input.taskId||invoice.status==='unklar')reject('CONFLICT','Rechnung wurde noch nicht geklärt.');
+ if(!invoice||invoice.taskId!==input.taskId)reject('CONFLICT','Rechnung wurde noch nicht geklärt.');
  const task=await find(tx,auth,input.taskId,true);
  if(!task||task.bezug_typ!=='eingangsrechnung'||task.bezug_id!==input.invoiceId||!(task.art==='rechnung'||task.art==='aufgabe'&&task.fuer_bereich==='eingang'))reject('NOT_FOUND','Rechnungsaufgabe nicht verfügbar.');
+ if(invoice.status==='unklar'&&!(invoice.supplierAssigned&&task.art==='aufgabe'))reject('CONFLICT','Rechnung wurde noch nicht geklärt.');
  // An incoming operator may already have completed the supplier task. Its real
  // completion remains intact; the separately proven invoice is now clarified.
  if(task.art==='aufgabe'&&task.status==='erledigt')return;

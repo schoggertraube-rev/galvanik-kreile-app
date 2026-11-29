@@ -1,4 +1,5 @@
 'use client';
+import {eingangCopy} from '@/ui/eingangCopy';
 import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
 import {ACTOR_COPY,INCOMING_INVOICE_COPY} from '@/ui/situationCatalog';
 import {useEffect,useRef,useState} from 'react';
@@ -26,7 +27,7 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
  const busy=saving||selectingOriginal;
  const [pendingOriginal,setPendingOriginal]=useState<string|null>(null);
  const working=useRef(false),key=useRef(crypto.randomUUID()),root=useRef<HTMLDivElement>(null);
- const changed=JSON.stringify(fields)!==JSON.stringify(initial.fields)||proofRetry||proofFileId!==(initial.invoice?.nachweis_file_id??null)||paidDate!==initialPaidDate||reason!==''||duplicateReason!==''||mode==='bezahlt'||correct||outcome!==' ';
+ const changed=JSON.stringify(fields)!==JSON.stringify({...initial.fields,ibanGeprueft:view.fields.ibanGeprueft})||proofRetry||proofFileId!==(initial.invoice?.nachweis_file_id??null)||paidDate!==initialPaidDate||reason!==''||duplicateReason!==''||mode==='bezahlt'||correct||outcome!==' ';
  const canClose=()=>{if(working.current)return false;if(!changed)return true;setPendingOriginal(null);setDiscard(true);return false;};
  const close=()=>{if(canClose())onClose();};
  useEffect(()=>{
@@ -41,8 +42,8 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
  useEffect(()=>{
   const request=initial.invoice?{id:initial.invoice.id}:{id:initial.item.id,...(initial.fileId?{fileId:initial.fileId}:{})};
   const refresh=async(event:Event)=>{try{const detail=(event as CustomEvent<{itemId?:string;customerId?:string;customerName?:string}>).detail;const result=await ports.read(request);if(result.code!=='OK'){setMessage(result.message);return;}
-   setView(result.view);setUncertain(result.view.uncertain);setSelected(result.view.supplier);setSupplierQuery(result.view.supplier?.name??'');setFields(current=>({...current,lieferantId:result.view.supplier?.id??current.lieferantId}));
-   if(detail?.itemId===initial.item.id&&detail.customerId&&detail.customerName&&result.view.invoice&&!result.view.invoice.lieferant_id){const found=await ports.searchSuppliers(detail.customerName);if(found.code==='OK'){const supplier=found.suppliers.find(value=>value.id===detail.customerId);if(supplier){setSelected(supplier);setSupplierQuery(supplier.name);setFields(current=>({...current,lieferantId:supplier.id}));setCorrect(true);setOutcome('offen');}}}
+   setView(result.view);setUncertain(result.view.uncertain);setSelected(result.view.supplier);setSupplierQuery(result.view.supplier?.name??'');setFields(current=>({...current,lieferantId:result.view.supplier?.id??current.lieferantId,...(result.view.supplier&&result.view.supplier.id!==current.lieferantId?{ibanGeprueft:false}:{})}));
+   if(detail?.itemId===initial.item.id&&detail.customerId&&detail.customerName&&result.view.invoice&&!result.view.invoice.lieferant_id){const found=await ports.searchSuppliers(detail.customerName);if(found.code==='OK'){const supplier=found.suppliers.find(value=>value.id===detail.customerId);if(supplier){setSelected(supplier);setSupplierQuery(supplier.name);setFields(current=>({...current,lieferantId:supplier.id,ibanGeprueft:false}));setCorrect(true);setOutcome('offen');}}}
   }catch(error){console.error('[INVOICE_RETURN_READ_FAILED]',error);setMessage('Lieferant konnte nicht neu gelesen werden · Fehlercode: INVOICE_RETURN_READ_FAILED.');}};
   window.addEventListener(INTAKE_CHANGED_EVENT,refresh);return()=>window.removeEventListener(INTAKE_CHANGED_EVENT,refresh);
  },[initial.invoice,initial.fileId,initial.item.id,ports]);
@@ -64,10 +65,11 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   cancelDiscard();
  };
  const chooseSupplier=(supplier:InvoiceSupplier)=>{if(view.invoice&&!view.invoice.lieferant_id){setCorrect(true);setOutcome('offen');}setSelected(supplier);setSupplierQuery(supplier.name);setSuppliers([]);setFields(current=>{
-  const next={...current,lieferantId:supplier.id};if(!next.faelligAm&&invoiceDate(next.datum)&&supplier.paymentTermDays!==null){const date=new Date(next.datum+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+supplier.paymentTermDays);next.faelligAm=date.toISOString().slice(0,10);}return next;
+  const next={...current,lieferantId:supplier.id,ibanGeprueft:current.ibanGeprueft&&current.lieferantId===supplier.id};if(!next.faelligAm&&invoiceDate(next.datum)&&supplier.paymentTermDays!==null){const date=new Date(next.datum+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+supplier.paymentTermDays);next.faelligAm=date.toISOString().slice(0,10);}return next;
  });};
  const update=(field:keyof InvoiceFields,value:string)=>{if(working.current||selectingOriginal)return;setFields(current=>{
   const next={...current,[field]:value};
+  if((field==='iban'||field==='lieferantId')&&current[field]!==value)next.ibanGeprueft=false;
   if(field==='datum'&&selected?.paymentTermDays!==null&&selected?.paymentTermDays!==undefined&&invoiceDate(value)&&!current.faelligAm){const date=new Date(value+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+selected.paymentTermDays);next.faelligAm=date.toISOString().slice(0,10);}return next;
  });setErrors(current=>({...current,[field]:''}));};
  const focusError=(values:Record<string,string>)=>{const first=Object.keys(values)[0];const node=root.current?.querySelector<HTMLElement>('[data-invoice-field="'+first+'"]');node?.focus();node?.scrollIntoView({block:'center'});};
@@ -84,12 +86,12 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   }catch(error){console.error('[INVOICE_PROOF_UPLOAD_FAILED]',{code:error instanceof Error?error.name:'INVOICE_PROOF_UPLOAD_FAILED'});setMessage('Nachweis nicht sicher gespeichert · Eingaben bleiben erhalten · Fehlercode: INVOICE_PROOF_UPLOAD_FAILED.');setProofRetry(true);}
   finally{working.current=false;setBusy(false);setUploading(false);}
  };
- const save=async(status:Outcome|'unklar')=>{
+ const save=async(status:Outcome|'unklar',confirmStoredIban=false)=>{
   if(working.current||selectingOriginal)return;
-  const validation=invoiceFieldErrors(fields,status==='unklar'||status==='ungueltig');
+  const validation:Record<string,string>=confirmStoredIban?{}:invoiceFieldErrors(fields,status==='unklar'||status==='ungueltig');
   if(!view.invoice&&status==='offen'&&!fields.lieferantId)delete validation.lieferantId;
   if(status==='unklar'&&(reason.trim().length<3||reason.length>200))validation.reason='Grund fehlt · 3 bis 200 Zeichen';
-  if(status==='bezahlt'&&(!invoiceDate(paidDate)||paidDate>today()))validation.paidDate='Bezahlt am fehlt oder liegt in der Zukunft';
+  if(!confirmStoredIban&&status==='bezahlt'&&(!invoiceDate(paidDate)||paidDate>today()))validation.paidDate='Bezahlt am fehlt oder liegt in der Zukunft';
   if(mode==='klaeren'&&outcome===' ')validation.outcome='Ergebnis fehlt';
   if(status==='ungueltig'&&(reason.trim().length<3||reason.length>200))validation.reason='Grund fehlt · 3 bis 200 Zeichen';
   if(status==='doppelt'&&!duplicate&&!view.duplicate)validation.duplicate='Verweis auf vorhandene Rechnung fehlt';
@@ -99,11 +101,20 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   try{
    const invoice=view.invoice;
    const result=invoice?await (mode==='klaeren'?ports.clarify:ports.status)({invoiceId:invoice.id,version:invoice.version,clientKey:key.current,result:status as Outcome,
-    paidDate:status==='bezahlt'?paidDate:null,proofFileId:status==='bezahlt'?proofFileId:null,duplicateId:status==='doppelt'?(duplicate??view.duplicate)?.id??null:null,reason:reason.trim()||null,fields:mode==='klaeren'&&correct?fields:null})
+    paidDate:confirmStoredIban?invoice.bezahlt_am:status==='bezahlt'?paidDate:null,proofFileId:confirmStoredIban?invoice.nachweis_file_id:status==='bezahlt'?proofFileId:null,duplicateId:status==='doppelt'?(duplicate??view.duplicate)?.id??null:null,reason:confirmStoredIban?null:reason.trim()||null,fields:confirmStoredIban?{...view.fields,ibanGeprueft:true}:mode==='klaeren'&&correct?fields:null})
     :await ports.save({itemId:view.item.id,fileId:view.fileId,version:view.item.version,clientKey:key.current,fields,status:status as Exclude<typeof status,'ungueltig'>,
      paidDate:status==='bezahlt'?paidDate:null,proofFileId:status==='bezahlt'?proofFileId:null,duplicateId:status==='doppelt'?duplicate?.id??null:null,duplicateReason:duplicateReason.trim()||null,unclearReason:status==='unklar'?reason.trim():null});
    if(result.code==='DUPLICATE'){setDuplicate(result.duplicate);return;}
    if(result.code!=='OK'){setErrors(result.fields??{});setMessage('Nicht gespeichert · alle Eingaben sind noch da · '+result.message);setRetry(true);return;}
+   if(confirmStoredIban){
+    const ibanGeprueft=result.invoice.iban_geprueft;
+    const vorherigerIbanHinweis=selected?eingangCopy.rechnungIbanNurAmBeleg(view.fields.iban,selected.name):null;
+    setView(current=>({...current,invoice:result.invoice,fields:{...current.fields,ibanGeprueft},
+     conflict:current.conflict===vorherigerIbanHinweis?null:current.conflict}));
+    setFields(current=>({...current,ibanGeprueft}));
+    key.current=crypto.randomUUID();
+    return;
+   }
    const text=result.invoice.unklar_grund==='Lieferant fehlt'?'Lieferant fehlt · Aufgabe angelegt':mode==='klaeren'?'Rechnung geklärt · '+status:mode==='bezahlt_markieren'?'Als bezahlt markiert':status==='doppelt'?'Als doppelt abgelegt · Eingang erledigt':status==='unklar'?FINANCIAL_ACCESS_COPY.invoiceUnclear:status==='bezahlt'?'Eingangsrechnung erfasst · bezahlt':'Eingangsrechnung erfasst · fällig '+dateLabel(result.invoice.faellig_am??'');
    onMessage(text,result.invoice.aufgabe_id??undefined);onClose();window.dispatchEvent(new Event(INTAKE_CHANGED_EVENT));
   }catch(error){console.error('[INCOMING_INVOICE_SAVE_CLIENT_FAILED]',error);setMessage('Nicht gespeichert · alle Eingaben sind noch da · Fehlercode: INCOMING_INVOICE_SAVE_CLIENT_FAILED.');setRetry(true);}
@@ -111,6 +122,14 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
  };
  const missingSupplier=!!view.invoice&&!view.invoice.lieferant_id&&view.invoice.unklar_grund==='Lieferant fehlt';
  const readOnly=mode==='ansicht'||mode==='bezahlt_markieren'||mode==='klaeren'&&!correct&&!missingSupplier;
+ const storedStatus=view.invoice?.zahlstatus;
+ const canConfirmIban=!!selected&&!selected.iban&&!!fields.iban.trim()&&!fields.ibanGeprueft&&!invoiceFieldErrors(fields,true).iban
+  &&(!view.invoice||mode==='klaeren'&&correct||storedStatus==='offen'||storedStatus==='bezahlt');
+ const ibanHint=canConfirmIban&&selected?eingangCopy.rechnungIbanNurAmBeleg(fields.iban,selected.name):null;
+ const confirmIban=()=>{
+  if(storedStatus==='offen'||storedStatus==='bezahlt'){void save(storedStatus,true);return;}
+  setFields(current=>({...current,ibanGeprueft:true}));
+ };
  const warnings=[...invoiceWarnings(fields,selected),...(view.taxRateWarning?[view.taxRateWarning]:[])],due=dateLabel(fields.faelligAm),primaryLabel=uploading?'Nachweis wird gesichert …':saving?'Wird erfasst …':mode==='klaeren'?'Klärung speichern':mode==='bezahlt_markieren'?'Als bezahlt markieren':mode==='unklar'?'Als unklar erfassen':mode==='bezahlt'?'Erfassen · bezahlt':due?'Erfassen · fällig '+due:'Erfassen';
  const primaryId=mode==='klaeren'?'klaerung-speichern':mode==='bezahlt_markieren'?'als-bezahlt':mode==='unklar'?'unklar-speichern':mode==='bezahlt'?'bezahlt-speichern':'offen';
  const primary=()=>void save(mode==='klaeren'?(outcome===' '?'offen':outcome):mode==='bezahlt'||mode==='bezahlt_markieren'?'bezahlt':mode==='unklar'?'unklar':'offen');
@@ -134,8 +153,11 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
    <Button art="leise" text="Positionen ins Lager übernehmen · Stufe 3" disabled/>
   </div>
   {missingSupplier?<Hinweis ton="warn">Lieferant fehlt · Rechnung kann erst nach Ergänzung bezahlt werden</Hinweis>:null}
-  {view.conflict?<Hinweis ton="warn">{view.conflict}</Hinweis>:null}
-  {uncertain>0?<div data-spec-id="rechnungein.zustand.teilweise"><Hinweis ton="warn">{uncertain} Felder unsicher · mit dem Original vergleichen</Hinweis><Button data-spec-id="rechnungein.geprueft" text="Geprüft" onClick={()=>setUncertain(0)}/></div>:null}
+  {view.conflict&&view.conflict!==ibanHint?<Hinweis ton="warn">{view.conflict}</Hinweis>:null}
+  {uncertain>0||ibanHint?<div data-spec-id="rechnungein.zustand.teilweise">
+   {uncertain>0?<Hinweis ton="warn">{uncertain} Felder unsicher · mit dem Original vergleichen</Hinweis>:<Hinweis ton="warn">{ibanHint}</Hinweis>}
+   <Button data-spec-id="rechnungein.geprueft" text={uncertain>0?'Geprüft':INCOMING_INVOICE_COPY.confirmIban} disabled={busy} onClick={uncertain>0?()=>setUncertain(0):confirmIban}/>
+  </div>:null}
   {view.duplicate&&!duplicate?<div data-spec-id="rechnungein.dublette-hinweis"><Hinweis ton="warn">Rechnung {fields.nummer} von {selected?.name??'Lieferant fehlt'} gibt es schon ({view.duplicate.internalNumber})</Hinweis></div>:null}
   {duplicate?<div data-spec-id="rechnungein.zustand.dublette"><Hinweis ton="warn">Rechnung {duplicate.number} von {selected?.name??'Lieferant fehlt'} gibt es schon ({duplicate.internalNumber})</Hinweis>
    {!duplicate.exact?<Feld label="Grund für die zweite Erfassung" fehler={errors.duplicateReason}><Eingabe data-spec-id="rechnungein.dublette_grund" maxLength={200} value={duplicateReason} onChange={event=>setDuplicateReason(event.target.value)}/></Feld>:null}</div>:null}
@@ -161,5 +183,5 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
    {proofRetry?<Button text="Nachweis erneut sichern" disabled={busy} onClick={()=>void uploadProof()}/>:null}
   </div>:null}
  </div></Dialog>
- {discard?<Rueckfrage felder={[...fieldRows.filter(([field])=>fields[field]!==initial.fields[field]).map(([, ,label])=>label),...(fields.lieferantId!==initial.fields.lieferantId?['Lieferant']:[]),...(reason?['Grund']:[]),...(duplicateReason?['Grund für die zweite Erfassung']:[]),...(outcome!==' '?['Ergebnis']:[])]} beschaeftigt={busy} onVerwerfen={discardChanges} onWeiter={cancelDiscard}/>:null}</>;
+ {discard?<Rueckfrage felder={[...fieldRows.filter(([field])=>fields[field]!==initial.fields[field]).map(([, ,label])=>label),...(fields.lieferantId!==initial.fields.lieferantId?['Lieferant']:[]),...(fields.ibanGeprueft!==view.fields.ibanGeprueft?['IBAN']:[]),...(reason?['Grund']:[]),...(duplicateReason?['Grund für die zweite Erfassung']:[]),...(outcome!==' '?['Ergebnis']:[])]} beschaeftigt={busy} onVerwerfen={discardChanges} onWeiter={cancelDiscard}/>:null}</>;
 }

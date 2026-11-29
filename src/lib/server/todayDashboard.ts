@@ -887,7 +887,7 @@ async function readLiveTodayTagQuellen(auth:AuthorizationSnapshot,jetzt:Date,por
 
 /** One transaction owns settings, qualified model rows and the same live actor
  * kernels. Module masks are bound by the App, never by a second domain reader. */
-export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports:TodayModelReadPorts,readAt=new Date(),deferLive=false){
+export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports:TodayModelReadPorts,readAt=new Date(),deferLive=false,recentlyCommitted?:ReadonlySet<string>){
  const calendar=readTodayCalendar(readAt),access=todaySourceAccess(authorizationReadContext(auth));
  return withPrivilegedTenantTransaction(auth,async tx=>{
   const settings=await ports.readSettings(tx,auth);
@@ -960,8 +960,8 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   });
   let batch:TodayDashboardSources['batch']=access.orders?{code:'OK',data:{rows:projectTodayOrderSources(auth,rawRows)}}:null;
   const staleOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
-  if(deferLive&&staleOrderIds.length)deferredReads=true;
-  const liveOrderIds=deferLive?[]:staleOrderIds;
+  const liveOrderIds=deferLive?staleOrderIds.filter(id=>recentlyCommitted?.has(id)):staleOrderIds;
+  if(liveOrderIds.length<staleOrderIds.length)deferredReads=true;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
    liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
    readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),
