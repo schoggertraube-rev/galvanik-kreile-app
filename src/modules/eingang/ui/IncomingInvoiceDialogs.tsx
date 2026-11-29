@@ -13,7 +13,7 @@ export function IncomingInvoiceDialogs({ports,allowed,onRefresh}:{ports:InvoiceP
   if(!allowed){setMessage({text:FINANCIAL_ACCESS_COPY.bookkeepingMissing});return;}
   const id=arg.split('#',2)[0];if(!id)return;const current=++generation.current;setLoading(true);setFailure(null);
   try{const result=await ports.read(fileId?{id,fileId}:{id});if(current!==generation.current)return;
-   if(result.code!=='OK'){if(result.code==='FORBIDDEN'||fileId){setMessage({text:result.code==='FORBIDDEN'?FINANCIAL_ACCESS_COPY.bookkeepingMissing:result.message});return;}setFailure(result.message);return;}
+   if(result.code!=='OK'){if(result.code==='FORBIDDEN'||fileId){setMessage({text:result.message});return;}setFailure(result.message);return;}
    setEntry({key:crypto.randomUUID(),view:result.view});
    if(fileId){
     const saved=result.view.invoice;

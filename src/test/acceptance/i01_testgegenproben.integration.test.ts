@@ -206,6 +206,32 @@ test("I02: eine Rechnung auf zwei Seiten bleibt als Ganzdatei wie ein Altbeleg l
     .toMatchObject({ invoiceId: invoice.id, invoicePages: null });
 });
 
+test("KS-3: schützt Auswahl und Zuordnung am Original und liest nur berechtigten Altbeleg-Text", async () => {
+  const document = original("TEST-L-A.pdf");
+  const source = await receive(document);
+  const supplierId = await supplier("TEST KS-3 Lieferant");
+  const input = await invoiceInput(source, supplierId, "TEST-KS3", "95,00");
+  const office = await createFixture(["buchhaltung"]);
+  const denied = { code: "FORBIDDEN", message: "Dafür fehlt dir das Recht Original" };
+
+  expect(await withSession(office, () => getIncomingInvoiceAction({ id: source.itemId, fileId: source.fileId }))).toEqual(denied);
+  expect(await withSession(office, () => saveIncomingInvoiceAction(input))).toEqual(denied);
+  expect(await withSession(office, () => saveIncomingInvoiceAction({ ...input, pages: { from: 1, to: 1 } }))).toEqual(denied);
+  expect(await sql`SELECT id FROM public.supplier_invoice WHERE tenant_id=${tenant} AND item_id=${source.itemId}::uuid`).toEqual([]);
+  expect(await withSession(full, () => getIncomingInvoiceAction({ id: source.itemId, fileId: source.fileId }))).toMatchObject({
+    code: "OK", view: { originals: [{ id: source.fileId, name: document.name, mime: document.mime, sha256: document.sha256 }] },
+  });
+
+  // Synthetisches Erkennungsergebnis für die erfasste Datei. Öffnen und Rechtsentscheidung laufen über die echten Wege.
+  const text = "TEST Altbeleg aus genau dieser Datei";
+  await sql`UPDATE public.intake_file SET erkannter_text=${text} WHERE tenant_id=${tenant} AND id=${source.fileId}::uuid`;
+  const saved = await save(input);
+  expect(await openOriginal({fileId:source.fileId,invoiceId:saved.id},document.bytes))
+    .toMatchObject({invoicePages:null,recognizedText:text});
+  expect(await openOriginal({fileId:source.fileId,invoiceId:saved.id},document.bytes,office))
+    .not.toHaveProperty("recognizedText");
+});
+
 test("M18: unlesbarer Scan bleibt ohne Betrag für das Büro am Original", async () => {
   const document = original("TEST-Scan-X.png", "image/png");
   const source = await receive(document);

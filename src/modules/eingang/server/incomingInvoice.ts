@@ -11,7 +11,7 @@ import {resolveAuthorization,hasAuthorizationArea,type AuthorizationSnapshot} fr
 import {withPrivilegedTenantTransaction,withTenantSavepoint,type PrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {normaliseIban,type CustomerStoredProfile} from '@/modules/customers/public';
 import {writeIntakeNoteInTransaction} from './intakeCapture';
-import {gespeichertesBelegoriginal as invoiceOriginal,invoicePageFilter,readIntakeInvoicePageSource,readSecuredIntakeMailOriginal} from './intakeOriginal';
+import {gespeichertesBelegoriginal as invoiceOriginal,invoicePageFilter,readIntakeInvoiceOriginals,readIntakeInvoicePageSource,readSecuredIntakeMailOriginal} from './intakeOriginal';
 import {liesGetrenntenRechnungswiderspruch} from './invoiceOriginalAgreement';
 import {speichereErkennungskorrekturen,type Erkennungskorrektur} from './eingangsRegeln';
 import {EMPTY_INVOICE_FIELDS,invoiceCents,invoiceDecimal,invoiceDate,invoiceFieldErrors,invoiceFieldShape,invoiceTaxBreakdown,
@@ -167,8 +167,9 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   const invoice=await findInvoice(tx,auth,id)??await findInvoice(tx,auth,id,true,false,requestedFile);
   if(requestedFile&&invoice&&invoice.file_id!==requestedFile)reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
   const row=await source(tx,auth,invoice?.item_id??id);
-  const originals=await tx.execute<{id:string;name:string;mime:string;sha256:string}>(sql`SELECT file.id::text,file.dateiname AS name,file.mime,file.sha256 FROM public.intake_file file
-   WHERE file.tenant_id=${auth.tenantId} AND file.item_id=${row.id}::uuid AND ${invoiceOriginal} ORDER BY file.reihenfolge,file.id`);
+  const originalSource=await readIntakeInvoiceOriginals(tx,auth,row.id,invoice?.file_id??requestedFile,invoice?.file_id);
+  if(originalSource.code==='FORBIDDEN')reject('FORBIDDEN',originalSource.message);
+  const originals=originalSource.files;
   if(requestedFile&&!originals.some(file=>file.id===requestedFile))reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
   const primaryFileId=invoice?.file_id??requestedFile??originals[0]?.id??null;
   const supplierId=invoice?invoice.lieferant_id:requestedFile&&row.vorgang_art==='rechnung'?null:row.kunde_id;
@@ -289,19 +290,16 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
  try{const auth=await authorization();return await withPrivilegedTenantTransaction(auth,async tx=>{
   const row=await source(tx,auth,input.itemId,true),command=input.status==='unklar'?'rechnung.unklar':'rechnung.erfassen';
   const pages=input.pages??null;
-  const pageSource=pages?await readIntakeInvoicePageSource(tx,auth,row.id,input.fileId):null;
-  if(pageSource?.code==='FORBIDDEN')reject('FORBIDDEN',pageSource.message);
-  if(pageSource?.code==='INVALID_FILE')reject('VALIDATION_ERROR','Gesichertes Original dieser Rechnung fehlt.');
+  const original=await readIntakeInvoicePageSource(tx,auth,row.id,input.fileId);
+  if(original.code==='FORBIDDEN')reject('FORBIDDEN',original.message);
+  if(original.code==='INVALID_FILE')reject('VALIDATION_ERROR','Gesichertes Original dieser Rechnung fehlt.');
   const repeated=await replay(tx,auth,row,input.clientKey,command,input);if(repeated)return repeated;
   if(row.version!==input.version)reject('CONFLICT','Eingang wurde inzwischen geändert · Eingaben bleiben erhalten.');
   const mailInvoice=row.vorgang_art==='rechnung'&&uuid(row.vorgang_id)?await findInvoice(tx,auth,row.vorgang_id):null;
   const existingInvoice=mailInvoice?.item_id===row.id?mailInvoice:null;
   if(row.aussortiert||(row.einsatz!=='offen'&&!(existingInvoice&&row.einsatz==='erledigt')))reject('CONFLICT','Eingang ist nicht mehr offen.');
   if(row.vorgang_id&&!existingInvoice)reject('CONFLICT','Eingang ist bereits einem anderen Vorgang zugeordnet.');
-  const [original]=await tx.execute<{dateiname:string}>(sql`SELECT file.dateiname
-   FROM public.intake_file file WHERE file.tenant_id=${auth.tenantId} AND file.item_id=${row.id}::uuid AND file.id=${input.fileId}::uuid AND ${invoiceOriginal}`);
-  if(!original)reject('VALIDATION_ERROR','Gesichertes Original dieser Rechnung fehlt.');
-  if(pages&&pageSource?.code==='OK'&&(pageSource.mime!=='application/pdf'||pages.to>await pageSource.countPages()))
+  if(pages&&(original.mime!=='application/pdf'||pages.to>await original.countPages()))
    reject('VALIDATION_ERROR','Rechnungsangaben oder Eingangsstand sind ungültig.');
   const [belegt]=await tx.execute<{nummer_intern:string;seite_von:number|null;seite_bis:number|null}>(sql`
    SELECT nummer_intern,seite_von,seite_bis FROM public.supplier_invoice
