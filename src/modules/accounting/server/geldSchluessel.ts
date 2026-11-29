@@ -45,6 +45,18 @@ export function bildeQuellSchluessel(zeile: RohBewegung, vorherigeGleiche: numbe
   return `fp:${fingerabdruck}:${vorherigeGleiche + 1}`;
 }
 
+export type Auszugsbewegung = RohBewegung & Readonly<{ vorkommen: number }>;
+
+export function nummeriereAuszugsbewegungen(zeilen: readonly RohBewegung[]): Auszugsbewegung[] {
+  const vorkommenJeSchluessel = new Map<string, number>();
+  return zeilen.map(zeile => {
+    const ersterSchluessel = bildeQuellSchluessel(zeile, 0);
+    const vorkommen = (vorkommenJeSchluessel.get(ersterSchluessel) ?? 0) + 1;
+    vorkommenJeSchluessel.set(ersterSchluessel, vorkommen);
+    return { ...zeile, vorkommen };
+  });
+}
+
 export function bewegungsDaten(zeile: RohBewegung) {
   return {
     art: zeile.art,

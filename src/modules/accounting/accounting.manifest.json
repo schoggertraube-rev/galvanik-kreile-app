@@ -20,7 +20,8 @@
     "@/modules/accounting/public#CustomerCreditPayoutReceipt",
     "@/modules/accounting/public#CustomerCreditPayoutResult",
     "@/modules/accounting/server-public#readCustomerCreditInTransaction",
-    "@/modules/accounting/server-public#erfasseBewegungenInTransaction"
+    "@/modules/accounting/server-public#erfasseBewegungenInTransaction",
+    "@/modules/accounting/server-public#nummeriereAuszugsbewegungen"
   ],
   "capabilities": [],
   "migrations": [

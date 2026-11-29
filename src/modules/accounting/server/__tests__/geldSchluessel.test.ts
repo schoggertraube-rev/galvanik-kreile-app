@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bildeInhaltHash, bildeQuellSchluessel, normalisiereVerwendung, type RohBewegung } from "../geldSchluessel";
+import { bildeInhaltHash, bildeQuellSchluessel, normalisiereVerwendung, nummeriereAuszugsbewegungen, type RohBewegung } from "../geldSchluessel";
 
 const bewegung: RohBewegung = {
   art: "umsatz", buchungstag: "2026-11-30", valuta: "2026-12-01", betragCents: 12_000, waehrung: "EUR",
@@ -23,6 +23,11 @@ it("trennt gleiche Umsätze nach Ordnungszahl und normalisiert den Verwendungszw
   expect(bildeQuellSchluessel({ ...bewegung, buchungstag: "2026-12-01" }, 0)).not.toBe(erste);
   expect(bildeQuellSchluessel({ ...bewegung, valuta: "2026-12-02" }, 0)).not.toBe(erste);
   expect(normalisiereVerwendung("  TEST-ÜBERWEISUNG\t  Süd ")).toBe("test-überweisung süd");
+});
+
+it("nummeriert gleiche Zeilen nach ihrem Vorkommen im vollständigen Auszug", () => {
+  const zeilen = nummeriereAuszugsbewegungen([bewegung, { ...bewegung, betragCents: 5000 }, bewegung]);
+  expect(zeilen.map(zeile => zeile.vorkommen)).toEqual([1, 1, 2]);
 });
 
 it("hasht gleichwertige Wechselkursangaben gleich", () => {

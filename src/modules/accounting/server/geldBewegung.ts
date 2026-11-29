@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { hasAuthorizationArea, type AuthorizationSnapshot } from "@/lib/server/authorization";
 import type { PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
-import { bewegungsarten, bewegungsDaten, bildeInhaltHash, bildeQuellSchluessel, type RohBewegung } from "./geldSchluessel";
+import { bewegungsarten, bewegungsDaten, bildeInhaltHash, bildeQuellSchluessel, nummeriereAuszugsbewegungen, type Auszugsbewegung, type RohBewegung } from "./geldSchluessel";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const waehrung = /^[A-Z]{3}$/u;
@@ -36,14 +36,20 @@ function istGueltigeBewegung(zeile: RohBewegung): boolean {
 export async function erfasseBewegungenInTransaction(
   tx: PrivilegedTenantTransaction,
   auth: AuthorizationSnapshot,
-  eingabe: Readonly<{ quelleId: string; auszugId: string | null; zeilen: readonly RohBewegung[] }>,
+  eingabe: Readonly<{ quelleId: string } & (
+    | { auszugId: string; zeilen: readonly Auszugsbewegung[] }
+    | { auszugId: null; zeilen: readonly RohBewegung[] }
+  )>,
 ): Promise<Erfassung> {
   if (!auth.active || !hasAuthorizationArea(auth, "zahlungen") || auth.packageSwitches?.p4_geld === false) {
     throw new GeldBewegungFehler("FORBIDDEN");
   }
   const { auszugId, zeilen } = eingabe;
   if (!uuid.test(eingabe.quelleId) || (auszugId !== null && !uuid.test(auszugId))
-    || !zeilen.every(zeile => istGueltigeBewegung(zeile) && (auszugId !== null || !!zeile.belegOriginalId))) {
+    || !zeilen.every(istGueltigeBewegung)
+    || (auszugId === null
+      ? !zeilen.every(zeile => !!zeile.belegOriginalId)
+      : !zeilen.every(zeile => Number.isSafeInteger(zeile.vorkommen) && zeile.vorkommen > 0))) {
     throw new GeldBewegungFehler("VALIDATION_ERROR");
   }
 
@@ -65,13 +71,10 @@ export async function erfasseBewegungenInTransaction(
   const sperrschluessel = `geld-bewegung:${tenantId}:${quelleId}`;
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${sperrschluessel}, 0))`);
   const ergebnis: Erfassung = { neu: [], wiederholt: [], konflikte: [] };
-  const anzahlGleicher = new Map<string, number>();
-
-  for (const zeile of zeilen) {
-    const ersterSchluessel = bildeQuellSchluessel(zeile, 0);
-    const vorherige = anzahlGleicher.get(ersterSchluessel) ?? 0;
-    anzahlGleicher.set(ersterSchluessel, vorherige + 1);
-    const schluessel = vorherige === 0 ? ersterSchluessel : bildeQuellSchluessel(zeile, vorherige);
+  // Auszugszeilen behalten die Nummer aus dem vollständigen Original auch bei Teilaufrufen.
+  const bewegungen = auszugId === null ? nummeriereAuszugsbewegungen(zeilen) : zeilen;
+  for (const zeile of bewegungen) {
+    const schluessel = bildeQuellSchluessel(zeile, zeile.vorkommen - 1);
     const daten = JSON.stringify(bewegungsDaten(zeile));
     const inhaltHash = bildeInhaltHash(zeile);
 

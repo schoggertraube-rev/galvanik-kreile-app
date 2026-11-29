@@ -8,7 +8,7 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 import { full, withSession } from '../../../e2e/ablauf/replayHarness';
 import { resolveAuthorization } from '@/lib/server/authorization';
 import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
-import { erfasseBewegungenInTransaction } from '@/modules/accounting/server-public';
+import { erfasseBewegungenInTransaction, nummeriereAuszugsbewegungen } from '@/modules/accounting/server-public';
 
 it('bewahrt Auszugsbeträge, wiederholte Zeilen und getrennte Buchungstage', async () => {
   const login = await withSession(full, resolveAuthorization);
@@ -25,8 +25,10 @@ it('bewahrt Auszugsbeträge, wiederholte Zeilen und getrennte Buchungstage', asy
       INSERT INTO public.geld_auszug (tenant_id, quelle_id, original_sha256, format, import_status, client_event_id, is_test)
       VALUES (${tenant}, ${quelleId}::uuid, ${'a'.repeat(64)}, 'csv_profil', 'gelesen', ${crypto.randomUUID()}::uuid, true) RETURNING id::text
     `);
-    const erfasse = (zeilen: Parameters<typeof erfasseBewegungenInTransaction>[2]['zeilen']) =>
+    const erfasseTeil = (zeilen: ReturnType<typeof nummeriereAuszugsbewegungen>) =>
       erfasseBewegungenInTransaction(tx, auth, { quelleId, auszugId, zeilen });
+    const erfasse = (zeilen: Parameters<typeof nummeriereAuszugsbewegungen>[0]) =>
+      erfasseTeil(nummeriereAuszugsbewegungen(zeilen));
     const eingang = {
       art: 'umsatz', buchungstag: '2026-11-30', valuta: '2026-12-01', betragCents: 12000, waehrung: 'EUR', referenz: 'TEST-B1',
     } as const;
@@ -35,10 +37,16 @@ it('bewahrt Auszugsbeträge, wiederholte Zeilen und getrennte Buchungstage', asy
     expect(await erfasse([eingang])).toEqual({ neu: [], wiederholt: [bewegungId], konflikte: [] });
 
     const gleichHoherEingang = { ...eingang, referenz: null, betragCents: 5000 };
-    const gleicheZeilen = [gleichHoherEingang, gleichHoherEingang];
-    const erstimport = await erfasse(gleicheZeilen);
-    expect(new Set(erstimport.neu).size).toBe(2);
-    expect(await erfasse(gleicheZeilen)).toEqual({ neu: [], wiederholt: erstimport.neu, konflikte: [] });
+    const gleicheZeilen = nummeriereAuszugsbewegungen([
+      { ...gleichHoherEingang, eintragRef: '2' }, { ...gleichHoherEingang, eintragRef: '3' },
+    ]);
+    const [erste] = (await erfasseTeil(gleicheZeilen.slice(0, 1))).neu;
+    const [zweite] = (await erfasseTeil(gleicheZeilen.slice(1))).neu;
+    expect(erste).toEqual(expect.any(String));
+    expect(zweite).toEqual(expect.any(String));
+    expect(zweite).not.toBe(erste);
+    expect(await erfasseTeil(gleicheZeilen.slice(1))).toEqual({ neu: [], wiederholt: [zweite], konflikte: [] });
+    expect(await erfasseTeil(gleicheZeilen)).toEqual({ neu: [], wiederholt: [erste, zweite], konflikte: [] });
 
     const abweichendeZeile = { ...eingang, betragCents: 12100 };
     const abweichung = await erfasse([abweichendeZeile]);
