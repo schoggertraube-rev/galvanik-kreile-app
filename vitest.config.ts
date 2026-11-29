@@ -10,7 +10,7 @@ export default defineConfig({
     // PL 12.11.16:51: bound local full-suite workers to protect the shared PC.
     maxWorkers: 4,
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'src/**/*.spec.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'src/**/*.spec.{ts,tsx}', 'scripts/sicherung/krsb1.test.mjs'],
     alias: {
       '@': path.resolve(__dirname, './src'),
       // Vitest-only stub: production keeps the real server-only boundary marker.
