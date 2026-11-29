@@ -18,7 +18,7 @@ import { importOutlookMailAction } from "@/app/actions/communications.actions";
 import { createCustomerAction } from "@/app/actions/customers.actions";
 import {
   confirmIntakeOriginalAction, finishIntakeFileAction, getIncomingInvoiceAction, openIntakeOriginalAction,
-  prepareIntakeFileAction, saveIncomingInvoiceAction,
+  prepareIntakeFileAction, saveIncomingInvoiceAction, selectIntakeConcernAction,
 } from "@/app/actions/eingang.actions";
 import type { InvoiceSaveInput } from "@/modules/eingang/public";
 
@@ -204,6 +204,41 @@ test("I02: eine Rechnung auf zwei Seiten bleibt als Ganzdatei wie ein Altbeleg l
   expect(await withSession(full, () => saveIncomingInvoiceAction(overlap))).toMatchObject({ code: "CONFLICT" });
   expect(await openOriginal({ fileId: source.fileId }, document.bytes))
     .toMatchObject({ invoiceId: invoice.id, invoicePages: null });
+});
+
+test("KS-3: schützt Auswahl und Zuordnung am Original und liest nur berechtigten Altbeleg-Text", async () => {
+  const document = original("TEST-L-A.pdf");
+  const source = await receive(document);
+  const supplierId = await supplier("TEST KS-3 Lieferant");
+  const [received] = await sql`SELECT version FROM public.intake_item WHERE tenant_id=${tenant} AND id=${source.itemId}::uuid`;
+  expect(await withSession(full, () => selectIntakeConcernAction({
+    itemId: source.itemId, version: Number(received.version), clientEventId: randomUUID(), concern: "rechnung",
+  }))).toMatchObject({ code: "OK" });
+  const input = await invoiceInput(source, supplierId, "TEST-KS3", "95,00");
+  const office = await createFixture(["buchhaltung"]);
+  const denied = { code: "FORBIDDEN", message: "Dafür fehlt dir das Recht Original" };
+
+  expect(await withSession(office, () => getIncomingInvoiceAction({ id: source.itemId, fileId: source.fileId }))).toEqual(denied);
+  expect(await withSession(office, () => getIncomingInvoiceAction({ id: source.itemId }))).toEqual(denied);
+  expect(await withSession(office, () => saveIncomingInvoiceAction(input))).toEqual(denied);
+  expect(await withSession(office, () => saveIncomingInvoiceAction({ ...input, pages: { from: 1, to: 1 } }))).toEqual(denied);
+  expect(await sql`SELECT id FROM public.supplier_invoice WHERE tenant_id=${tenant} AND item_id=${source.itemId}::uuid`).toEqual([]);
+  expect(await sql`SELECT version,vorgang_id FROM public.intake_item WHERE tenant_id=${tenant} AND id=${source.itemId}::uuid`)
+    .toEqual([{version:input.version,vorgang_id:null}]);
+  expect(await withSession(full, () => getIncomingInvoiceAction({ id: source.itemId, fileId: source.fileId }))).toMatchObject({
+    code: "OK", view: { originals: [{ id: source.fileId, name: document.name, mime: document.mime, sha256: document.sha256 }] },
+  });
+
+  // Synthetisches Erkennungsergebnis für die erfasste Datei. Öffnen und Rechtsentscheidung laufen über die echten Wege.
+  const text = "TEST Altbeleg aus genau dieser Datei";
+  await sql`UPDATE public.intake_file SET erkannter_text=${text} WHERE tenant_id=${tenant} AND id=${source.fileId}::uuid`;
+  const saved = await save(input);
+  expect(await openOriginal({fileId:source.fileId,invoiceId:saved.id},document.bytes))
+    .toMatchObject({invoicePages:null,recognizedText:text});
+  const readOnly = await openOriginal({fileId:source.fileId,invoiceId:saved.id},document.bytes,office);
+  expect(readOnly).toMatchObject({invoiceId:saved.id,invoiceOnly:true});
+  expect(readOnly).not.toHaveProperty("recognizedText");
+  expect(await withSession(office, () => getIncomingInvoiceAction({id:saved.id}))).toEqual(denied);
 });
 
 test("M18: unlesbarer Scan bleibt ohne Betrag für das Büro am Original", async () => {

@@ -5,7 +5,7 @@ export const INTAKE_FILE_CONTEXT_COPY={contextMismatch:'Eingang gehört nicht zu
  releaseOriginal:'Original freigeben',
  photoDetails:(mime:string,bytes:number,at:string)=>`${mime} · ${bytes.toLocaleString('de-DE')} Byte · ${at}`,
  pending:'Die Datei bleibt auf diesem Gerät und wartet auf die Übertragung.'} as const;
-export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.'} as const;
+export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.',originalAccessMissing:'Dafür fehlt dir das Recht Original'} as const;
 // TODO_PL: Fehlermeldungen zur Paketablage finalisieren.
 export const WARE_OHNE_BEZUG_COPY={
  ablagesort:'Gib den Ablageort an, damit du das Paket wiederfindest.',

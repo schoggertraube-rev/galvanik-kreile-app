@@ -97,6 +97,35 @@ describe('Original: O07 metadata without Mails',()=>{
   expect(await screen.findByText('TEST Volltext dieses Originals')).toBeVisible();
   expect(screen.queryByText('TEST eigener Text des anderen Anhangs')).toBeNull();
  });
+ it.each([
+  {invoiceOnly:false,invoicePages:null,visible:true},
+  {invoiceOnly:true,invoicePages:null,visible:false},
+  {invoiceOnly:false,invoicePages:{from:2,to:2},visible:false},
+ ])('zeigt Altbeleg-OCR nur mit vollem Recht und ohne Seitenbereich ($visible)',async ({invoiceOnly,invoicePages,visible})=>{
+  const fileId='11111111-1111-4111-8111-111111111111',invoiceId='33333333-3333-4333-8333-333333333333';
+  const text='TEST Altbeleg aus der geöffneten Datei';
+  const ports:OriginalPorts={
+   open:vi.fn().mockResolvedValue({code:'OK',original:{id:fileId,itemId:invoiceId,name:'TEST Altbeleg.pdf',mime:'application/pdf',
+    bytes:90,sha256:'a'.repeat(64),restricted:false,invoiceId,invoicePages,invoiceOnly,recognizedText:text}}),
+   capture:vi.fn(),confirm:vi.fn(),retry:vi.fn(),
+  };
+  render(<OriginalDialog fileId={fileId} invoiceId={invoiceId} ports={ports} onClose={vi.fn()} onAssign={vi.fn()} onMessage={vi.fn()}/>);
+  expect(await screen.findByText('TEST Altbeleg.pdf',{selector:'strong'})).toBeVisible();
+  expect(Boolean(screen.queryByText(text))).toBe(visible);
+  expect(ports.capture).not.toHaveBeenCalled();
+ });
+ it('zeigt das fehlende Originalrecht beim Rechnungseinstieg',async()=>{
+  const itemId='22222222-2222-4222-8222-222222222222';
+  const message='Dafür fehlt dir das Recht Original';
+  const ports:InvoicePorts={
+   read:vi.fn().mockResolvedValue({code:'FORBIDDEN',message}),save:vi.fn(),status:vi.fn(),clarify:vi.fn(),
+   searchSuppliers:vi.fn(),createSupplier:vi.fn(),prepareFile:vi.fn(),finishFile:vi.fn(),openTask:vi.fn(),openOriginal:vi.fn(),
+  };
+  render(<IncomingInvoiceDialogs ports={ports} allowed onRefresh={vi.fn()}/>);
+  window.dispatchEvent(new CustomEvent('kreile:oeffne',{detail:{ziel:'rechnungein',arg:itemId},cancelable:true}));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(ports.openOriginal).not.toHaveBeenCalled();
+ });
  it('keeps early Escape for the requested original and leaves the conversation underneath open',async()=>{
   vi.stubGlobal('matchMedia',vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
   const closeConversation=vi.fn(),bridge=createDeferredDialogEvents(vi.fn()),stop=bridge.attach();

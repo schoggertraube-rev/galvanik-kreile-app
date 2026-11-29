@@ -1,8 +1,9 @@
 import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
+import {INCOMING_INVOICE_COPY} from '@/ui/eingangCopy';
 import {ohneGeldAnker} from './geldAnker';
 import "server-only";
 import {createHash} from "node:crypto";
-import {sql} from "drizzle-orm";
+import {sql,type SQL} from "drizzle-orm";
 import {hasAuthorizationArea,resolveAuthorization} from "@/lib/server/authorization";
 import type {AuthorizationSnapshot} from "@/lib/server/authorization";
 import {canSynchronizeIntakeMailbox} from "@/lib/auth/authorizationContract";
@@ -21,28 +22,36 @@ export const gespeichertesBelegoriginal = sql`file.art<>'mime' AND file.mime<>'m
  AND EXISTS(SELECT 1 FROM public.intake_event event WHERE event.tenant_id=file.tenant_id AND event.item_id=file.item_id
   AND event.art='original_gespeichert' AND event.nachher->>'fileId'=file.id::text
   AND (event.nachher->>'sha256' IS NULL OR event.nachher->>'sha256'=file.sha256))`;
-type OriginalRow={id:string;item_id:string;art:string;kanal:string;dateiname:string;mime:string;bytes:string;sha256:string;speicherpfad:string;geoeffnet:boolean;kunde_id:string|null;vorgang_id:string|null;vorgang_art:string|null;zuordnung_regel:string|null;invoice_context:boolean;handoff_context:boolean;handoff_proven:boolean};
+type OriginalRow={id:string;item_id:string;art:string;kanal:string;dateiname:string;mime:string;bytes:string;sha256:string;speicherpfad:string;geoeffnet:boolean;kunde_id:string|null;vorgang_id:string|null;vorgang_art:string|null;zuordnung_regel:string|null;invoice_context:boolean;handoff_context:boolean;handoff_proven:boolean;erkannter_text:string|null};
 
 type IncomingMime={itemId:string;version:number};
+type OriginalReadOptions={mime?:IncomingMime;savedReceiptOnly?:boolean;includeText?:boolean};
 
-async function readOriginalFileInTransaction(
+function readOriginalFilesInTransaction(
   tx: PrivilegedTenantTransaction,
   auth: AuthorizationSnapshot,
-  fileId: string,
-  mime?: IncomingMime,
-  nurGespeicherterBeleg = false,
+  selection: SQL,
+  includeText = false,
 ) {
- const rows=await tx.execute<OriginalRow>(sql`
+ return tx.execute<OriginalRow>(sql`
   SELECT file.id::text,file.item_id::text,file.art,source.kanal,file.dateiname,file.mime,file.bytes::text,file.sha256,file.speicherpfad,file.geoeffnet,source.kunde_id,source.vorgang_id,source.vorgang_art,source.zuordnung_regel,
    (source.anliegen @> ARRAY['rechnung']::text[] OR source.vorgang_art='rechnung') AS invoice_context,
-   coalesce(${intakeFileContextEvidence} ? 'uebergabeVersion',false) AS handoff_context,${intakeFileHandoffEvidence} AS handoff_proven
+   coalesce(${intakeFileContextEvidence} ? 'uebergabeVersion',false) AS handoff_context,${intakeFileHandoffEvidence} AS handoff_proven,
+   ${includeText?sql`file.erkannter_text`:sql`NULL::text`} AS erkannter_text
   FROM public.intake_file file JOIN public.intake_item source ON source.tenant_id=file.tenant_id AND source.id=file.item_id
-  WHERE file.tenant_id=${auth.tenantId} AND file.id=${fileId}::uuid
-   ${nurGespeicherterBeleg?sql`AND ${gespeichertesBelegoriginal}`:sql``}
+  WHERE file.tenant_id=${auth.tenantId} AND ${selection}`);
+}
+
+async function readOriginalFileInTransaction(
+  tx: PrivilegedTenantTransaction,auth: AuthorizationSnapshot,fileId: string,
+  {mime,savedReceiptOnly,includeText}:OriginalReadOptions={},
+) {
+ const rows=await readOriginalFilesInTransaction(tx,auth,sql`file.id=${fileId}::uuid
+   ${savedReceiptOnly?sql`AND ${gespeichertesBelegoriginal}`:sql``}
    ${mime?sql`AND source.id=${mime.itemId}::uuid AND source.version=${mime.version} AND source.kanal='mail' AND source.richtung='rein'
     AND file.mime='message/rfc822' AND file.art='mime'
     AND EXISTS(SELECT 1 FROM public.intake_event original WHERE original.tenant_id=file.tenant_id AND original.item_id=file.item_id
-     AND original.art='original_gespeichert' AND original.nachher->>'fileId'=file.id::text AND original.nachher->>'sha256'=file.sha256)`:sql``}`);
+     AND original.art='original_gespeichert' AND original.nachher->>'fileId'=file.id::text AND original.nachher->>'sha256'=file.sha256)`:sql``}`,includeText);
  return rows.length===1?rows[0]:null;
 }
 
@@ -52,7 +61,7 @@ export async function leseBelegoriginalFuerHandbuchungInTransaction(
   fileId: string,
 ) {
   if (!auth.active || !hasAuthorizationArea(auth, 'zahlungen') || !UUID.test(fileId)) return null;
-  const file = await readOriginalFileInTransaction(tx, auth, fileId, undefined, true);
+  const file = await readOriginalFileInTransaction(tx, auth, fileId, {savedReceiptOnly:true});
   return file ? { id: file.id, itemId: file.item_id, sha256: file.sha256 } : null;
 }
 
@@ -88,8 +97,8 @@ export function invoicePageFilter(pages:InvoicePageRange|null){
   THEN (fundstelle->>'page')::numeric BETWEEN ${pages.from} AND ${pages.to} ELSE false END`:sql`true`;
 }
 
-function readOriginalFile(auth:AuthorizationSnapshot,fileId:string,mime?:IncomingMime){
- return withPrivilegedTenantTransaction(auth,tx=>readOriginalFileInTransaction(tx,auth,fileId,mime));
+function readOriginalFile(auth:AuthorizationSnapshot,fileId:string,options?:OriginalReadOptions){
+ return withPrivilegedTenantTransaction(auth,tx=>readOriginalFileInTransaction(tx,auth,fileId,options));
 }
 
 const originalAccessRequired='Dieses Original benötigt Eingang oder einen sichtbaren Auftrag.';
@@ -110,6 +119,26 @@ function originalAccess(auth:AuthorizationSnapshot,file:Pick<OriginalRow,'art'|'
  };
 }
 
+function canAccessHandoffOriginal(auth:AuthorizationSnapshot,file:OriginalRow,orderRequested=false){
+ return !file.handoff_context || orderRequested&&file.handoff_proven&&auth.permissions.includes('perm_op_photos');
+}
+
+function canAccessInvoiceOriginal(auth:AuthorizationSnapshot,file:OriginalRow,linkedInvoice=false){
+ const access=originalAccess(auth,file,false,linkedInvoice);
+ return canAccessHandoffOriginal(auth,file)&&access.permitted&&!access.restricted&&!access.invoiceOnly;
+}
+
+export async function readIntakeInvoiceOriginals(
+ tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,selectedFileId:string|null|undefined,invoiceFileId?:string,
+){
+ const files=await readOriginalFilesInTransaction(tx,auth,sql`file.item_id=${itemId}::uuid
+  AND ${gespeichertesBelegoriginal} ORDER BY file.reihenfolge,file.id`);
+ const visible=files.filter(file=>canAccessInvoiceOriginal(auth,file,file.id===invoiceFileId));
+ if(files.length>0&&(!visible.length||files.some(file=>file.id===selectedFileId)&&!visible.some(file=>file.id===selectedFileId)))
+  return {code:'FORBIDDEN' as const,message:INCOMING_INVOICE_COPY.originalAccessMissing};
+ return {code:'OK' as const,files:visible.map(({id,dateiname:name,mime,sha256})=>({id,name,mime,sha256}))};
+}
+
 function originalStorage(){return createAdminClient().storage.from('scans');}
 
 type OriginalStorageReference=Pick<OriginalRow,'bytes'|'sha256'|'speicherpfad'>;
@@ -125,11 +154,10 @@ async function verifiedOriginalBytes(storage:ReturnType<typeof originalStorage>,
 }
 
 export async function readIntakeInvoicePageSource(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,fileId:string){
- const file=await readOriginalFileInTransaction(tx,auth,fileId);
+ const file=await readOriginalFileInTransaction(tx,auth,fileId,{savedReceiptOnly:true});
  if(!file||file.item_id!==itemId)return {code:'INVALID_FILE' as const};
- const access=originalAccess(auth,file);
- if(!access.permitted||access.restricted)return {code:'FORBIDDEN' as const,message:access.permitted?mailAccessRequired:originalAccessRequired};
- return {code:'OK' as const,mime:file.mime,async countPages(){
+ if(!canAccessInvoiceOriginal(auth,file))return {code:'FORBIDDEN' as const,message:INCOMING_INVOICE_COPY.originalAccessMissing};
+ return {code:'OK' as const,mime:file.mime,dateiname:file.dateiname,async countPages(){
   const bytes=await verifiedOriginalBytes(originalStorage(),auth.tenantId,file);
   const {PDFDocument}=await import('pdf-lib');
   return (await PDFDocument.load(bytes,{updateMetadata:false})).getPageCount();
@@ -139,7 +167,7 @@ export async function readIntakeInvoicePageSource(tx:PrivilegedTenantTransaction
 /** Classify the exact stored MIME without opening, signing or changing the file. */
 export async function readIntakeAutomaticReply(auth:AuthorizationSnapshot,input:IncomingMime&{fileId:string}){
  if(!auth.active||!hasAuthorizationArea(auth,'mails')||!UUID.test(input.fileId)||!UUID.test(input.itemId)||!Number.isSafeInteger(input.version)||input.version<1)return null;
- const file=await readOriginalFile(auth,input.fileId,input);
+ const file=await readOriginalFile(auth,input.fileId,{mime:input});
  if(!file||!/\.eml$/i.test(file.dateiname))return null;
  const bytes=await verifiedOriginalBytes(originalStorage(),auth.tenantId,file);
  return automaticMimeReply(bytes);
@@ -204,9 +232,9 @@ export async function openIntakeOriginal(input:unknown){
   const order=await readLiveOrderCard(auth.data,{orderId:value.orderId});if(order.code!=='OK')return {code:order.code,message:order.message};
  }
  try{
-  const file=await readOriginalFile(auth.data,value.fileId);
+  const file=await readOriginalFile(auth.data,value.fileId,{includeText:requestedInvoice!==undefined});
   if(!file)return {code:"NOT_FOUND" as const,message:"Original wurde nicht gefunden."};
-  if(file.handoff_context&&(!value.orderId||!file.handoff_proven||!auth.data.permissions.includes('perm_op_photos'))){
+  if(!canAccessHandoffOriginal(auth.data,file,typeof value.orderId==='string')){
    return {code:'FORBIDDEN' as const,message:'Original gehört nicht zu diesem sichtbaren Auftrag.'};
   }
   const orderAccess=value.orderId&&auth.data.permissions.includes('perm_view_leitstand')?await withPrivilegedTenantTransaction(auth.data,async tx=>{
@@ -243,10 +271,11 @@ export async function openIntakeOriginal(input:unknown){
   });
   if(!saved)return {code:"CONFLICT" as const,message:"Originalzuordnung oder Anfrage wurde inzwischen geändert. Bitte erneut öffnen."};
   const pages=requestedInvoice?invoice?.pages??null:null;
+  const legacyText=requestedInvoice&&invoice?.pages===null&&!invoiceOnly?file.erkannter_text:undefined;
   const invoiceSuggestions=invoiceOnly||requestedInvoice?await withPrivilegedTenantTransaction(auth.data,tx=>tx.execute<NonNullable<IntakeCapture['suggestions']>[number]>(sql`SELECT id::text,file_id::text AS "fileId",order_id AS "orderId",feld AS field,wert AS value,sicherheit AS confidence,regel AS rule,grund AS reason,
    fundstelle AS source,status,geprueft_von::text AS "verifiedBy",geprueft_am::text AS "verifiedAt" FROM public.intake_suggestion WHERE tenant_id=${auth.data.tenantId} AND file_id=${file.id}::uuid AND feld LIKE 'rechnung.%' AND status<>'verworfen' AND ${invoicePageFilter(pages)} ORDER BY id`)):undefined;
   const url=pages&&file.mime==='application/pdf'?`${preview.data.signedUrl}#page=${pages.from}`:preview.data.signedUrl;
-  return {code:"OK" as const,original:{id:file.id,itemId:file.item_id,name:file.dateiname,mime:file.mime,bytes:bytes.byteLength,sha256:file.sha256,customerId:file.kunde_id,orderId:file.vorgang_art==='auftrag'?file.vorgang_id:null,invoiceId:invoice?.id??null,invoicePages:invoice?.pages??null,invoiceOnly,invoiceSuggestions:invoiceSuggestions?[...invoiceSuggestions]:undefined,previewable,url,downloadUrl:download.data.signedUrl,restricted:false}};
+  return {code:"OK" as const,original:{id:file.id,itemId:file.item_id,name:file.dateiname,mime:file.mime,bytes:bytes.byteLength,sha256:file.sha256,customerId:file.kunde_id,orderId:file.vorgang_art==='auftrag'?file.vorgang_id:null,invoiceId:invoice?.id??null,invoicePages:invoice?.pages??null,invoiceOnly,invoiceSuggestions:invoiceSuggestions?[...invoiceSuggestions]:undefined,...(legacyText!==undefined?{recognizedText:legacyText}:{}),previewable,url,downloadUrl:download.data.signedUrl,restricted:false}};
  }catch(error){console.error('[INTAKE_ORIGINAL_OPEN_FAILED]',{fileId:value.fileId,message:error instanceof Error?error.message:'UnknownError'});return {code:"UNAVAILABLE" as const,message:"Original konnte nicht sicher geöffnet werden. Fehlercode: INTAKE_ORIGINAL_OPEN_FAILED."};}
 }
 
