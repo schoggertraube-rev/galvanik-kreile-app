@@ -21,7 +21,7 @@ import {
   readCommunicationTargetInTransaction,
   readCommunicationImportContext,
 } from "@/lib/server/communicationPort";
-import { readMicrosoftGraphConfigurationStatus } from "@/lib/server/microsoftGraph";
+import { readMicrosoftGraphConfigurationStatus,readMicrosoftGraphSentMailByRequest } from "@/lib/server/microsoftGraph";
 import { changeQuoteLifecycleAction, readQuotePdfAction } from "@/app/actions/quotes.actions";
 import {linkImportedMail,readLinkedIntakeMails,readIntakeMailImportReceipt} from '@/modules/eingang/server-public';
 import {readCustomerProfile} from '@/modules/customers/server-public';
@@ -29,8 +29,9 @@ import {sql} from 'drizzle-orm';
 import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {readInvoicePdf} from '@/lib/server/invoiceRead';
 import {readCollectionReminderReceipt,applyCollectionReminderMailEffects,assertCollectionReminderCurrent,collectionReminderIntent,type CollectionReminderMeta} from '@/lib/server/collectionReminderPort';
-import {INVOICE_DELIVERY_COPY,COLLECTION_REMINDER_COPY,CUSTOMER_COLLECTION_COPY,PAGE_READ_COPY,MAILBOX_SYNC_COPY} from '@/ui/situationCatalog';
-import {recordInvoiceManualHandover,InvoiceManualHandoverConflict,recordInvoiceMailRemainderFailure,freezeInvoiceMailRequest,readInvoiceMailRequestSnapshot,readInvoiceMailOpenRemainder} from '@/lib/server/communicationDocumentPort';
+import {COLLECTION_REMINDER_COPY,CUSTOMER_COLLECTION_COPY,PAGE_READ_COPY,MAILBOX_SYNC_COPY} from '@/ui/situationCatalog';
+import {INVOICE_DELIVERY_COPY} from '@/ui/accountingCopy';
+import {recordInvoiceManualHandover,InvoiceManualHandoverConflict,InvoiceManualHandoverMailOpen,InvoiceAlreadySent,readUnresolvedInvoiceMail,recordInvoiceMailRemainderFailure,freezeInvoiceMailRequest,readInvoiceMailRequestSnapshot,readInvoiceMailOpenRemainder} from '@/lib/server/communicationDocumentPort';
 import {synchronizeInvoiceMailRemainderTask} from '@/modules/tasks/server-public';
 
 type TargetInput = { targetType: "CUSTOMER" | "ORDER"; targetId: string };
@@ -425,12 +426,41 @@ export async function confirmInvoiceHandoverAction(input:{invoiceId:string;clien
   const auth=authorizationResult.data;
   if(!canTransportInvoiceDocument(auth))return {code:'FORBIDDEN' as const,message:INVOICE_DELIVERY_COPY.manualHandoverForbidden};
   if(!input||!['invoiceId','clientRequestId'].every(key=>typeof input[key as keyof typeof input]==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input[key as keyof typeof input])))return {code:'VALIDATION_ERROR' as const,message:INVOICE_DELIVERY_COPY.manualHandoverConflict};
+  let pending:Awaited<ReturnType<typeof readUnresolvedInvoiceMail>>=null;
+  let foundSentAt:string|undefined;
   try{
    const original=await readInvoicePdf(auth,input.invoiceId,'original');if(original.code!=='OK')return original;
-   const result=await withPrivilegedTenantTransaction(auth,tx=>recordInvoiceManualHandover(tx,auth,{invoiceId:input.invoiceId.toLowerCase(),clientRequestId:input.clientRequestId.toLowerCase(),originalSha256:original.data.pdfSha256}));
+   const invoiceId=input.invoiceId.toLowerCase();
+   pending=await withPrivilegedTenantTransaction(auth,tx=>readUnresolvedInvoiceMail(tx,auth.tenantId,invoiceId));
+   let mailProof:Parameters<typeof recordInvoiceManualHandover>[2]['mailProof'];
+   if(pending?.expired&&pending.memberIds.length===1){
+    const {requestId,attemptId,recipient,preparedAt}=pending;
+    const proof=await readMicrosoftGraphSentMailByRequest({clientRequestId:requestId,recipient,preparedAt},undefined,undefined,()=>readPageReadSettings(auth));
+    if(proof.code==='OK'){
+     if('notFound'in proof.data)mailProof={requestId,attemptId,notFound:true};
+     else foundSentAt=proof.data.sentAt;
+    }
+   }
+   const result=await withPrivilegedTenantTransaction(auth,tx=>recordInvoiceManualHandover(tx,auth,{invoiceId,clientRequestId:input.clientRequestId.toLowerCase(),originalSha256:original.data.pdfSha256,mailProof}));
    return {code:'OK' as const,...result,message:INVOICE_DELIVERY_COPY.manualHandoverSaved};
   }catch(error){
    if(error instanceof InvoiceManualHandoverConflict)return {code:'CONFLICT' as const,message:INVOICE_DELIVERY_COPY.manualHandoverConflict};
+   if(error instanceof InvoiceAlreadySent)return {code:'CONFLICT' as const,message:INVOICE_DELIVERY_COPY.alreadySent(error.number,error.sentOn)};
+   if(error instanceof InvoiceManualHandoverMailOpen){
+    const {number,mail,kind}=error;
+    const {customerName}=mail;
+    let message=INVOICE_DELIVERY_COPY.manualHandoverMailUnknown(number);
+    if(kind==='bundle')message=INVOICE_DELIVERY_COPY.manualHandoverMailBundle(number,mail.memberIds.length-1,customerName);
+    if(kind==='running'){
+     const time=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',timeStyle:'short'}).format(new Date(mail.attemptAt));
+     message=INVOICE_DELIVERY_COPY.manualHandoverMailRunning(number,time,customerName);
+    }
+    if(kind==='proof_missing'&&foundSentAt&&pending?.requestId===mail.requestId&&pending.attemptId===mail.attemptId){
+     const date=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium'}).format(new Date(foundSentAt));
+     message=INVOICE_DELIVERY_COPY.manualHandoverMailArrived(number,date,customerName);
+    }
+    return {code:'CONFLICT' as const,message};
+   }
    console.error('[INVOICE_MANUAL_HANDOVER_FAILED]',{name:error instanceof Error?error.name:'UnknownError'});
    return {code:'UNAVAILABLE' as const,message:INVOICE_DELIVERY_COPY.manualHandoverFailed};
   }

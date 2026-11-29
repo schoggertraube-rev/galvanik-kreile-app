@@ -2,6 +2,7 @@
 import {reportProtocolClientError} from '@/modules/logging/public';
 import {readPendingEntries,retainQuarantinedPending,retainRejectedWorkshopOriginal,acknowledgePendingOriginal,acknowledgePendingWorkshopOriginal,acknowledgePendingMailOriginal,claimPendingWorkshop,isPendingWorkshopAcknowledgement} from './pendingStore';
 import {isWorkshopRejectionReceipt} from './workshopRejectionContract';
+import {verifyServerReachability} from './serverReachability';
 import type {prepareIntakeFileAction,finishIntakeFileAction,saveIntakeNoteAction} from '@/app/actions/eingang.actions';
 import {recognizeNoteConcerns} from '@/lib/domain/noteConcerns';
 import type {PendingWorkshopOriginal} from './pendingStore';
@@ -48,6 +49,12 @@ export function syncPendingFiles(scope:string,ports:Ports,options:{flushDelayed?
      if(!claimed){blockedItems.add(entry.itemId);continue;}
      if(ports.currentScope()!==scope)break;
      const result=await ports.workshop(scope,claimed);
+     if(result.code==='UNAVAILABLE'){
+      outcome.blocked++;
+      if(!await verifyServerReachability())break;
+      blockedItems.add(entry.itemId);
+      continue;
+     }
      const workshopProof=entry.command!=='mail.send'&&!('mailCommand'in result)?{scope,entry,result}:null;
      if('rejectionReceipt'in result&&isWorkshopRejectionReceipt(scope,entry,result.rejectionReceipt)){
       if(ports.currentScope()!==scope)break;
