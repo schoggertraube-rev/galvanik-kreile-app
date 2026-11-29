@@ -1,8 +1,23 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { belegSchluessel, kennungNormal } from "../belegVertrag";
+import { belegSchluessel, istLagerBelegSeiten, kennungNormal } from "../belegVertrag";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+describe("Seiten des Lagerbelegs (UC-L1)", () => {
+  it("akzeptiert die ganze Datei, eine einzelne Seite und einen zusammenhängenden Bereich", () => {
+    expect(istLagerBelegSeiten(null)).toBe(true);
+    expect(istLagerBelegSeiten({ von: 2, bis: 2 })).toBe(true);
+    expect(istLagerBelegSeiten({ von: 1, bis: 3 })).toBe(true);
+  });
+
+  it.each([{ von: 2, bis: 1 }, { von: 0, bis: 2 }, { von: 1.5, bis: 2 }, { von: 1 }, undefined])(
+    "lehnt einen ungültigen Seitenbereich ab (%j)",
+    (seiten) => {
+      expect(istLagerBelegSeiten(seiten)).toBe(false);
+    },
+  );
+});
 
 describe("Kennungen für Lagerbelege (U1)", () => {
   it("normalisiert Lieferantennummern und Belegnummern", () => {

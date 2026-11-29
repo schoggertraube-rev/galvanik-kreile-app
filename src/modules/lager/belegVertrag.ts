@@ -3,6 +3,27 @@ import { foldSearchText } from "@/lib/domain/searchText";
 
 export type LagerBelegart = "lieferschein" | "lieferantenrechnung";
 
+export type LagerBelegSeiten = Readonly<{ von: number; bis: number }>;
+
+export type LagerBelegBezug = Readonly<{
+  /** intake_item.id des Eingangs. */
+  itemId: string;
+  /** supplier_invoice.id nach dem Speichern einer Lieferantenrechnung. */
+  rechnungId: string | null;
+  /** intake_file.id des führenden Originals. */
+  fileId: string;
+  /** Null bezeichnet die ganze Datei. */
+  seiten: LagerBelegSeiten | null;
+}>;
+
+export function istLagerBelegSeiten(wert: unknown): wert is LagerBelegSeiten | null {
+  if (wert === null) return true;
+  if (typeof wert !== "object" || !wert || !("von" in wert) || !("bis" in wert)) return false;
+  const { von, bis } = wert;
+  return typeof von === "number" && typeof bis === "number"
+    && Number.isSafeInteger(von) && Number.isSafeInteger(bis) && von >= 1 && von <= bis;
+}
+
 export type LagerBelegPosition = Readonly<{
   /** ^[A-Za-z0-9_.:-]{1,64}$. Der Eingang vergibt und speichert den Schlüssel am Original. */
   positionKey: string;
@@ -24,11 +45,8 @@ export type LagerBelegPosition = Readonly<{
   sicherheit: number | null;
 }>;
 
-export type LagerBeleg = Readonly<{
-  /** intake_item.id des Eingangs. */
-  itemId: string;
-  /** intake_file.id und SHA-256 des führenden Originals. */
-  fileId: string;
+export type LagerBeleg = LagerBelegBezug & Readonly<{
+  /** SHA-256 des führenden Originals. */
   dokumentSha256: string;
   belegart: LagerBelegart;
   belegnummer: string | null;
@@ -40,8 +58,6 @@ export type LagerBeleg = Readonly<{
   lieferantKandidaten: ReadonlyArray<{ id: string; name: string; grund: string }>;
   /** ISO 4217, null bei unbekannter Währung. */
   waehrung: string | null;
-  /** supplier_invoice.id nach dem Speichern einer Lieferantenrechnung. */
-  rechnungId: string | null;
   bezug: Readonly<{ lieferscheinNummern: readonly string[]; bestellNummer: string | null }>;
   erkennungFertig: boolean;
   /** Falsch bei ungültiger oder doppelter Rechnung oder Eingang ohne Vorgang. */
