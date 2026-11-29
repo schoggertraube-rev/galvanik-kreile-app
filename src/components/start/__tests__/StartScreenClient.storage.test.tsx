@@ -37,3 +37,23 @@ it.each(['G', 'G-1', 'G_1', 'G1000000'])('ignores the stored short code %s when 
 
   await waitFor(() => expect(ports.pin).toHaveBeenCalledExactlyOnceWith('TEST-mobile-handle', '7654'));
 });
+
+it('distinguishes people with the same first name in the picker and on the PIN screen', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('indexedDB', undefined);
+  const users = ['Peter Müller', 'Peter Schmidt', 'Anna Braun'].map((fullName, index) => ({
+    fullName, loginHandle: `TEST-person-${index}`, designation: 'TEST',
+    role: 'werkstatt' as const, emailLoginAvailable: false,
+  }));
+  render(<StartScreenClient users={users} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+  const picker = within(screen.getByRole('dialog'));
+  expect(picker.getByRole('button', { name: 'Peter Müller' })).toBeVisible();
+  expect(picker.getByRole('button', { name: 'Anna' })).toBeVisible();
+  fireEvent.click(picker.getByRole('button', { name: 'Peter Schmidt' }));
+  expect(screen.getByRole('heading', { name: /Peter Schmidt$/ })).toBeVisible();
+  for (const digit of '7654') fireEvent.click(screen.getByRole('button', { name: digit }));
+
+  await waitFor(() => expect(ports.pin).toHaveBeenCalledExactlyOnceWith('TEST-person-1', '7654'));
+});

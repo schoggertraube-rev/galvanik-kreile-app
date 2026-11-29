@@ -31,6 +31,7 @@ function mobileLoginSnapshot() {
 }
 
 const firstName = (user: StartUserDto) => user.fullName.split(/\s+/)[0];
+const firstNameKey = (user: StartUserDto) => firstName(user).normalize("NFC").toLocaleLowerCase("de-DE");
 
 function greeting(hour: number) {
   if (hour <= 10) return "Guten Morgen";
@@ -77,6 +78,16 @@ function StartContent({
   const selected = mobile
     ? mobileSelection ?? remembered
     : users.find((user) => user.loginHandle === selectedHandle) ?? users[0];
+  const firstNameCounts = new Map<string, number>();
+  if (mobile) {
+    for (const user of users) {
+      const key = firstNameKey(user);
+      firstNameCounts.set(key, (firstNameCounts.get(key) ?? 0) + 1);
+    }
+  }
+  const personLabel = (user: StartUserDto) => (firstNameCounts.get(firstNameKey(user)) ?? 0) > 1
+    ? user.fullName
+    : firstName(user);
   const selectedIndex = users.findIndex((user) => user.loginHandle === selected?.loginHandle);
   const groupStart = Math.floor(Math.min(groupAnchor, Math.max(0, users.length - 1)) / groupCapacity) * groupCapacity;
   const activeGroup = users.slice(groupStart, groupStart + groupCapacity);
@@ -311,7 +322,7 @@ function StartContent({
     <section className={styles.loginPanel} data-mode={mobile && !selected && mode === "pin" ? "person" : mode} aria-labelledby="login-title">
       <header className={styles.heading}>
         <Image className={styles.logo} src="/assets/logo/kreile-wordmark-skyline.svg" alt="Galvanik Kreile" width={260} height={102} priority unoptimized />
-        <h1 id="login-title">{mobile && mode === "pin" ? selected ? salutation + ", " + firstName(selected) : PIN_LOGIN_COPY.willkommen : salutation}</h1>
+        <h1 id="login-title">{mobile && mode === "pin" ? selected ? salutation + ", " + personLabel(selected) : PIN_LOGIN_COPY.willkommen : salutation}</h1>
         {skippedLogins > 0 && (!mobile || selected) ? <p className={styles.error} role="status">{PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p> : null}
         {loginUnavailable ? <div className={styles.error} role="alert"><p>{PIN_LOGIN_COPY.nichtVerfuegbar}</p>{safeSupportReference ? <small>Referenz: {safeSupportReference}</small> : null}</div> : null}
       </header>
@@ -374,7 +385,7 @@ function StartContent({
         }}>
           {users.length > 0 ? <div className={styles.personenRaster}>
             {users.map((user) => <Glasknopf key={user.loginHandle} className={styles.personenkachel}
-              text={firstName(user)} icon={<span className={styles.personenInitiale}>{firstName(user).charAt(0)}</span>}
+              text={personLabel(user)} icon={<span className={styles.personenInitiale}>{firstName(user).charAt(0)}</span>}
               onClick={() => selectMobileUser(user.loginHandle)} />)}
           </div> : <>
             <p role="status">{loginUnavailable ? PIN_LOGIN_COPY.nichtVerfuegbar : PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p>
