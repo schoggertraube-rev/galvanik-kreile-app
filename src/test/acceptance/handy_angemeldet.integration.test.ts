@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { randomInt, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { expect, it, vi } from 'vitest';
 
 const tenant = vi.hoisted(() => 'TEST-ablauf-' + globalThis.crypto.randomUUID());
@@ -12,9 +13,28 @@ import { changeOwnPinAction, readSettingsAction, saveCompanySettingsAction, save
 import { createPinLoginHandle } from '@/lib/server/pinLoginHandle';
 import { COOKIE_NAME, readAppSession, SESSION_TTL_MS } from '@/lib/server/appSession';
 import { resolveAuthorization } from '@/lib/server/authorization';
+import { readActiveStartUsers } from '@/lib/server/startUserRead';
 import { SALES_STAGE_FEATURES } from '@/modules/fundament/public';
 
 const browser = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile' };
+
+it('offers a PIN login without a short code and uses its signed person handle', async () => {
+  const actor = await createFixture(['auftraege'], 'meister');
+  const fullName = 'TEST Handy ohne Kürzel';
+  const pin = String(randomInt(1000, 10000));
+  const pinHash = await bcrypt.hash(pin, 10);
+  const rows = await sql`UPDATE public.app_users SET full_name=${fullName}, kuerzel=NULL, pin_hash=${pinHash}
+    WHERE tenant_id=${tenant} AND id=${actor.actorId}::uuid RETURNING id`;
+  expect(rows).toHaveLength(1);
+  const list = await readActiveStartUsers();
+  if (list.code !== 'OK') throw Error('TEST_HANDSET_LIST_UNAVAILABLE');
+  const selected = list.users.find(user => user.fullName === fullName);
+  if (!selected) throw Error('TEST_HANDSET_PERSON_WITHOUT_SHORT_CODE_MISSING');
+  expect(selected).not.toHaveProperty('shortCode');
+  expect(await withRequest('', () => loginWithPin(selected.loginHandle, pin), false, browser))
+    .toMatchObject({ ok: true, role: 'meister' });
+});
+
 const company = {
   companyName: 'TEST HY1 Einstellungen', street: 'TEST Straße 5', zip: '00000', city: 'TEST Ort',
   country: 'Deutschland', taxId: '', iban: 'DE00000000', bic: 'TESTDEFF', bankName: 'TEST Bank',
