@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState,type Compone
 import { useRouter } from "next/navigation";
 import {getIncomingInvoiceAction,saveIncomingInvoiceAction,changeIncomingInvoiceStatusAction,clarifyIncomingInvoiceAction,searchInvoiceSuppliersAction} from '@/app/actions/eingang.actions';
 import {type InvoicePorts} from '@/modules/eingang/public';
-import { logoutWithReadCleanup } from "@/lib/offline/logoutWithReadCleanup";
+import { logoutWithReadCleanup, PENDING_QUOTE_KEY, PENDING_QUOTE_CONVERSION_KEY } from "@/lib/offline/logoutWithReadCleanup";
 import {saveIntakeTaskAction,completeIntakeTaskAction,getIntakeTaskAction,createCustomerForIntakeAction,getIntakeAssignmentAction,assignIntakeCustomerAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
 import type {TaskPorts,AssignmentPorts} from '@/modules/eingang/public';
 import {fuehreEingangVorschlagAusAction,leseEingangVorschlagAction} from "@/app/actions/eingang.actions";
@@ -72,9 +72,6 @@ function customerChoice(source:ChoiceSource):GlobalCreateCustomerChoice {
 }
 
 type CreateCustomerInput = Parameters<typeof createCustomerAction>[0];
-
-const PENDING_QUOTE_KEY = "path1.global-create.pending-quote";
-const PENDING_QUOTE_CONVERSION_KEY = "path1.global-create.pending-quote-conversion";
 
 export function GlobalCreateAppAdapter() {
   const router = useRouter();
@@ -386,8 +383,11 @@ export function GlobalCreateAppAdapter() {
         openOrder,
         refresh: () => router.refresh(),
         switchProfile: async () => {
-          try{await logoutWithReadCleanup();}
-          finally{router.replace("/start");router.refresh();}
+          const result = await logoutWithReadCleanup();
+          if (!result.ok) return false;
+          router.replace("/start");
+          router.refresh();
+          return true;
         },
       }}
     /></>:null}</>

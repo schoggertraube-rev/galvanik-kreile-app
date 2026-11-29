@@ -14,7 +14,9 @@ vi.mock("@/app/actions/complaints.actions",()=>({getComplaintOrderChoicesAction:
 vi.mock("@/app/actions/orders.actions",()=>({getOrderRegisterDb:vi.fn(()=>{actions.called.push("getOrderRegisterDb");throw Error('SYNTHETISCH unused action invoked');}),getLiveOrderCardAction:vi.fn(()=>{actions.called.push("getLiveOrderCardAction");throw Error('SYNTHETISCH unused action invoked');})}));
 vi.mock("@/app/actions/domainAttachments.actions",()=>({getDomainAttachmentOriginalAction:vi.fn(()=>{actions.called.push("getDomainAttachmentOriginalAction");throw Error('SYNTHETISCH unused action invoked');}),getDomainAttachmentsAction:vi.fn(()=>{actions.called.push("getDomainAttachmentsAction");throw Error('SYNTHETISCH unused action invoked');})}));
 vi.mock('@/components/attachments/DomainAttachmentPanel',()=>({uploadDomainAttachment:vi.fn()}));
-vi.mock('@/lib/offline/logoutWithReadCleanup',()=>({logoutWithReadCleanup:vi.fn()}));
+vi.mock('@/lib/offline/logoutWithReadCleanup',()=>({
+ logoutWithReadCleanup:vi.fn(),PENDING_QUOTE_KEY:'TEST pending quote',PENDING_QUOTE_CONVERSION_KEY:'TEST pending conversion',
+}));
 vi.mock('@/modules/eingang/public',()=>({hasQuoteFinancials:vi.fn(),requestGlobalCreate:vi.fn()}));
 vi.mock('next/navigation',()=>({useRouter:()=>({refresh:vi.fn(),push:vi.fn(),replace:vi.fn()})}));
 vi.mock('@/lib/auth/PermissionsContext',()=>({usePermissions:()=>({canAction:()=>false,hasArea:()=>false,name:'SYNTHETISCH',role:'meister',areas:[],offlineScope:'TEST-chunk-failure'})}));
