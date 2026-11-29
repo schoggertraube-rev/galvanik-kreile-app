@@ -1,6 +1,7 @@
 "use server";
 // E-C: Today model is composed at the existing Today/Orders Action seam.
 import 'server-only';
+import {headers} from 'next/headers';
 import type {QuoteReadback} from '@/modules/quotes/public';
 import {hasAnyAuthorizationArea,hasAuthorizationArea} from '@/lib/server/authorization';
 import type {TodayModelReadPorts,TodayDashboardSources} from '@/lib/server/todayDashboard';
@@ -72,9 +73,13 @@ async function todayModelPorts():Promise<TodayModelReadPorts>{
  },
 };}
 
+// Only this request may prioritize an order it just committed in a deferred read.
+const committedOrdersByRequest=new WeakMap<Awaited<ReturnType<typeof headers>>,Set<string>>();
+
 async function readModelTodayHome(auth:AuthorizationSnapshot,readAt=new Date(),deferLive=false){
  const {readTodaySourcesFromModel,composeTodayDashboard}=await import('@/lib/server/todayDashboard');
- const result=await readTodaySourcesFromModel(auth,await todayModelPorts(),readAt,deferLive);
+ const recentlyCommitted=deferLive?committedOrdersByRequest.get(await headers()):undefined;
+ const result=await readTodaySourcesFromModel(auth,await todayModelPorts(),readAt,deferLive,recentlyCommitted);
  if(result.code!=='OK')return result;
  const dashboard=await withPageReadPhase('today.model.compose',async()=>composeTodayDashboard(auth,result.sources,result.sources.calendar),value=>({rows:value.items.length,missing:value.orderActions?.missingOrderIds.length??0}));
  return {...result,dashboard};
@@ -354,7 +359,14 @@ export async function changeOrderPromisedDueDateAction(
   const { changeOrderPromisedDueDate } = await import(
     "@/lib/server/commands/orderPromiseCommand"
   );
-  return changeOrderPromisedDueDate(input, readBetriebsruheInTransaction);
+  const request=await headers();
+  const result=await changeOrderPromisedDueDate(input, readBetriebsruheInTransaction);
+  if(result.code==='OK'&&!result.replayed){
+   const committed=committedOrdersByRequest.get(request)??new Set<string>();
+   committed.add(result.receipt.orderId);
+   committedOrdersByRequest.set(request,committed);
+  }
+  return result;
 
  },readLoggingSettings);
 }
