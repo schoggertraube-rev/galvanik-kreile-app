@@ -34,7 +34,10 @@ describe("Customer card V2", () => {
     expect(save.mock.calls[2][0].clientEventId).not.toBe(save.mock.calls[1][0].clientEventId);
   });
 
-  it("übernimmt die geänderte Straße und behält die eigene Telefonnummer im Formular", async () => {
+  it.each([
+    {ortBearbeitet:false,konflikttext:/Straße wurde inzwischen geändert/},
+    {ortBearbeitet:true,konflikttext:/Straße, Ort wurde inzwischen geändert/},
+  ])("behält konfliktfreie Eingaben und kennzeichnet Konflikte beim Nachladen (Ort bearbeitet: $ortBearbeitet)", async ({ortBearbeitet,konflikttext}) => {
     const current={...card,address:"TEST Weg 2",city:"TEST Ort"};
     const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
     let finish!:(result:typeof response)=>void;
@@ -42,6 +45,7 @@ describe("Customer card V2", () => {
     const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
     const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
     const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    const city=container.querySelector('[data-spec-id="kundebearbeiten.ort"]')!;
     fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
     fireEvent.change(street,{target:{value:"TEST Weg 3"}});
     fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
@@ -49,11 +53,12 @@ describe("Customer card V2", () => {
     if(partial)fireEvent.click(partial);
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
     fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
+    if(ortBearbeitet)fireEvent.change(city,{target:{value:"TEST Eigener Ort"}});
     await act(async()=>finish(response));
-    expect(await screen.findByText(/Straße wurde inzwischen geändert/)).toBeInTheDocument();
+    expect(await screen.findByText(konflikttext)).toBeInTheDocument();
     expect(street).toHaveValue(current.address);
     expect(phone).toHaveValue("+49 711 5550199");
-    expect(container.querySelector('[data-spec-id="kundebearbeiten.ort"]')).toHaveValue(current.city);
+    expect(city).toHaveValue(current.city);
   });
 
   it('C15 opens the existing customer editor at the reported original field without replacing any current value',async()=>{

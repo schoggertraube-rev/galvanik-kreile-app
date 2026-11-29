@@ -83,7 +83,12 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
   const [invoiceCorrectionFields]=useState(()=>invoiceCustomerCorrectionFields(initial.value,takeover));
   const [baseline,setBaseline]=useState(initial.baseline);
   const [baselineAgreements,setBaselineAgreements]=useState(initial.agreements);
-  const [value,setValue]=useState(initial.value);
+  const [value,setRenderedValue]=useState(initial.value);
+  const activeValue=useRef(initial.value);
+  const setValue=(next:CustomerFormValue)=>{
+    activeValue.current=next;
+    setRenderedValue(next);
+  };
   const [agreements,setAgreements]=useState<CustomerFreeTextAgreementInput[]>(baselineAgreements);
   const [showAgreementErrors,setShowAgreementErrors]=useState(false);
   const [priorityFields,setPriorityFields]=useState(()=>missingFirst ? kundeVollstaendigkeit({...initial.value,invoiceTermsEnabled:card.invoiceTermsEnabled},{geld:canManageMoney}).felder : []);
@@ -184,22 +189,24 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
       const result=await onSave({...request,clientEventId:lastAttempt.current.id});
       if(!result.ok){
         if(result.conflict){
-          const {fields:conflicts,current}=result.conflict;
+          const {fields,current}=result.conflict;
+          const conflicts=new Set(fields);
           const latest=initialForm(current);
-          setValue(active=>{
-            const merged={...latest};
-            for(const field of Object.keys(active) as Array<keyof CustomerFormValue>){
-              if(active[field]!==baseline[field]&&!conflicts.includes(field))Object.assign(merged,{[field]:active[field]});
-            }
-            return merged;
-          });
+          const active=activeValue.current;
+          const merged={...latest};
+          for(const field of Object.keys(active) as Array<keyof CustomerFormValue>){
+            if(active[field]===baseline[field])continue;
+            if(latest[field]!==baseline[field])conflicts.add(field);
+            if(!conflicts.has(field))Object.assign(merged,{[field]:active[field]});
+          }
+          setValue(merged);
           setBaseline(latest);setAddress(null);
-          setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.includes(field as keyof CustomerFormValue))));
+          setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.has(field as keyof CustomerFormValue))));
           if(!agreementsChanged){
             const latestAgreements=initialAgreements(current,canManageMoney);
             setBaselineAgreements(latestAgreements);setAgreements(latestAgreements);
           }
-          setFailure(CUSTOMER_EDIT_COPY.kundeFeldGeaendert(conflicts.map(field=>CUSTOMER_FIELD_LABELS[field])));
+          setFailure(CUSTOMER_EDIT_COPY.kundeFeldGeaendert(Array.from(conflicts,field=>CUSTOMER_FIELD_LABELS[field])));
         }else setFailure(result.code==="UNAVAILABLE"?CUSTOMER_EDIT_COPY.kundeUnsicher:`Nicht gespeichert · Eingaben sind noch da · ${result.message}`);
         return;
       }
@@ -217,7 +224,7 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
         <p className="ev-kf-adrz">Kundennummer <strong>{card.customerNumber ?? "fehlt"} · fest</strong></p>
         {missingFirst && readiness.fehlt.length?<div data-spec-id="kundebearbeiten.hinweis"><Hinweis ton="warn">Für Aufträge fehlt: {readiness.fehlt.join(", ")}</Hinweis></div>:null}
         <KundeFormular prefix="kundebearbeiten" mode="edit" value={value} previous={baseline} autofocusField={invoiceCorrectionFields[0]} priorityFields={priorityFields} errors={errors} onChange={changeValue} canManageMoney={canManageMoney} canManageSupplierBank={canManageSupplierBank&&card.type==="lieferant"} canDecide={canDecide}
-          origins={initial.origins} proposals={proposals} onAcceptProposal={(field,next)=>{setValue(current=>({...current,[field]:next}));setProposals(current=>{const nextProposals={...current};delete nextProposals[field];return nextProposals})}}
+          origins={initial.origins} proposals={proposals} onAcceptProposal={(field,next)=>{setValue({...activeValue.current,[field]:next});setProposals(current=>{const nextProposals={...current};delete nextProposals[field];return nextProposals})}}
           invoiceTermsEnabled={card.invoiceTermsEnabled} invoiceTermDays={card.invoiceTermDays} addressSuggestions={address?.suggestions} addressMessage={address?{tone:address.kind==="found"?"ok":address.kind==="not-checked"?"neutral":"warn",text:address.message}:null}/>
         <section className="kr-stapel" data-spec-id="kundebearbeiten.absprache" aria-label="Absprachen & Eigenheiten">
           <h3 className="ev-kf-unter">Absprachen & Eigenheiten</h3>
