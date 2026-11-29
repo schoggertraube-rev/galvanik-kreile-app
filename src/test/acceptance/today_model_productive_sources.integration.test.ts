@@ -16,7 +16,7 @@ import {rebuildTodayModel,refreshTodayModel} from '@/lib/server/todayProjection'
 import {getOperationalOrders} from '@/lib/server/operationalOrders';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {readLiveOrderCard} from '@/lib/server/orderCardRead';
-import {changeOrderPromisedDueDateAction} from '@/app/actions/orders.actions';
+import {changeOrderPromisedDueDateAction,readOfficeHomeModelAction} from '@/app/actions/orders.actions';
 import {getComplaints} from '@/app/actions/complaints.actions';
 import {getQuoteFollowupsForTodayAction} from '@/app/actions/quotes.actions';
 import {readTodayDashboard,todayDashboardListKinds} from '@/lib/server/todayDashboard';
@@ -135,6 +135,62 @@ it('uses fresh background firm settings after the real RSC cache already read th
    expect(await refreshTodayModel(tenant)).toMatchObject({code:'OK',built:1,stale:0});
    expect(await sql`SELECT payload->'company'->>'companyName' AS name FROM private.today_source_v1 WHERE tenant_id=${tenant} AND kind='quelle:fundament.firma'`).toEqual([{name:'TEST current background sender'}]);
   }finally{internals.A=previous;}
+ });
+});
+
+it('OW-9a shows the prepared day before reading changed order actions for the first view',async()=>{
+ const order=await readyInvoiceOrder('TEST OW-9a vorbereiteter Tag','shipping');
+ expect((await rebuildTodayModel(tenant)).code).toBe('OK');
+ const changed=await withSession(full,()=>changeOrderPromisedDueDateAction({
+  orderId:order.orderId,expectedVersion:order.version,dueDate:'2027-07-23',
+  reason:'TEST OW-9a Termin geändert',clientEventId:globalThis.crypto.randomUUID(),
+ }));
+ expect(changed.code).toBe('OK');
+ // Isolated TEST boundary: force the existing invoice source behind its snapshot.
+ const dirtyMoney=await sql`UPDATE private.today_source_v1 SET source_seq=source_seq+1
+  WHERE tenant_id=${tenant} AND kind='quelle:accounting.geld' AND source_id='*' RETURNING source_id`;
+ expect(dirtyMoney).toEqual([{source_id:'*'}]);
+
+ const first=await withSession(full,()=>readOfficeHomeModelAction({deferLive:true}));
+ expect(first).toMatchObject({
+  modelRead:{source:'modell',pending:true,deferredReads:true,preparedAt:expect.any(String)},
+  dashboard:{
+   orderActions:{code:'SOURCE_INCOMPLETE',missingOrderIds:expect.arrayContaining([order.orderId])},
+   invoiceMoney:{code:'SOURCE_INCOMPLETE'},
+  },
+ });
+ if(!('dashboard'in first))throw Error('TEST_PREPARED_DAY_REQUIRED');
+ const built=await sql`SELECT built_at::text AS built_at FROM private.today_source_v1
+  WHERE tenant_id=${tenant} AND built_at IS NOT NULL`;
+ expect(built.map(row=>new Date(String(row.built_at)).toISOString())).toContain(first.modelRead?.preparedAt);
+
+ const updated=await withSession(full,()=>readOfficeHomeModelAction());
+ if(!('dashboard'in updated)||!updated.dashboard.orderActions)throw Error('TEST_ORDER_ACTIONS_REQUIRED');
+ expect(updated.modelRead?.deferredReads).toBeUndefined();
+ expect(updated.dashboard.invoiceMoney).toMatchObject({code:'OK'});
+ expect(updated.dashboard.orderActions.missingOrderIds).not.toContain(order.orderId);
+ expect(updated.dashboard.orderActions.rows).toEqual(expect.arrayContaining([expect.objectContaining({orderId:order.orderId})]));
+});
+
+it('OW-9a keeps the real order list available when the live mode defers its details',async()=>{
+ const order=await readyInvoiceOrder('TEST OW-9a Live-Erstblick','shipping');
+ await withRestoredTestSource({label:'TEST forced live mode',read:async()=>{
+  const [settings]=await sql`SELECT today_read_source FROM public.company_settings WHERE tenant_id=${tenant}`;
+  if(!settings)throw Error('TEST_COMPANY_REQUIRED');
+  return String(settings.today_read_source);
+ },restore:async source=>{await sql`UPDATE public.company_settings SET today_read_source=${source} WHERE tenant_id=${tenant}`;}},async()=>{
+  await sql`UPDATE public.company_settings SET today_read_source='live' WHERE tenant_id=${tenant}`;
+  const first=await withSession(full,()=>readOfficeHomeModelAction({deferLive:true}));
+  expect(first).toMatchObject({kind:'data',projection:{orders:expect.arrayContaining([expect.objectContaining({id:order.orderId})])},
+   modelRead:{source:'live',pending:true,incomplete:true,deferredReads:true},
+   dashboard:{orderActions:{code:'SOURCE_INCOMPLETE',missingOrderIds:expect.arrayContaining([order.orderId])},invoiceMoney:{code:'SOURCE_INCOMPLETE'}},
+  });
+  if(!('dashboard'in first))throw Error('TEST_LIVE_DAY_REQUIRED');
+  expect(first.modelRead?.preparedAt).toBeUndefined();
+  const later=await withSession(full,()=>readOfficeHomeModelAction());
+  expect(later).toMatchObject({modelRead:{source:'live',pending:false},
+   dashboard:{orderActions:{rows:expect.arrayContaining([expect.objectContaining({orderId:order.orderId})])},invoiceMoney:{code:'OK'}},
+  });
  });
 });
 
