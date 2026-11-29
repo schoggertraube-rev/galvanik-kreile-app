@@ -1,5 +1,14 @@
 [
   {
+    "datum": "2026-11-29",
+    "pr": 398,
+    "seite": "rechnungen",
+    "ziel": "/buchhaltung/rechnungen",
+    "punkte": [
+      "Eine versendete oder noch laufende Rechnungsmail sperrt die Papierübergabe. So erhält dein Kunde die Rechnung nur einmal."
+    ]
+  },
+  {
     "datum": "2026-11-28",
     "pr": 373,
     "seite": "auftraege",
