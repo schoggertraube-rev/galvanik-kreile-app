@@ -54,6 +54,7 @@ import {ComplaintPanel} from '@/modules/orders/public';
 import {getComplaints} from '@/app/actions/complaints.actions';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
+import { manualShipmentStorageKey } from "@/lib/offline/logoutReadState";
 import { useOverlayStore } from "@/lib/overlayStore";
 import type {
   ExtraWorkMasterData,
@@ -1039,8 +1040,11 @@ export function OrderCardAppAdapter({
   }, [orderId]);
 
   const sendManualShipment = useCallback<ManualShippingPort["send"]>(async (input, agreement) => {
-    const key = JSON.stringify([orderId, input.trackingNumber, agreement?.id, agreement?.version, agreement?.type]);
-    const storageKey = "karte:versand-vorgang:" + orderId;
+    const storageKey = manualShipmentStorageKey(orderId, offlineScope);
+    const unavailable = { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable } as const;
+    if (authStatus !== "authenticated" || !storageKey) return unavailable;
+    const sameLogin = () => manualShipmentStorageKey(orderId, offlineScope) === storageKey;
+    const key = JSON.stringify([storageKey, input.trackingNumber, agreement?.id, agreement?.version, agreement?.type]);
     const noResponse = (startedOnline: boolean) => ({
       code: "ERROR" as const,
       message: startedOnline ? ORDER_CARD_NETWORK_COPY.unknown : ORDER_CARD_NETWORK_COPY.notSent,
@@ -1060,7 +1064,7 @@ export function OrderCardAppAdapter({
       };
       pendingManualShipment.current = pending;
       const retain = (starting = false) => {
-        if (pendingManualShipment.current !== pending) return;
+        if (pendingManualShipment.current !== pending || !sameLogin()) return;
         try {
           const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as PendingManualShipment | null;
           if (starting || saved?.trackingClientEventId === pending.trackingClientEventId) {
@@ -1089,6 +1093,7 @@ export function OrderCardAppAdapter({
           allowFormatMismatch: started.allowFormatMismatch,
           clientEventId: pending.trackingClientEventId,
         }));
+        if (!sameLogin()) { finish(); return unavailable; }
         if (!saved) return noResponse(startedOnline);
         if (saved.code !== "OK") {
           const format = "reason" in saved && saved.reason === "TRACKING_FORMAT_CONFIRMATION_REQUIRED";
@@ -1101,6 +1106,7 @@ export function OrderCardAppAdapter({
 
       if (!pending.confirmation) {
         const fresh = await readManualShipment();
+        if (!sameLogin()) { finish(); return unavailable; }
         if (fresh.code !== "OK") return fresh;
         const group = fresh.data.shipmentGroups.find((candidate) =>
           candidate.members.some((row) => row.shipmentId === pending.shipmentId && row.orderId === orderId),
@@ -1137,6 +1143,7 @@ export function OrderCardAppAdapter({
 
       if (pending.confirmation === "order") {
         const completed = await onRecordGoodsOut("versand", agreement);
+        if (!sameLogin()) { finish(); return unavailable; }
         if (!completed) return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
         finish();
         return { code: "OK", completed };
@@ -1145,6 +1152,7 @@ export function OrderCardAppAdapter({
       const confirmation = pending.confirmation;
       const startedOnline = readServerReachability();
       const result = await submit(() => recordGoodsOutAction(confirmation));
+      if (!sameLogin()) { finish(); return unavailable; }
       if (!result) return noResponse(startedOnline);
       if (result.code !== "OK") {
         if (result.code === "CONFLICT" || result.code === "VALIDATION_ERROR") finish();
@@ -1155,9 +1163,9 @@ export function OrderCardAppAdapter({
       await load(true);
       return { code: "OK", completed };
     } catch {
-      return { code: "ERROR", message: SHIPMENT_GROUP_COPY.unavailable };
+      return unavailable;
     }
-  }, [load, onRecordGoodsOut, orderId, readManualShipment, submit]);
+  }, [authStatus, load, offlineScope, onRecordGoodsOut, orderId, readManualShipment, submit]);
 
   const onSaveContent = useCallback(async (input: Parameters<NonNullable<OrderCardActionPorts["onSaveContent"]>>[0]) => {
     if (!snapshot) return;

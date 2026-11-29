@@ -17,6 +17,7 @@ const ports = vi.hoisted(() => ({
   readShipping: vi.fn(),
   recordGoodsOut: vi.fn(),
   shippingState: { storedTrackingNumber: null as string | null, expectedUpdatedAt: null as string | null, orderVersion: 1 },
+  shippingPartition: null as string | null,
   pendingItem: vi.fn(),
   offlineEnabled: false,
   readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
@@ -25,7 +26,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => ({
     canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true,
-    status: "authenticated", offlineScope: ports.offlineEnabled ? "TEST-WERKSTATT" : null, offline24h: ports.offlineEnabled,
+    status: "authenticated", offlineScope: ports.offlineEnabled ? "TEST-WERKSTATT" : ports.shippingPartition, offline24h: ports.offlineEnabled,
   }),
 }));
 vi.mock("@/app/actions/catalog.actions", () => ({ getActiveCatalogAction: async () => ({ code: "OK", services: [] }) }));
@@ -79,6 +80,15 @@ vi.mock("@/modules/orders/public", () => ({
 }));
 
 const orderId = "TEST-LIEFERSCHEIN";
+const shippingPartition = "a".repeat(64);
+const firstShippingLogin = "b".repeat(64);
+function openShippingLogin(loginScope = firstShippingLogin) {
+  ports.shippingPartition = shippingPartition;
+  Object.assign(document.documentElement.dataset, {
+    authStatus: "authenticated", offlineScope: shippingPartition, offlineLoginScope: loginScope,
+  });
+}
+
 function openCard(followingVersion = 1) {
   const response = (version: number) => ({ code: "OK", data: {
     card: { id: orderId, orderNumber: "TEST-1", version, station: "wareneingang", dueAt: "2026-12-01", items: [] },
@@ -94,7 +104,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   ports.offlineEnabled = false;
+  ports.shippingPartition = null;
   ports.shippingState = { storedTrackingNumber: null, expectedUpdatedAt: null, orderVersion: 1 };
+  const state = document.documentElement.dataset;
+  delete state.authStatus;
+  delete state.offlineScope;
+  delete state.offlineLoginScope;
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
@@ -142,6 +157,7 @@ it("dupliziert nach einer verlorenen Antwort mit derselben Kennung", async () =>
 });
 
 it("verwendet nach Netzabbruch dieselben Kennungen für Sendungsnummer und Versand", async () => {
+  openShippingLogin();
   vi.stubGlobal("crypto", webcrypto);
   ports.saveTracking.mockRejectedValueOnce(new TypeError("TEST Netzabbruch")).mockResolvedValueOnce({ code: "OK" });
   ports.readShipping.mockResolvedValue({ code: "OK", data: {
@@ -171,6 +187,39 @@ it("verwendet nach Netzabbruch dieselben Kennungen für Sendungsnummer und Versa
   await waitFor(() => expect(ports.recordGoodsOut).toHaveBeenCalledTimes(2));
   expect(ports.recordGoodsOut.mock.calls[1][0]).toEqual(handover);
   expect(ports.saveTracking).toHaveBeenCalledTimes(2);
+});
+
+it("verwendet nach einer neuen Anmeldung keinen Versandvorgang der vorherigen Anmeldung", async () => {
+  openShippingLogin();
+  ports.saveTracking.mockRejectedValue(new TypeError("TEST Netzabbruch"));
+  const previous = openCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  const firstId = ports.saveTracking.mock.calls[0][0].clientEventId;
+  expect(sessionStorage.getItem(`karte:versand-vorgang:${shippingPartition}:${firstShippingLogin}:${orderId}`)).toContain(firstId);
+  previous.unmount();
+
+  openShippingLogin("c".repeat(64));
+  openCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  expect(ports.saveTracking.mock.calls[1][0].clientEventId).not.toBe(firstId);
+  expect(ports.recordGoodsOut).not.toHaveBeenCalled();
+});
+
+it("setzt einen verspäteten Versand nach einem Anmeldewechsel nicht fort", async () => {
+  openShippingLogin();
+  const tracking = Promise.withResolvers<unknown>();
+  ports.saveTracking.mockImplementationOnce(() => tracking.promise);
+  openCard();
+  fireEvent.click(await screen.findByRole("button", { name: "Versenden" }));
+  await waitFor(() => expect(ports.saveTracking).toHaveBeenCalledOnce());
+
+  openShippingLogin("c".repeat(64));
+  await act(async () => tracking.resolve({ code: "OK" }));
+  expect(ports.readShipping).not.toHaveBeenCalled();
+  expect(ports.recordGoodsOut).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(`karte:versand-vorgang:${shippingPartition}:${firstShippingLogin}:${orderId}`)).toBeNull();
 });
 
 it.each([
