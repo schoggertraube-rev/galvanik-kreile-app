@@ -13,11 +13,11 @@ import {prepareIntakeFileAction,finishIntakeFileAction,getIncomingInvoiceAction,
 const replayUrl=process.env.DATABASE_URL;
 if(!replayUrl||replayUrl!==process.env.H18_EXPECTED_DATABASE_URL||new URL(replayUrl).hostname!=='127.0.0.1')throw Error('TEST_S21_FINANCIAL_DEDICATED_LOOPBACK_REQUIRED');
 
-it('bookkeeping with original access adopts the real supplier invoice IBAN atomically; customer payment changes stay forbidden',async()=>{
+it('bookkeeping with original and payment access adopts the real supplier invoice IBAN atomically; customer payment changes stay forbidden',async()=>{
  const created=await withSession(full,()=>createCustomerAction({clientEventId:randomUUID(),customerType:'lieferant',companyName:'TEST Invoice bank supplier',country:'DE'}));
  if(created.code!=='OK')throw Error('TEST_BANK_SUPPLIER_CREATE:'+created.code);
  const customerId=created.receipt.customerId,bookkeeping=await createFixture(['buchhaltung']);
- const originalBookkeeper=await createFixture(['buchhaltung','eingang']);
+ const originalBookkeeper=await createFixture(['buchhaltung','eingang','zahlungen']);
  const bytes=Buffer.from(await renderToBuffer(createElement(Document,null,createElement(Page,null,createElement(Text,null,'TEST Lieferantenrechnung 119,00 EUR')))));
  const itemId=randomUUID(),fileId=randomUUID(),sha256=createHash('sha256').update(bytes).digest('hex');
  const grant=await withSession(full,()=>prepareIntakeFileAction({itemId,fileId,name:'TEST-Lieferantenrechnung.pdf',mime:'application/pdf',bytes:bytes.length,sha256,captureOrigin:'dokument'}));
