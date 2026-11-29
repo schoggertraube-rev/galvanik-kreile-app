@@ -47,9 +47,9 @@ vi.mock("@/lib/offline/privateReadCache", () => ({
 }));
 
 const activeUsers = [
-  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", shortCode: "R", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", shortCode: "P", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-gregor-handle", fullName: "Gregor", shortCode: "G", designation: "Wartung", role: "developer" as const, emailLoginAvailable: true },
+  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
+  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
+  { loginHandle: "synthetic-gregor-handle", fullName: "Gregor", designation: "Wartung", role: "developer" as const, emailLoginAvailable: true },
 ];
 
 async function readStartElement() {
@@ -203,7 +203,6 @@ describe("StartPage product actor boundary", () => {
   it('keeps one active group and focuses a person on another group by keyboard', async () => {
     const people = Array.from({ length: 20 }, (_, index) => ({
       ...activeUsers[0], fullName: index === 19 ? "Zeno TEST" : `TEST Person ${index}`, loginHandle: `synthetic-roster-${index}`,
-      shortCode: `A${index}`,
     }));
     ports.readActiveStartUsers.mockResolvedValue({ code: 'OK', users: people, skipped: 0 });
     render(await StartPage());
@@ -275,6 +274,32 @@ describe("StartPage product actor boundary", () => {
     ports.readActiveStartUsers.mockResolvedValue({ code: "OK", users: activeUsers, skipped: 2 });
     render(await StartPage());
     expect(screen.getByRole("status")).toHaveTextContent("2 Logins sind ausgeblendet, weil Angaben fehlen. Die Wartung ergänzt sie in den Einstellungen.");
+  });
+
+  it.each([0, 2])("opens the existing email form for a successful empty handset list (%i hidden)", async (skipped) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    ports.readActiveStartUsers.mockResolvedValue({ code: 'OK', users: [], skipped });
+    const element = await readStartElement();
+    expect(element.props).toMatchObject({ loginUnavailable: false, skippedLogins: skipped });
+    render(element);
+    fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+    const choices = within(screen.getByRole('dialog'));
+    expect(choices.getByRole('status')).toHaveTextContent(`${skipped} Logins sind ausgeblendet`);
+    fireEvent.click(choices.getByRole('button', { name: 'Mit E-Mail anmelden' }));
+    expect(screen.getByLabelText('E-Mail')).toBeEnabled();
+  });
+
+  it("keeps email unavailable in the handset picker when the server cannot read the list", async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    ports.readActiveStartUsers.mockResolvedValue({ code: 'UNAVAILABLE' });
+    render(await StartPage());
+    fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+    const choices = within(screen.getByRole('dialog'));
+    expect(choices.getByRole('status')).toHaveTextContent('Die Anmeldung ist gerade nicht erreichbar');
+    const button = choices.getByRole('button', { name: 'Mit E-Mail anmelden' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(screen.queryByLabelText('E-Mail')).not.toBeInTheDocument();
   });
 
   it("fails closed and records a safe operational reference on an unexpected read error", async () => {

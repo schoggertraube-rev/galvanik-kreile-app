@@ -14,7 +14,7 @@ vi.mock('@/app/actions/auth',()=>({login:vi.fn()}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();ports.pin.mockClear();});
 it('shows the canonical storage warning while the PIN request still starts exactly once',async()=>{
  vi.stubGlobal('indexedDB',undefined);
- render(<StartScreenClient users={[{loginHandle:'TEST-synthetic-handle',fullName:'TEST storage',shortCode:'TS',designation:'TEST',role:'meister',emailLoginAvailable:false}]}/>);
+ render(<StartScreenClient users={[{loginHandle:'TEST-synthetic-handle',fullName:'TEST storage',designation:'TEST',role:'meister',emailLoginAvailable:false}]}/>);
  for(const digit of ['7','6','5','4'])fireEvent.keyDown(window,{key:digit});
  await waitFor(()=>expect(ports.pin).toHaveBeenCalledExactlyOnceWith('TEST-synthetic-handle','7654'));
  expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE_DEVICE_STATUS_COPY.unavailable);
@@ -24,10 +24,11 @@ it('shows the canonical storage warning while the PIN request still starts exact
 it.each(['G', 'G-1', 'G_1', 'G1000000'])('ignores the stored short code %s when selecting a person', async (shortCode) => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('indexedDB', undefined);
-  render(<StartScreenClient users={[{
+  const legacyUser = {
     loginHandle: 'TEST-mobile-handle', fullName: 'Mobil TEST', shortCode,
-    designation: 'TEST', role: 'werkstatt', emailLoginAvailable: false,
-  }]} />);
+    designation: 'TEST', role: 'werkstatt' as const, emailLoginAvailable: false,
+  };
+  render(<StartScreenClient users={[legacyUser]} />);
 
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));

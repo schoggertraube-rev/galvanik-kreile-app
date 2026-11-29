@@ -295,6 +295,7 @@ function StartContent({
 
   function submitEmail(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!interactive || loginUnavailable || emailPending) return;
     const formData = new FormData(event.currentTarget);
     const tablet = reportTabletInput();
     if (tablet) formData.set('tabletInput', tablet);
@@ -347,8 +348,10 @@ function StartContent({
             text={!selected ? PIN_LOGIN_COPY.personWaehlen : mobileSelection ? PIN_LOGIN_COPY.anderePerson : PIN_LOGIN_COPY.nichtDu(firstName(selected))}
             ton={selected ? "leise" : "haupt"} disabled={!interactive || pinPending}
             onClick={() => setPersonenauswahl(true)} /> : null}
-          {selected?.emailLoginAvailable ? <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" data-spec-id="login.email"
-            disabled={pinDisabled} onClick={() => setMode("email")} /> : null}
+          {selected?.emailLoginAvailable || !mobile && users.length === 0 && !loginUnavailable
+            ? <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" data-spec-id="login.email"
+                disabled={!interactive || loginUnavailable || pinPending} onClick={() => setMode("email")} />
+            : null}
         </div>
       </> : <form className={styles.emailForm} onSubmit={submitEmail}>
         <label htmlFor="email">E-Mail</label>
@@ -374,7 +377,7 @@ function StartContent({
               text={firstName(user)} icon={<span className={styles.personenInitiale}>{firstName(user).charAt(0)}</span>}
               onClick={() => selectMobileUser(user.loginHandle)} />)}
           </div> : <>
-            <p role="status">{PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p>
+            <p role="status">{loginUnavailable ? PIN_LOGIN_COPY.nichtVerfuegbar : PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p>
             <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" disabled={!interactive || loginUnavailable}
               onClick={() => { setPersonenauswahl(false); setMode("email"); }} />
           </>}
