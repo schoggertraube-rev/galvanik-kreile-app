@@ -75,10 +75,33 @@ async function assertStartFits(start: Locator, control: Locator) {
 
 async function assertSheetFits(dialog: Locator) {
   await assertFullScreen(dialog);
+  await expect.poll(() => dialog.evaluate(element => {
+    const style = getComputedStyle(element);
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const pixel = sample.getContext("2d");
+    if (!pixel) throw new Error("TEST_BLATTFARBE_FEHLT");
+    pixel.fillStyle = style.backgroundColor;
+    pixel.fillRect(0, 0, 1, 1);
+    return {
+      opaque: style.opacity === "1" && pixel.getImageData(0, 0, 1, 1).data[3] / 255 >= 0.98,
+      settled: element.getAnimations().every(animation => animation.playState === "finished"),
+    };
+  })).toEqual({ opaque: true, settled: true });
   const close = dialog.locator("header").getByRole("button", { name: "Schließen", exact: true });
   await expect(close).toBeInViewport({ ratio: 1 });
   const left = await close.evaluate(button => button.getBoundingClientRect().left);
   expect(left).toBeGreaterThan((await geometry(dialog)).width / 2);
+}
+
+async function assertLowerSheetsCovered(dialog: Locator) {
+  expect(await dialog.evaluate(sheet => Array.from(document.querySelectorAll("dialog[open]")).every(below => {
+    if (below === sheet || below.hasAttribute("inert") || below.getClientRects().length === 0) return true;
+    const { top, left, right, bottom } = below.getBoundingClientRect();
+    const x = (Math.max(0, left) + Math.min(window.innerWidth, right)) / 2;
+    const y = (Math.max(0, top) + Math.min(window.innerHeight, bottom)) / 2;
+    return sheet.contains(document.elementFromPoint(x, y));
+  }))).toBe(true);
 }
 
 async function capture(page: Page, name: string) {
@@ -92,7 +115,8 @@ for (const [width, height, mobile] of [[390, 844, true], [360, 740, true], [844,
   test(`Start und Blätter bei ${width} × ${height}`, async ({ browser }) => {
     test.setTimeout(75_000);
     const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true,
-      viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
+      viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
+      reducedMotion: width === 390 ? "no-preference" : "reduce" });
     try {
       const page = await context.newPage();
       await page.goto("/start", { waitUntil: "domcontentloaded" });
@@ -136,6 +160,7 @@ for (const [width, height, mobile] of [[390, 844, true], [360, 740, true], [844,
       const sheet = page.getByRole("dialog", { name: "Was ist neu", exact: true });
       await expect(sheet).toHaveAttribute("data-r53-form", "blatt");
       await assertSheetFits(sheet);
+      await assertLowerSheetsCovered(sheet);
       await capture(page, "was-ist-neu");
     } finally {
       await context.close();
