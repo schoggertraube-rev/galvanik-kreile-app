@@ -168,3 +168,6 @@ export const FELDWAHL_COPY = {
   tastatur: 'Gerätetastatur', leeren: 'Leeren', uebernehmen: 'Wert übernehmen',
   plus: 'Um einen Schritt erhöhen', minus: 'Um einen Schritt verringern',
 } as const;
+export const WHAT_IS_NEW_COPY = {
+ unavailable:'Diese Neuerung ist bei dir noch nicht eingeschaltet.',
+} as const;
