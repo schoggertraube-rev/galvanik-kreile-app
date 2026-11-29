@@ -173,6 +173,8 @@
 
 @media (max-width: 600px) and (pointer: coarse), (max-width: 1023px) and (max-height: 519px) and (orientation: landscape) and (pointer: coarse) {
   .dialog[data-r53-form='blatt'] {
+    --r53-form-modal-tritt-opacity: var(--r53-form-voll);
+    background-color: #eef6f9;
     inset: var(--r53-form-visible-top, 0px) 0 auto;
     margin: 0;
     inline-size: 100%;
