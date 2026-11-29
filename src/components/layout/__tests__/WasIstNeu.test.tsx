@@ -44,7 +44,7 @@ describe('AP-NEU P52 reading marker and real navigation boundary',()=>{
   expect(vorher).toHaveFocus();
   fireEvent.click(oeffner);
   const dialog=screen.getByRole('dialog',{name:'Was ist neu'});
-  fireEvent.click(within(dialog).getAllByRole('button',{name:/^Schließen$/}).at(-1)!);
+  fireEvent.click(within(dialog).getByRole('button',{name:/^Schließen$/}));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(oeffner).toHaveFocus();
  });

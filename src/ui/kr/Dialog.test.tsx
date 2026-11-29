@@ -35,7 +35,9 @@ it('öffnet einen normalen Handy-Dialog als Blatt mit Schließknopf und Wischgri
   </Dialog></KrApp>);
   const dialog=screen.getByRole('dialog',{name:'Auftrag'});
   expect(dialog).toHaveAttribute('data-r53-form','blatt');
-  expect(within(dialog).getByRole('button',{name:'Schließen'})).toHaveFocus();
+  const schliessen=within(dialog).getByRole('button',{name:'Schließen'});
+  expect(schliessen).toHaveFocus();
+  expect(schliessen.closest('header')?.querySelectorAll('svg')).toHaveLength(1);
   const griff=dialog.getElementsByClassName(glasStile.griff)[0];
   expect(griff).toBeInstanceOf(HTMLElement);
   Object.defineProperty(griff,'setPointerCapture',{value:vi.fn()});

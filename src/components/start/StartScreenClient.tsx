@@ -379,7 +379,7 @@ function StartContent({
       </form>}
     </section>
     {mobile && personenauswahl && <KrApp geraet="handy" portal>
-      <Dialog titel={PIN_LOGIN_COPY.personenblatt} onSchliessen={() => setPersonenauswahl(false)}>
+      <Dialog titel={PIN_LOGIN_COPY.personenblatt} icon="users" onSchliessen={() => setPersonenauswahl(false)}>
         <div className={styles.personenwahl} role="presentation" onClick={(event) => {
           if (event.target === event.currentTarget) setPersonenauswahl(false);
         }}>
