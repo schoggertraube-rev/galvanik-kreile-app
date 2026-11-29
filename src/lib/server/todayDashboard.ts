@@ -896,7 +896,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   const model=await withTenantSavepoint(tx,nested=>readTodayModelInTransaction(nested,auth,calendar.today));
   if(model.code==='EMPTY')return {code:'EMPTY' as const,settings,tagQuellenPorts:ports.tagQuellen};
   // A command-invalidated row is never an authoritative snapshot, even when
-  // its previous build had status OK. Read that source through its live port.
+  // its previous build had status OK. The full read uses its live port.
   const mustReadLive=(kind:DashboardInput,id='*')=>{const row=model.rows.find(source=>source.kind===modelInputs[kind].kind&&source.sourceId===id);return row?.current!==true||row.status==='SOURCE_INCOMPLETE';};
   let deferredReads=false;
   const live=async<T>(kind:DashboardListInput,known:T,read:()=>Promise<T>,unqualified=false):Promise<T>=>{
@@ -959,7 +959,9 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
    return {orderId:order.id,result:{code:'UNAVAILABLE',message:PAGE_READ_COPY.sourceIncomplete}};
   });
   let batch:TodayDashboardSources['batch']=access.orders?{code:'OK',data:{rows:projectTodayOrderSources(auth,rawRows)}}:null;
-  const liveOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
+  const staleOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
+  if(deferLive&&staleOrderIds.length)deferredReads=true;
+  const liveOrderIds=deferLive?[]:staleOrderIds;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
    liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
    readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),

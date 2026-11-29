@@ -301,23 +301,26 @@ jobs:
             if ! git diff --quiet origin/main...HEAD -- e2e/handy-vollbild.real.spec.ts src/components/start/StartScreenClient.module.css src/ui/kr/design-final/GlasDialog.module.css; then
               echo "phone_viewport=true" >> "$GITHUB_OUTPUT"
             fi
+            if ! git diff --quiet origin/main...HEAD -- .github/workflows/quality.yml src/app/orders/OrderCardAppAdapter.tsx src/app/actions/eingang.actions.ts src/lib/server/commands/orderIntakeCommand.ts src/test/f1_order_intake.integration.test.ts; then
+              echo "order_intake_replay=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 24.18.0
           cache: npm
 
       - name: Install dependencies
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
         run: npm ci
 
       - name: Verify pinned Supabase CLI and immutable W4 source anchors before DB start
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -330,7 +333,7 @@ jobs:
           node scripts/quality/check-w4-cross-module-read-ports.mjs --check
 
       - name: Start isolated local Supabase stack (Postgres + Storage + Auth, BF-007)
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
         # War vorher "supabase db start" (nur Postgres-Container). BF-007 braucht die echte
         # Storage-REST-API (scripts/quality/f0-storage-http-tests.mjs) und liest deren Keys zur
         # Laufzeit aus "supabase status -o env" - dieser Befehl liefert API_URL/ANON_KEY/
@@ -342,7 +345,7 @@ jobs:
         run: ./node_modules/.bin/supabase start
 
       - name: Capture isolated local Supabase runtime credentials
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -360,6 +363,12 @@ jobs:
             echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
             echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
+
+      - name: F1.1 order intake after a lost response (blocking)
+        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.order_intake_replay == 'true'
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: npx vitest run src/test/f1_order_intake.integration.test.ts -t "should replay lost response" --maxWorkers=1 --no-file-parallelism
 
       # supabase start above applies every candidate migration on this isolated CI stack.
       # BF-008 runs before the historical resets below without resetting the running Storage stack.
@@ -926,7 +935,7 @@ jobs:
             test-results/path1-v5-shell-smoke/screens/a-browser-receipt.json
 
       - name: Stop isolated local Supabase
-        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
+        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true')
         run: ./node_modules/.bin/supabase stop --no-backup
 
   invoice-hybrid-validation:
