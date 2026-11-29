@@ -11,6 +11,8 @@ import { useHydrated } from "@/hooks/useHydrated";
 import {clearPrivateReadStateBeforeLogin} from '@/lib/offline/privateReadCache';
 import {PIN_LOGIN_COPY,OFFLINE_DEVICE_STATUS_COPY} from '@/ui/situationCatalog';
 import type { StartUserDto } from "@/lib/auth/userDtos";
+import { KrApp } from "@/ui/kr/AppShell";
+import { Dialog } from "@/ui/kr/Dialog";
 import { PinEingabe } from "@/ui/kr/PinEingabe";
 import { Glasknopf } from "@/ui/kr/design-final/Glasknopf";
 import styles from "./StartScreenClient.module.css";
@@ -29,6 +31,7 @@ function mobileLoginSnapshot() {
 }
 
 const firstName = (user: StartUserDto) => user.fullName.split(/\s+/)[0];
+const firstNameKey = (user: StartUserDto) => firstName(user).normalize("NFC").toLocaleLowerCase("de-DE");
 
 function greeting(hour: number) {
   if (hour <= 10) return "Guten Morgen";
@@ -54,8 +57,8 @@ function StartContent({
   const [rememberedHandle, setRememberedHandle] = useState<string | null>(null);
   const [groupCapacity, setGroupCapacity] = useState(4);
   const [groupAnchor, setGroupAnchor] = useState(0);
-  const [enterShortCode, setEnterShortCode] = useState(false);
-  const [shortCode, setShortCode] = useState("");
+  const [mobileHandle, setMobileHandle] = useState<string | null>(null);
+  const [personenauswahl, setPersonenauswahl] = useState(false);
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
@@ -70,16 +73,21 @@ function StartContent({
   const ignoreClickUntil = useRef(0);
   const lastWheel = useRef(-Infinity);
   const typedShortcut = useRef({ text: "", at: 0 });
-  const shortCodeRef = useRef<HTMLInputElement>(null);
   const remembered = users.find((user) => user.loginHandle === rememberedHandle);
-  const shortCodeRequired = mobile && (enterShortCode || !remembered);
-  const lookupCode = shortCode.trim();
-  const shortCodeMatches = shortCodeRequired && lookupCode
-    ? users.filter((user) => user.shortCode.trim().toUpperCase() === lookupCode)
-    : [];
+  const mobileSelection = users.find((user) => user.loginHandle === mobileHandle);
   const selected = mobile
-    ? (shortCodeRequired ? (shortCodeMatches.length === 1 ? shortCodeMatches[0] : undefined) : remembered)
+    ? mobileSelection ?? remembered
     : users.find((user) => user.loginHandle === selectedHandle) ?? users[0];
+  const firstNameCounts = new Map<string, number>();
+  if (mobile) {
+    for (const user of users) {
+      const key = firstNameKey(user);
+      firstNameCounts.set(key, (firstNameCounts.get(key) ?? 0) + 1);
+    }
+  }
+  const personLabel = (user: StartUserDto) => (firstNameCounts.get(firstNameKey(user)) ?? 0) > 1
+    ? user.fullName
+    : firstName(user);
   const selectedIndex = users.findIndex((user) => user.loginHandle === selected?.loginHandle);
   const groupStart = Math.floor(Math.min(groupAnchor, Math.max(0, users.length - 1)) / groupCapacity) * groupCapacity;
   const activeGroup = users.slice(groupStart, groupStart + groupCapacity);
@@ -133,18 +141,12 @@ function StartContent({
   }, [mobile, mode, users.length]);
 
   async function enterDigit(digit: string) {
-    if (pinDisabled || submittingRef.current || pin.length >= 4) return;
+    if (!selected || pinDisabled || submittingRef.current || pin.length >= 4) return;
     setShowServerMessage(false);
     if (message) setMessage(null);
     const nextPin = `${pin}${digit}`;
     setPin(nextPin);
     if (nextPin.length !== 4) return;
-    if (!selected) {
-      setMessage(PIN_LOGIN_COPY.kuerzelOderCodeFalsch);
-      setPin("");
-      shortCodeRef.current?.focus();
-      return;
-    }
     submittingRef.current = true;
     setPinPending(true);
     try {
@@ -191,12 +193,12 @@ function StartContent({
       setGroupAnchor(selectedIndex);
       focusPerson(selectedIndex);
     } else {
-      (shortCodeRef.current ?? codeRef.current)?.focus();
+      codeRef.current?.focus();
     }
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (mode !== "pin" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (mobile || mode !== "pin" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Escape") {
         event.preventDefault();
         resetPinFocus();
@@ -214,7 +216,7 @@ function StartContent({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mode]);
+  }, [mobile, mode]);
 
   function selectUser(loginHandle: string) {
     setSelectedHandle(loginHandle);
@@ -222,6 +224,13 @@ function StartContent({
     setMessage(null);
     setShowServerMessage(false);
     setMode("pin");
+  }
+
+  function selectMobileUser(loginHandle: string) {
+    setMobileHandle(loginHandle);
+    selectUser(loginHandle);
+    setPersonenauswahl(false);
+    window.requestAnimationFrame(() => codeRef.current?.focus());
   }
 
   function focusPerson(index: number) {
@@ -251,9 +260,9 @@ function StartContent({
         const time = performance.now();
         const previous = typedShortcut.current;
         const prefix = time - previous.at < 700 ? previous.text + letter : letter;
-        next = users.findIndex((user) => user.shortCode.toLocaleUpperCase("de-DE").startsWith(prefix));
+        next = users.findIndex((user) => firstName(user).toLocaleUpperCase("de-DE").startsWith(prefix));
         if (next < 0 && prefix !== letter) {
-          next = users.findIndex((user) => user.shortCode.toLocaleUpperCase("de-DE").startsWith(letter));
+          next = users.findIndex((user) => firstName(user).toLocaleUpperCase("de-DE").startsWith(letter));
           typedShortcut.current = { text: letter, at: time };
         } else {
           typedShortcut.current = { text: prefix, at: time };
@@ -297,6 +306,7 @@ function StartContent({
 
   function submitEmail(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!interactive || loginUnavailable || emailPending) return;
     const formData = new FormData(event.currentTarget);
     const tablet = reportTabletInput();
     if (tablet) formData.set('tabletInput', tablet);
@@ -309,11 +319,11 @@ function StartContent({
 
   const salutation = greeting(new Date().getHours());
   return <main className={styles.screen}>
-    <section className={styles.loginPanel} data-mode={mode} aria-labelledby="login-title">
+    <section className={styles.loginPanel} data-mode={mobile && !selected && mode === "pin" ? "person" : mode} aria-labelledby="login-title">
       <header className={styles.heading}>
         <Image className={styles.logo} src="/assets/logo/kreile-wordmark-skyline.svg" alt="Galvanik Kreile" width={260} height={102} priority unoptimized />
-        <h1 id="login-title">{mobile && !shortCodeRequired && remembered ? `${salutation}, ${firstName(remembered)}` : salutation}</h1>
-        {skippedLogins > 0 ? <p className={styles.error} role="status">{PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p> : null}
+        <h1 id="login-title">{mobile && mode === "pin" ? selected ? salutation + ", " + personLabel(selected) : PIN_LOGIN_COPY.willkommen : salutation}</h1>
+        {skippedLogins > 0 && (!mobile || selected) ? <p className={styles.error} role="status">{PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p> : null}
         {loginUnavailable ? <div className={styles.error} role="alert"><p>{PIN_LOGIN_COPY.nichtVerfuegbar}</p>{safeSupportReference ? <small>Referenz: {safeSupportReference}</small> : null}</div> : null}
       </header>
       {mode === "pin" ? <>
@@ -326,7 +336,7 @@ function StartContent({
             key={user.loginHandle}
             className={styles.person}
             knopfform="kreis"
-            bezeichnung={`${user.shortCode} ${firstName(user)}`}
+            bezeichnung={firstName(user)}
             title={firstName(user)}
             data-testid={`pin-user-card-${user.loginHandle}`}
             data-login-index={groupStart + index}
@@ -338,35 +348,21 @@ function StartContent({
               codeRef.current?.focus();
             }}
             disabled={pinDisabled}
-            icon={<span className={styles.personLabel}>{user.shortCode}<small>{firstName(user)}</small></span>}
+            icon={<span className={styles.personLabel}>{firstName(user).charAt(0)}<small>{firstName(user)}</small></span>}
           />)}
         </div> : null}
-        {shortCodeRequired ? <label className={styles.shortCode}>
-          {PIN_LOGIN_COPY.kuerzelLabel}
-          <input ref={shortCodeRef} value={shortCode} disabled={pinDisabled} autoComplete="username" autoCapitalize="characters" enterKeyHint="next"
-            spellCheck={false} onChange={(event) => {
-              setShortCode(event.target.value.toUpperCase());
-              setPin("");
-              setMessage(null);
-              setShowServerMessage(false);
-            }} onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              codeRef.current?.focus();
-            }} />
-        </label> : null}
-        <PinEingabe laenge={pin.length} meldung={message ?? serverMessage} gesperrt={pinDisabled} schuetteln={shaking}
-          punktRef={codeRef} tastaturTabIndex={-1} onZiffer={(digit) => void enterDigit(digit)} onLoeschen={removeDigit} />
+        {!mobile || selected ? <PinEingabe laenge={pin.length} meldung={message ?? serverMessage} gesperrt={pinDisabled} schuetteln={shaking}
+          punktRef={codeRef} tastaturTabIndex={-1} ohneBildschirmtastatur={mobile}
+          onZiffer={(digit) => void enterDigit(digit)} onLoeschen={removeDigit} /> : null}
         <div className={styles.options}>
-          {mobile && !shortCodeRequired && remembered ? <Glasknopf text={PIN_LOGIN_COPY.nichtDu(firstName(remembered))} ton="leise"
-            disabled={pinDisabled} onClick={() => {
-              setEnterShortCode(true);
-              setPin("");
-              setMessage(null);
-              window.requestAnimationFrame(() => shortCodeRef.current?.focus());
-            }} /> : null}
-          {selected?.emailLoginAvailable ? <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" data-spec-id="login.email"
-            disabled={pinDisabled} onClick={() => setMode("email")} /> : null}
+          {mobile ? <Glasknopf
+            text={!selected ? PIN_LOGIN_COPY.personWaehlen : mobileSelection ? PIN_LOGIN_COPY.anderePerson : PIN_LOGIN_COPY.nichtDu(firstName(selected))}
+            ton={selected ? "leise" : "haupt"} disabled={!interactive || pinPending}
+            onClick={() => setPersonenauswahl(true)} /> : null}
+          {selected?.emailLoginAvailable || !mobile && users.length === 0 && !loginUnavailable
+            ? <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" data-spec-id="login.email"
+                disabled={!interactive || loginUnavailable || pinPending} onClick={() => setMode("email")} />
+            : null}
         </div>
       </> : <form className={styles.emailForm} onSubmit={submitEmail}>
         <label htmlFor="email">E-Mail</label>
@@ -382,6 +378,23 @@ function StartContent({
         }} />
       </form>}
     </section>
+    {mobile && personenauswahl && <KrApp geraet="handy" portal>
+      <Dialog titel={PIN_LOGIN_COPY.personenblatt} onSchliessen={() => setPersonenauswahl(false)}>
+        <div className={styles.personenwahl} role="presentation" onClick={(event) => {
+          if (event.target === event.currentTarget) setPersonenauswahl(false);
+        }}>
+          {users.length > 0 ? <div className={styles.personenRaster}>
+            {users.map((user) => <Glasknopf key={user.loginHandle} className={styles.personenkachel}
+              text={personLabel(user)} icon={<span className={styles.personenInitiale}>{firstName(user).charAt(0)}</span>}
+              onClick={() => selectMobileUser(user.loginHandle)} />)}
+          </div> : <>
+            <p role="status">{loginUnavailable ? PIN_LOGIN_COPY.nichtVerfuegbar : PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p>
+            <Glasknopf text={PIN_LOGIN_COPY.mitEmail} ton="leise" disabled={!interactive || loginUnavailable}
+              onClick={() => { setPersonenauswahl(false); setMode("email"); }} />
+          </>}
+        </div>
+      </Dialog>
+    </KrApp>}
   </main>;
 }
 

@@ -25,7 +25,7 @@ export default async function StartPage() {
 
   try {
     const result = await readActiveStartUsers();
-    if (result.code !== "OK" || result.users.length === 0) {
+    if (result.code !== "OK") {
       loginUnavailable = true;
     } else {
       users = result.users;

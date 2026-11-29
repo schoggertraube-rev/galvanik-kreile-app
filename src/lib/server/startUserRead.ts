@@ -17,7 +17,6 @@ export async function readActiveStartUsers(): Promise<
       .select({
         id: appUsers.id,
         fullName: appUsers.fullName,
-        shortCode: appUsers.shortCode,
         designation: appUsers.designation,
         role: appUsers.role,
         pinHash: appUsers.pinHash,
@@ -36,11 +35,9 @@ export async function readActiveStartUsers(): Promise<
     const validRows = rows.filter((row) => {
       const emailLoginAvailable = Boolean(row.email?.trim() && row.areas.includes("wartung"));
       return row.fullName.trim()
-        && row.shortCode?.trim()
         && isAppRole(row.role)
         && (row.pinHash || emailLoginAvailable);
     });
-    if (validRows.length === 0) return { code: "UNAVAILABLE" };
     const skipped = rows.length - validRows.length;
     if (skipped > 0) console.warn(`Anmeldeliste: ${skipped} aktive Login-Zeile(n) wegen unvollständiger Angaben übersprungen.`);
 
@@ -50,7 +47,6 @@ export async function readActiveStartUsers(): Promise<
       users: validRows.map((row) => ({
         loginHandle: createPinLoginHandle(row.id),
         fullName: row.fullName,
-        shortCode: row.shortCode!,
         designation: row.designation?.trim() ?? "",
         role: row.role as StartUserDto["role"],
         emailLoginAvailable: Boolean(row.email?.trim() && row.areas.includes("wartung")),
