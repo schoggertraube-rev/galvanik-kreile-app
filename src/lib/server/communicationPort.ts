@@ -561,7 +561,14 @@ export async function sendCommunicationMail(
           }
         }
         if(input.document?.kind==='INVOICE'&&!canTransportInvoiceDocument(auth))return {available:false};
-        if((input.document||input.collectionReminder)&&(!input.beforePrepare||!await input.beforePrepare(tx,target.email)))return {available:false};
+        try{
+          if((input.document||input.collectionReminder)&&(!input.beforePrepare||!await input.beforePrepare(tx,target.email)))return {available:false};
+        }catch(error){
+          if(error instanceof InvoiceAlreadySent&&error.delivery==='manual_handover'){
+            return {available:false,handedOver:{number:error.number,sentOn:error.sentOn}};
+          }
+          throw error;
+        }
         if(!input.confirmedResend)return {available:true};
         const rows=await tx.execute<{id:string}>(sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,description,payload,status,user_id,client_event_id,correlation_id,event_schema_version,created_at)
           VALUES(${randomUUID()},${auth.tenantId},${target.orderId},'COMMUNICATION_MAIL_RESEND_CONFIRMED_V1','Versand unklar',${JSON.stringify({threadId:pending.threadId,originalRequestId:input.clientRequestId,intentHash,attempt:state[0].attempts+1,prepareActorId:pending.prepareActorId??auth.userId,clickedBy:auth.userId,reason:'nicht_im_postausgang_gefunden'})}::jsonb,'success',${auth.userId}::uuid,${randomUUID()}::uuid,${input.clientRequestId}::uuid,1,statement_timestamp() AT TIME ZONE 'UTC') RETURNING id`);
@@ -570,6 +577,7 @@ export async function sendCommunicationMail(
         if(changed.length!==1)throw Error('COMMUNICATION_RESEND_STATE_CHANGED');
         return {available:true,id:rows[0].id};
       });
+      if(confirmation.handedOver)return {code:'CONFLICT',message:INVOICE_DELIVERY_COPY.alreadyHandedOver(confirmation.handedOver.number,confirmation.handedOver.sentOn)};
       if(!confirmation.id)return {code:'CONFLICT',message:confirmation.canceled?MAIL_RESEND_COPY.canceled(confirmation.canceled):COLLECTION_REMINDER_COPY.unclear,...(confirmation.available?{resend:{requestId:input.clientRequestId,label:MAIL_RESEND_COPY.confirm(target.customerName)}}:{}),...('newPrepare'in confirmation&&confirmation.newPrepare?{newPrepare:confirmation.newPrepare}:{})};
       resendConfirmationId=confirmation.id;
     }else sentItemsEvidence=proof.data;
