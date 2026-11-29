@@ -136,7 +136,15 @@ export async function readIntakeInvoiceOriginals(
  const visible=files.filter(file=>canAccessInvoiceOriginal(auth,file,file.id===invoiceFileId));
  if(files.length>0&&(!visible.length||files.some(file=>file.id===selectedFileId)&&!visible.some(file=>file.id===selectedFileId)))
   return {code:'FORBIDDEN' as const,message:INCOMING_INVOICE_COPY.originalAccessMissing};
- return {code:'OK' as const,files:visible.map(({id,dateiname:name,mime,sha256})=>({id,name,mime,sha256}))};
+ return {
+  code:'OK' as const,
+  files:visible.map(({id,dateiname:name,mime,sha256})=>({id,name,mime,sha256})),
+  async countPdfPages(fileId:string) {
+   const file=visible.find(original=>original.id===fileId&&original.mime==='application/pdf');
+   if(!file)throw Error('INTAKE_INVOICE_PDF_NOT_VISIBLE');
+   return countInvoiceOriginalPages(auth.tenantId,file);
+  },
+ };
 }
 
 function originalStorage(){return createAdminClient().storage.from('scans');}
@@ -153,15 +161,17 @@ async function verifiedOriginalBytes(storage:ReturnType<typeof originalStorage>,
  return bytes;
 }
 
+async function countInvoiceOriginalPages(tenantId:string,file:OriginalStorageReference){
+ const bytes=await verifiedOriginalBytes(originalStorage(),tenantId,file);
+ const {PDFDocument}=await import('pdf-lib');
+ return (await PDFDocument.load(bytes,{updateMetadata:false})).getPageCount();
+}
+
 export async function readIntakeInvoicePageSource(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,fileId:string){
  const file=await readOriginalFileInTransaction(tx,auth,fileId,{savedReceiptOnly:true});
  if(!file||file.item_id!==itemId)return {code:'INVALID_FILE' as const};
  if(!canAccessInvoiceOriginal(auth,file))return {code:'FORBIDDEN' as const,message:INCOMING_INVOICE_COPY.originalAccessMissing};
- return {code:'OK' as const,mime:file.mime,dateiname:file.dateiname,async countPages(){
-  const bytes=await verifiedOriginalBytes(originalStorage(),auth.tenantId,file);
-  const {PDFDocument}=await import('pdf-lib');
-  return (await PDFDocument.load(bytes,{updateMetadata:false})).getPageCount();
- }};
+ return {code:'OK' as const,mime:file.mime,dateiname:file.dateiname,countPages:()=>countInvoiceOriginalPages(auth.tenantId,file)};
 }
 
 /** Classify the exact stored MIME without opening, signing or changing the file. */

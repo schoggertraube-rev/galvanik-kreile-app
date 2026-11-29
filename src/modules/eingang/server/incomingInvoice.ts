@@ -13,6 +13,7 @@ import {normaliseIban,type CustomerStoredProfile} from '@/modules/customers/publ
 import {writeIntakeNoteInTransaction} from './intakeCapture';
 import {gespeichertesBelegoriginal as invoiceOriginal,invoicePageFilter,readIntakeInvoiceOriginals,readIntakeInvoicePageSource,readSecuredIntakeMailOriginal} from './intakeOriginal';
 import {liesGetrenntenRechnungswiderspruch} from './invoiceOriginalAgreement';
+import {liesRechnungsbereiche} from './rechnungsbereiche';
 import {speichereErkennungskorrekturen,type Erkennungskorrektur} from './eingangsRegeln';
 import {EMPTY_INVOICE_FIELDS,invoiceCents,invoiceDecimal,invoiceDate,invoiceFieldErrors,invoiceFieldShape,invoiceTaxBreakdown,
  type IncomingInvoice,type InvoiceChangeInput,type InvoiceDuplicate,type InvoiceFailure,type InvoiceFields,
@@ -195,7 +196,7 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   if(directInvoice&&requestedFile&&(directInvoice.file_id!==requestedFile||!matchesInvoicePages(directInvoice,requestedPages)))
    reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
   const row=await source(tx,auth,directInvoice?.item_id??id);
-  const invoices=directInvoice?[]:await tx.execute<IncomingInvoice>(sql`SELECT ${columns} FROM public.supplier_invoice
+  const invoices=await tx.execute<IncomingInvoice>(sql`SELECT ${columns} FROM public.supplier_invoice
    WHERE tenant_id=${auth.tenantId} AND item_id=${row.id}::uuid ORDER BY erfasst_am,id`);
   const invoice=directInvoice??selectIntakeInvoice(invoices,row,requestedFile,requestedPages);
   const originalSource=await readIntakeInvoiceOriginals(tx,auth,row.id,invoice?.file_id??requestedFile,invoice?.file_id);
@@ -204,7 +205,7 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   if(requestedFile&&!originals.some(file=>file.id===requestedFile&&(!requestedPages||file.mime==='application/pdf')))
    reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
   const visibleFiles=new Set(originals.map(file=>file.id));
-  const rechnungen=!requestedFile&&invoices.length>1?invoices.filter(value=>visibleFiles.has(value.file_id)).map(value=>({
+  const rechnungen=!directInvoice&&!requestedFile&&invoices.length>1?invoices.filter(value=>visibleFiles.has(value.file_id)).map(value=>({
    id:value.id,nummerIntern:value.nummer_intern,fileId:value.file_id,pages:storedPages(value),brutto:value.brutto,status:value.zahlstatus,
   })):undefined;
   const primaryFileId=invoice?.file_id??requestedFile??originals[0]?.id??null;
@@ -241,7 +242,8 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   }
   const actorTrace=(await readIntakeActorTraces(tx,auth,[row.id],invoice?.id)).get(row.id);
   const mailOriginal=invoice&&row.channel==='mail'?await readSecuredIntakeMailOriginal(tx,auth,row.id):null;
-  const view:InvoiceView={actorTrace,supplierPrefill,taxRateWarning:taxRates(suggestions,fields.ust,invoice).warning?INCOMING_INVOICE_COPY.taxRateMismatch:null,item:{id:row.id,version:row.version,at:row.at,channel:row.channel,sender:row.sender},invoice,supplier:selected,originals:mailOriginal?[...originals,mailOriginal]:[...originals],fileId:primaryFileId,
+  const describedOriginals=await liesRechnungsbereiche(tx,auth.tenantId,row.id,originals,invoices,originalSource.countPdfPages);
+  const view:InvoiceView={actorTrace,supplierPrefill,taxRateWarning:taxRates(suggestions,fields.ust,invoice).warning?INCOMING_INVOICE_COPY.taxRateMismatch:null,item:{id:row.id,version:row.version,at:row.at,channel:row.channel,sender:row.sender},invoice,supplier:selected,originals:mailOriginal?[...describedOriginals,mailOriginal]:describedOriginals,fileId:primaryFileId,
    ...(rechnungen&&{rechnungen}),
    fields,uncertain:invoice?0:suggestions.filter(value=>value.sicherheit!=='sicher'&&!value.verified).length,conflict:supplierConflict,duplicate:await duplicate(tx,auth,fields,invoice?.id)};
   return {code:'OK' as const,view};
