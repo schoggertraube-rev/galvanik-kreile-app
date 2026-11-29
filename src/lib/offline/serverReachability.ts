@@ -5,6 +5,8 @@ const listeners=new Set<()=>void>();
 let reachable=true;
 let owners=0;
 let stop:(()=>void)|undefined;
+let markUnavailable:(()=>void)|undefined;
+export function reportServerUnavailable(){markUnavailable?.();}
 export function readServerReachability(){return typeof navigator==='undefined'||navigator.onLine&&(owners===0||reachable);}
 export function subscribeServerReachability(listener:()=>void){
  listeners.add(listener);window.addEventListener('online',listener);window.addEventListener('offline',listener);
@@ -29,6 +31,7 @@ export function installServerReachability(){
   const publish=()=>listeners.forEach(listener=>listener());
   const schedule=()=>{if(!disposed&&!reachable&&!timer)timer=setTimeout(()=>{timer=undefined;void heartbeat();},30_000);};
   const offline=()=>{if(disposed)return;if(reachable){reachable=false;publish();}schedule();};
+  markUnavailable=offline;
   async function observe(input:RequestInfo|URL,init?:RequestInit){
    const parent=init?.signal??(input instanceof Request?input.signal:null);
    // PL18:25: slow work is not failure. Do not replace its signal, body,
@@ -50,9 +53,8 @@ export function installServerReachability(){
    const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),8_000);
    try{
     const response=await original.call(window,'/api/offline/heartbeat',{method:'GET',cache:'no-store',credentials:'same-origin',signal:controller.signal});
-    // An expired login is still a confirmed server response (PL16:05).
-    // It must permit the existing PIN path, never grant authorization itself.
-    if(!disposed&&navigator.onLine&&(response.ok||[400,401,403,409,422].includes(response.status))){const changed=!reachable;reachable=true;if(timer){clearTimeout(timer);timer=undefined;}if(changed)publish();}
+    // Only the heartbeat's database acknowledgement restores reachability.
+    if(!disposed&&navigator.onLine&&response.status===204){const changed=!reachable;reachable=true;if(timer){clearTimeout(timer);timer=undefined;}if(changed)publish();}
     else offline();
    }catch{offline();reportProtocolClientError('OFFLINE_HEARTBEAT_UNAVAILABLE');}
    finally{clearTimeout(deadline);pinging=false;schedule();}
@@ -65,7 +67,7 @@ export function installServerReachability(){
   window.fetch=wrapped;
   window.addEventListener('offline',offline);window.addEventListener('online',browserOnline);
   if(!navigator.onLine)offline();else if(!reachable)void heartbeat();
-  stop=()=>{disposed=true;if(timer)clearTimeout(timer);window.removeEventListener('offline',offline);window.removeEventListener('online',browserOnline);if(window.fetch===wrapped)window.fetch=original;};
+  stop=()=>{disposed=true;markUnavailable=undefined;if(timer)clearTimeout(timer);window.removeEventListener('offline',offline);window.removeEventListener('online',browserOnline);if(window.fetch===wrapped)window.fetch=original;};
  }
  return()=>{owners--;if(owners===0){stop?.();stop=undefined;reachable=true;listeners.forEach(listener=>listener());}};
 }
