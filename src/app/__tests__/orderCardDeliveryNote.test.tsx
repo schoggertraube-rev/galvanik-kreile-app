@@ -10,17 +10,24 @@ const ports = vi.hoisted(() => ({
   dueDate: vi.fn(),
   content: vi.fn(),
   confirmPayment: vi.fn(),
+  finishItem: vi.fn(),
+  pendingItem: vi.fn(),
+  offlineEnabled: false,
   readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
-  usePermissions: () => ({ canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true }),
+  usePermissions: () => ({
+    canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true,
+    status: "authenticated", offlineScope: ports.offlineEnabled ? "TEST-WERKSTATT" : null, offline24h: ports.offlineEnabled,
+  }),
 }));
 vi.mock("@/app/actions/catalog.actions", () => ({ getActiveCatalogAction: async () => ({ code: "OK", services: [] }) }));
 vi.mock("@/app/actions/orders.actions", () => ({
   getLiveOrderCardAction: ports.load, getExtraWorkMasterDataAction: async () => ({ code: "FORBIDDEN" }),
   changeOrderPromisedDueDateAction: ports.dueDate,
   changeOrderContentAction: ports.content,
+  setOrderItemFinishedAction: ports.finishItem,
 }));
 vi.mock("@/app/actions/payments.actions", () => ({
   getOrderPaymentStateAction: ports.readPayment,
@@ -37,8 +44,11 @@ vi.mock("@/modules/logging/public", () => ({ reportProtocolClientError: vi.fn() 
 vi.mock("@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter", () => ({ useGalvanikHandoffAttachmentPorts: () => ({}) }));
 vi.mock("@/components/attachments/DomainAttachmentPanel", () => ({ DomainAttachmentPanel: () => null }));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: vi.fn() }));
-vi.mock("@/lib/offline/pendingStore", () => ({ capturePendingItemFinished: vi.fn() }));
-vi.mock("@/lib/offline/devicePortRead", () => ({}));
+vi.mock("@/lib/offline/pendingStore", () => ({ capturePendingItemFinished: ports.pendingItem }));
+vi.mock("@/lib/offline/devicePortRead", () => ({
+  captureDeviceReadFence: vi.fn().mockResolvedValue(null),
+  retainDevicePortResponse: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/offline/workshopRejectionContract", () => ({}));
 vi.mock("@/components/communication/CommunicationPanel", () => ({ CommunicationPanel: () => null }));
 vi.mock("@/modules/orders/public", () => ({
@@ -49,6 +59,7 @@ vi.mock("@/modules/orders/public", () => ({
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onChangeDueDate?.("2026-12-03", "TEST")}>Termin speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onConfirmPayment("bar")}>Zahlung bestätigen</button>
+    <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>
     {state.card.payment.kind === "available" && <p>{state.card.payment.value.openAmountCents} Cent offen</p>}
   </>,
 }));
@@ -67,6 +78,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
+  ports.offlineEnabled = false;
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
@@ -148,4 +160,55 @@ it.each([false, true])("liest nach verspäteter Zahlungsantwort erneut (erste Ab
   expect(screen.getByText("0 Cent offen")).toBeVisible();
   expect(ports.confirmPayment).toHaveBeenCalledOnce();
   expect(ports.readPayment).toHaveBeenCalledTimes(3);
+});
+
+
+it("verwendet nach einer verspäteten Terminquittung die neu gelesene Fassung", async () => {
+  const late = Promise.withResolvers<{ code: string }>();
+  ports.dueDate.mockReturnValueOnce(late.promise).mockResolvedValueOnce({ code: "CONFLICT", message: "TEST" });
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  const previous = ports.dueDate.mock.calls[0][0];
+  const storageKey = "karte:due-date:" + orderId;
+  expect(sessionStorage.getItem(storageKey)).toContain(previous.clientEventId);
+
+  await act(async () => late.resolve({ code: "OK" }));
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+  await act(async () => fireEvent.click(button));
+  expect(ports.dueDate.mock.calls[1][0]).toMatchObject({ expectedVersion: 2 });
+  expect(ports.dueDate.mock.calls[1][0].clientEventId).not.toBe(previous.clientEventId);
+});
+
+it("gleicht den Auftrag nach einer verspäteten Leseantwort erneut ab", async () => {
+  const lateRead = Promise.withResolvers<unknown>();
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  ports.load.mockReturnValueOnce(lateRead.promise);
+  ports.dueDate.mockRejectedValueOnce(new TypeError("TEST Netzabbruch"));
+  vi.useFakeTimers();
+  await act(async () => fireEvent.click(button));
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(ports.load).toHaveBeenCalledTimes(2);
+  await act(async () => lateRead.resolve({ code: "OK" }));
+  expect(ports.load).toHaveBeenCalledTimes(3);
+});
+
+it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspätet ohne Netz scheitert", async () => {
+  ports.offlineEnabled = true;
+  ports.pendingItem.mockResolvedValueOnce({ code: "QUEUED" });
+  const late = Promise.withResolvers<unknown>();
+  ports.finishItem.mockReturnValueOnce(late.promise);
+  openCard();
+  const button = await screen.findByRole("button", { name: "Teil fertig melden" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(ports.pendingItem).not.toHaveBeenCalled();
+
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => late.reject(new TypeError("TEST Netzwerkfehler")));
+  expect(ports.pendingItem).toHaveBeenCalledExactlyOnceWith("TEST-WERKSTATT", true, ports.finishItem.mock.calls[0][0]);
 });

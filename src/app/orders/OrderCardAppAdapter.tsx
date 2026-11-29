@@ -105,17 +105,23 @@ class OrderCardLoadError extends Error {
 }
 
 const ORDER_CARD_RESPONSE_TIMEOUT_MS = 10_000;
+class OrderCardResponseTimeout extends Error {}
+
+type ConfirmedCardRequest = { key: string; clientEventId: string };
 
 async function waitForOrderCardResponse<T>(
   action: () => Promise<T>,
-  onLateSettlement?: () => void,
+  onLateSettlement?: (result: PromiseSettledResult<T>) => void | Promise<void>,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const response = Promise.resolve().then(action);
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error("ORDER_CARD_RESPONSE_TIMEOUT"));
-      if (onLateSettlement) void response.then(onLateSettlement, onLateSettlement);
+      reject(new OrderCardResponseTimeout());
+      if (onLateSettlement) void response.then(
+        (value) => onLateSettlement({ status: "fulfilled", value }),
+        (reason: unknown) => onLateSettlement({ status: "rejected", reason }),
+      );
     }, ORDER_CARD_RESPONSE_TIMEOUT_MS);
   });
   return await Promise.race([response, deadline]).finally(() => clearTimeout(timer));
@@ -124,9 +130,10 @@ async function waitForOrderCardResponse<T>(
 async function invokeOrderCardLoadStep<T>(
   code: OrderCardLoadCode,
   action: () => Promise<T>,
+  onLateRead?: () => void,
 ): Promise<T> {
   try {
-    return await waitForOrderCardResponse(action);
+    return await waitForOrderCardResponse(action, onLateRead);
   } catch {
     throw new OrderCardLoadError(code);
   }
@@ -374,7 +381,7 @@ export function OrderCardAppAdapter({
   const labelPrintInFlight = useRef(false);
   const deliveryNoteInFlight = useRef(false);
   const load = useCallback(
-    async (preserve = false): Promise<Snapshot | null> => {
+    async (preserve = false, onLateRead?: () => void): Promise<Snapshot | null> => {
       if (!preserve) setState({ kind: "loading" });
       if (!preserve) setFeedback({ kind: "idle", message: "" });
       try {
@@ -382,6 +389,7 @@ export function OrderCardAppAdapter({
         const result = await invokeOrderCardLoadStep(
           "ORDER_CARD_ACTION_FAILED",
           () => getLiveOrderCardAction({ orderId }),
+          onLateRead,
         );
         if (result.code !== "OK") {
           setSnapshot(null);
@@ -398,14 +406,17 @@ export function OrderCardAppAdapter({
           invokeOrderCardLoadStep(
             "ORDER_CARD_EXTRA_WORK_ACTION_FAILED",
             getExtraWorkMasterDataAction,
+            onLateRead,
           ),
           invokeOrderCardLoadStep(
             "ORDER_CARD_PAYMENT_ACTION_FAILED",
             () => getOrderPaymentStateAction({ orderId }),
+            onLateRead,
           ),
           invokeOrderCardLoadStep(
             "ORDER_CARD_CATALOG_ACTION_FAILED",
             getActiveCatalogAction,
+            onLateRead,
           ),
         ]);
         const context = paymentContext(paymentResult, card);
@@ -446,23 +457,37 @@ export function OrderCardAppAdapter({
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-  const interruption = useRef<{ pending: boolean; reloading: boolean } | null>(null);
-  const reloadAfterInterruption = useCallback(async () => {
+  const interruption = useRef<{
+    pending: boolean;
+    reloading: boolean;
+    confirmed: ConfirmedCardRequest[];
+  } | null>(null);
+  const reloadAfterInterruption = useCallback(async function reconcile() {
     const refresh = interruption.current;
     if (!refresh?.pending || refresh.reloading || !readServerReachability()) return;
     refresh.reloading = true;
     do {
       refresh.pending = false;
-      const loaded = await load(true);
+      const confirmed = refresh.confirmed.splice(0);
+      const loaded = await load(true, () => {
+        if (interruption.current !== refresh) return;
+        refresh.pending = true;
+        void reconcile();
+      });
+      if (loaded && interruption.current === refresh) {
+        for (const { key, clientEventId } of confirmed) forgetRequest(key, clientEventId);
+      } else {
+        refresh.confirmed.unshift(...confirmed);
+      }
       if (!refresh.pending) {
         refresh.pending = !loaded;
         break;
       }
     } while (interruption.current === refresh && readServerReachability());
     refresh.reloading = false;
-  }, [load]);
+  }, [forgetRequest, load]);
   useEffect(() => {
-    interruption.current = { pending: false, reloading: false };
+    interruption.current = { pending: false, reloading: false, confirmed: [] };
     const unsubscribe = subscribeServerReachability(() => void reloadAfterInterruption());
     return () => {
       interruption.current = null;
@@ -471,11 +496,16 @@ export function OrderCardAppAdapter({
   }, [reloadAfterInterruption]);
   const submit = useCallback(async <T,>(action: () => Promise<T>, options?: {
     operation?: "responsibility";
+    requestKeys?: readonly string[];
     afterWrite?: boolean;
     queueOffline?: () => Promise<void>;
   }): Promise<T | undefined> => {
     const operation = options?.operation;
     const refresh = interruption.current;
+    const sentRequests = options?.requestKeys?.flatMap((key) => {
+      const request = requests.current[orderId]?.[key];
+      return request ? [{ key, clientEventId: request.clientEventId }] : [];
+    }) ?? [];
     const requestReload = () => {
       if (!refresh || interruption.current !== refresh) return;
       refresh.pending = true;
@@ -491,16 +521,25 @@ export function OrderCardAppAdapter({
       return;
     }
     try {
-      return await waitForOrderCardResponse(action, requestReload);
+      return await waitForOrderCardResponse(action, async (result) => {
+        if (result.status === "rejected" && options?.queueOffline && !readServerReachability()) {
+          await options.queueOffline();
+          return;
+        }
+        if (refresh && result.status === "fulfilled" && result.value && typeof result.value === "object" &&
+            "code" in result.value && result.value.code === "OK") {
+          refresh.confirmed.push(...sentRequests);
+        }
+        requestReload();
+      });
     } catch (error) {
-      if (options?.queueOffline && !readServerReachability() &&
-          !(error instanceof Error && error.message === "ORDER_CARD_RESPONSE_TIMEOUT")) {
+      if (options?.queueOffline && !readServerReachability() && !(error instanceof OrderCardResponseTimeout)) {
         await options.queueOffline();
         return;
       }
       interrupted();
     }
-  }, [reloadAfterInterruption]);
+  }, [orderId, reloadAfterInterruption]);
   const fail = useCallback(
     async (result: { code: string; message: string;source?:InvoiceElectronicSourceLocation }, options?: { operation?: "responsibility"; requestKey?: string }) => {
       const { operation, requestKey } = options ?? {};
@@ -545,7 +584,7 @@ export function OrderCardAppAdapter({
     const correction={label:E_INVOICE_CORRECTION_COPY.action(target.orderNumber),reopen:target};
     setFeedback({kind:'submitting',message:E_INVOICE_CORRECTION_COPY.busy});
     try{
-      const result = await submit(() => reopenFrozenOrderAction({orderId:target.orderId,expectedVersion:target.expectedVersion,clientEventId,reason:E_INVOICE_CORRECTION_COPY.reason}));
+      const result = await submit(() => reopenFrozenOrderAction({orderId:target.orderId,expectedVersion:target.expectedVersion,clientEventId,reason:E_INVOICE_CORRECTION_COPY.reason}), { requestKeys: [key] });
       if (!result) return;
       if(result.code!=='OK'){setFeedback({kind:result.code==='CONFLICT'?'conflict':'error',code:result.code,message:result.message,correction});return;}
       const fresh=await load(true),receipt=result.receipt;
@@ -566,7 +605,7 @@ export function OrderCardAppAdapter({
     takeInFlight.current=true;setFeedback({kind:'submitting',message:ACTOR_COPY.saving,operation:'responsibility'});
     const request = requestId("responsibility", snapshot.card.version);
     try{
-      const result = await submit(() => assignOrderTaskAction({orderId,assigneeUserId:actors.currentLoginId,...request}), { operation: "responsibility" });
+      const result = await submit(() => assignOrderTaskAction({orderId,assigneeUserId:actors.currentLoginId,...request}), { operation: "responsibility", requestKeys: ["responsibility"] });
       if (!result) return;
       if(result.code!=='OK'){await fail(result, { operation: "responsibility", requestKey: "responsibility" });return;}
       await load(true);success('responsibility',{actorId:result.receipt.actorId,occurredAt:result.receipt.occurredAt,eventId:result.receipt.eventId,receiptId:result.receipt.assignmentStateId},ACTOR_COPY.taken);router.refresh();
@@ -579,7 +618,7 @@ export function OrderCardAppAdapter({
       message: "Liefertermin und Grund werden sicher gespeichert.",
     });
     const request = requestId("due-date", snapshot.card.version);
-    const result = await submit(() => changeOrderPromisedDueDateAction({ orderId, dueDate, reason, ...request }));
+    const result = await submit(() => changeOrderPromisedDueDateAction({ orderId, dueDate, reason, ...request }), { requestKeys: ["due-date"] });
     if (!result) return;
     if (result.code !== "OK") {
       await fail(result, { requestKey: "due-date" });
@@ -619,7 +658,7 @@ export function OrderCardAppAdapter({
     const result = await submit(() => transitionWareneingangToGalvanikAction({
       orderId,
       ...request,
-    }));
+    }), { requestKeys: ["handoff"] });
     if (!result) return;
     if (result.code !== "OK") {
       await fail(result, { requestKey: "handoff" });
@@ -669,7 +708,7 @@ export function OrderCardAppAdapter({
     const onAfterPrint = () => {
       void (async () => {
         try {
-          const result = await submit(() => recordOrderLabelPrintAction({ orderId, clientEventId }));
+          const result = await submit(() => recordOrderLabelPrintAction({ orderId, clientEventId }), { requestKeys: ["label"] });
           if (!result) return;
           if (result.code !== "OK") {
             await fail(result);
@@ -762,7 +801,7 @@ export function OrderCardAppAdapter({
       orderId,
       ...request,
       freezeId,
-    }));
+    }), { requestKeys: ["freeze", "freeze-id"] });
     if (!result) return;
     if (result.code !== "OK") {
       await fail(result, { requestKey: "freeze" });
@@ -817,7 +856,7 @@ export function OrderCardAppAdapter({
         orderId,
         ...priceRequest,
         prices,
-      }));
+      }), { requestKeys: ["invoice-prices"] });
       if (!priceResult) return;
       if (priceResult.code !== "OK") {
         await fail(priceResult, { requestKey: "invoice-prices" });
@@ -830,7 +869,7 @@ export function OrderCardAppAdapter({
     const result = await submit(() => issueInvoiceAction({
       orderId,
       ...request,
-    }));
+    }), { requestKeys: ["invoice"] });
     if (!result) return;
     if (result.code !== "OK") {
       if (prices.length > 0) await load(true);
@@ -882,7 +921,7 @@ export function OrderCardAppAdapter({
         method,
         ...request,
         expectedOpenAmountCents: invoice.openAmountCents,
-      }));
+      }), { requestKeys: ["payment"] });
       if (!result) return false;
       if (result.code !== "OK") {
         await fail(result, { requestKey: "payment" });
@@ -939,7 +978,7 @@ export function OrderCardAppAdapter({
             version: agreement.version,
           },
         } : {}),
-      }));
+      }), { requestKeys: ["goods-out"] });
       if (!result) return false;
       if (result.code !== "OK") {
         await fail(result, { requestKey: "goods-out" });
@@ -1065,7 +1104,7 @@ export function OrderCardAppAdapter({
     if (!snapshot) return;
     setFeedback({ kind: "submitting", message: "Auftragsinhalt wird sicher gespeichert." });
     const request = requestId("content", snapshot.card.version);
-    const result = await submit(() => changeOrderContentAction({ orderId, ...input, ...request }));
+    const result = await submit(() => changeOrderContentAction({ orderId, ...input, ...request }), { requestKeys: ["content"] });
     if (!result) return;
     if (result.code !== "OK") { await fail(result, { requestKey: "content" }); return; }
     const fresh = await load(true);
@@ -1116,7 +1155,7 @@ export function OrderCardAppAdapter({
       }catch{setFeedback({kind:'error',message:OFFLINE_ITEM_FINISHED_COPY.notSaved});}
     };
     if(!readServerReachability()){await queueOriginal();return;}
-    const result = await submit(() => setOrderItemFinishedAction({ orderId, itemId, ...request, finished }), { queueOffline: queueOriginal });
+    const result = await submit(() => setOrderItemFinishedAction({ orderId, itemId, ...request, finished }), { queueOffline: queueOriginal, requestKeys: [key] });
     if (!result) return;
     if (result.code !== "OK") { await fail(result, { requestKey: key }); return; }
     const fresh = await load(true);
