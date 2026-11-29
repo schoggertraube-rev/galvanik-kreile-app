@@ -84,8 +84,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sql.end({ timeout: 1 });
-  if (originalSecret === undefined) delete process.env.APP_SESSION_SECRET; else process.env.APP_SESSION_SECRET = originalSecret;
+  try {
+    await sql`UPDATE public.app_users SET active = false
+      WHERE tenant_id = ${KREILE_TENANT_SLUG} AND id = ${userId}::uuid`;
+  } finally {
+    await sql.end({ timeout: 1 });
+    if (originalSecret === undefined) delete process.env.APP_SESSION_SECRET; else process.env.APP_SESSION_SECRET = originalSecret;
+  }
 });
 
 describe("Path-1 P3 tenant search real database contract", () => {

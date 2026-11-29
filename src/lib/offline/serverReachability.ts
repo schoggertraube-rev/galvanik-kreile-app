@@ -5,6 +5,11 @@ const listeners=new Set<()=>void>();
 let reachable=true;
 let owners=0;
 let stop:(()=>void)|undefined;
+let checkHeartbeat:(()=>Promise<void>)|undefined;
+export async function verifyServerReachability(){
+ if(readServerReachability())await checkHeartbeat?.();
+ return readServerReachability();
+}
 export function readServerReachability(){return typeof navigator==='undefined'||navigator.onLine&&(owners===0||reachable);}
 export function subscribeServerReachability(listener:()=>void){
  listeners.add(listener);window.addEventListener('online',listener);window.addEventListener('offline',listener);
@@ -25,7 +30,8 @@ export function installServerReachability(){
  owners++;
  if(owners===1){
   const original=window.fetch;
-  let disposed=false,timer:ReturnType<typeof setTimeout>|undefined,pinging=false;
+  let disposed=false,timer:ReturnType<typeof setTimeout>|undefined;
+  let pendingHeartbeat:Promise<void>|undefined;
   const publish=()=>listeners.forEach(listener=>listener());
   const schedule=()=>{if(!disposed&&!reachable&&!timer)timer=setTimeout(()=>{timer=undefined;void heartbeat();},30_000);};
   const offline=()=>{if(disposed)return;if(reachable){reachable=false;publish();}schedule();};
@@ -42,20 +48,24 @@ export function installServerReachability(){
    finally{clearTimeout(deadline);}
   }
   async function heartbeat(){
-   if(disposed||pinging)return;
-   if(!navigator.onLine){offline();schedule();return;}
-   pinging=true;
+   if(disposed)return;
+   if(pendingHeartbeat)return pendingHeartbeat;
+   if(!navigator.onLine){offline();return;}
+   pendingHeartbeat=ping().finally(()=>{pendingHeartbeat=undefined;schedule();});
+   return pendingHeartbeat;
+  }
+  checkHeartbeat=heartbeat;
+  async function ping(){
    // Only this no-data health request owns a timeout. Its failure may change
    // the transport fact; it never cancels the application request that caused it.
    const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),8_000);
    try{
     const response=await original.call(window,'/api/offline/heartbeat',{method:'GET',cache:'no-store',credentials:'same-origin',signal:controller.signal});
-    // An expired login is still a confirmed server response (PL16:05).
-    // It must permit the existing PIN path, never grant authorization itself.
-    if(!disposed&&navigator.onLine&&(response.ok||[400,401,403,409,422].includes(response.status))){const changed=!reachable;reachable=true;if(timer){clearTimeout(timer);timer=undefined;}if(changed)publish();}
+    // Only the heartbeat's database acknowledgement restores reachability.
+    if(!disposed&&navigator.onLine&&response.status===204){const changed=!reachable;reachable=true;if(timer){clearTimeout(timer);timer=undefined;}if(changed)publish();}
     else offline();
    }catch{offline();reportProtocolClientError('OFFLINE_HEARTBEAT_UNAVAILABLE');}
-   finally{clearTimeout(deadline);pinging=false;schedule();}
+   finally{clearTimeout(deadline);}
   }
   const wrapped:typeof fetch=(input,init)=>{
    const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,window.location.href);
@@ -65,7 +75,7 @@ export function installServerReachability(){
   window.fetch=wrapped;
   window.addEventListener('offline',offline);window.addEventListener('online',browserOnline);
   if(!navigator.onLine)offline();else if(!reachable)void heartbeat();
-  stop=()=>{disposed=true;if(timer)clearTimeout(timer);window.removeEventListener('offline',offline);window.removeEventListener('online',browserOnline);if(window.fetch===wrapped)window.fetch=original;};
+  stop=()=>{disposed=true;checkHeartbeat=undefined;if(timer)clearTimeout(timer);window.removeEventListener('offline',offline);window.removeEventListener('online',browserOnline);if(window.fetch===wrapped)window.fetch=original;};
  }
  return()=>{owners--;if(owners===0){stop?.();stop=undefined;reachable=true;listeners.forEach(listener=>listener());}};
 }
