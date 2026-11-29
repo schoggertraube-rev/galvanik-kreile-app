@@ -31,6 +31,12 @@ export const EINGANG_VORSCHLAG_COPY={
 
 export const eingangCopy = {
   rechnungswiderspruch: 'PDF und XML widersprechen',
+  rechnungLieferantFest: (nummerIntern:string,status:string) =>
+    `Rechnung ${nummerIntern} ist ${status} – den Lieferanten änderst du nur an einer offenen oder unklaren Rechnung.`,
+  rechnungLieferantGesetzt: (name:string) => `Lieferant gesetzt · ${name}`,
+  rechnungAufgabeFehlt: 'Rechnungsaufgabe fehlt.',
+  rechnungIbanNurAmBeleg: (iban:string,lieferant:string) =>
+    `IBAN ${iban} steht nur an dieser Rechnung – bestätige sie telefonisch, dann übernimmt die App sie für ${lieferant}.`,
   rechnungSeitenBelegt: (von:number,bis:number,datei:string,nummerIntern:string) =>
     `Seite ${von}–${bis} von ${datei} gehört schon zu Rechnung ${nummerIntern}. Wähl die übrigen Seiten.`,
   rechnungDateiBelegt: (datei:string,nummerIntern:string) =>

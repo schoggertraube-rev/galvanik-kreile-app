@@ -70,11 +70,6 @@ export async function readLockedAssignmentSource(tx:PrivilegedTenantTransaction,
  await lockIntakeAssignment(tx,auth.tenantId);
  return source(tx,auth,itemId,true);
 }
-export async function recordInvoiceSupplierAssignment(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,row:Source,
- key:string,rechnungId:string,lieferantId:string){
- await event(tx,auth,row,key,'zugeordnet',{command:'rechnung.lieferant',rechnungId,lieferantId},
-  {version:row.version,customerId:row.kunde_id,rechnungId,lieferantId});
-}
 export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,value:AssignmentInput,readCustomer:CustomerReader,
  propagate=true,beleg?:{row:Source;rechnungId:string|null}):Promise<Exclude<AssignmentResult,AssignmentFailure>>{
    const row=beleg?.row??await readLockedAssignmentSource(tx,auth,value.itemId);
