@@ -7,6 +7,21 @@ import { CUSTOMER_FIELD_LABELS, EMPTY_CUSTOMER_FORM, invoiceCustomerCorrectionFi
 import { kundeVollstaendigkeit } from "../orderReadiness";
 import type { CustomerCardModel, CustomerFreeTextAgreementInput, UpdateCustomerInput } from "../server/types";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
+import { CUSTOMER_EDIT_COPY } from "@/ui/customersCopy";
+
+export type CustomerEditorSaveResult = {ok:true} | {
+  ok:false;
+  message:string;
+  code?:string;
+  conflict?:{fields:Array<keyof CustomerFormValue>; current:CustomerCardModel};
+};
+
+function updateFields(form:CustomerFormValue) {
+  const {customerType,salutation,handoverPreference,paymentTermDays,...fields}=form;
+  return {...fields,customerType:customerType as Exclude<CustomerFormValue["customerType"],"">,
+    salutation:salutation||null,handoverPreference:handoverPreference||null,
+    paymentTermDays:paymentTermDays?Number(paymentTermDays):null};
+}
 
 function initialForm(card: CustomerCardModel): CustomerFormValue {
   return {...EMPTY_CUSTOMER_FORM,customerType:card.type==="business"||card.type==="privat"||card.type==="lieferant"?card.type:"",
@@ -61,19 +76,19 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
   card:CustomerCardModel;canManageMoney:boolean;canManageSupplierBank?:boolean;canDecide?:boolean;missingFirst?:boolean;
   takeover?:unknown;
   onClose:()=>void;onSaved:(message:string)=>void;
-  onSave:(input:UpdateCustomerInput)=>Promise<{ok:true}|{ok:false;message:string}>;
+  onSave:(input:UpdateCustomerInput)=>Promise<CustomerEditorSaveResult>;
   checkAddress?:(input:CustomerAddressInput)=>Promise<{code:"OK";data:CustomerAddressResult}|{code:string;message:string}>;
 }) {
   const [initial]=useState(()=>({...transferState(card,takeover),agreements:initialAgreements(card,canManageMoney)}));
   const [invoiceCorrectionFields]=useState(()=>invoiceCustomerCorrectionFields(initial.value,takeover));
-  const baseline=initial.baseline;
-  const baselineAgreements=initial.agreements;
+  const [baseline,setBaseline]=useState(initial.baseline);
+  const [baselineAgreements,setBaselineAgreements]=useState(initial.agreements);
   const [value,setValue]=useState(initial.value);
   const [agreements,setAgreements]=useState<CustomerFreeTextAgreementInput[]>(baselineAgreements);
   const [showAgreementErrors,setShowAgreementErrors]=useState(false);
   const [priorityFields,setPriorityFields]=useState(()=>missingFirst ? kundeVollstaendigkeit({...initial.value,invoiceTermsEnabled:card.invoiceTermsEnabled},{geld:canManageMoney}).felder : []);
   const [proposals,setProposals]=useState(initial.proposals);
-  const [clientEventId]=useState(()=>crypto.randomUUID());
+  const lastAttempt=useRef<{id:string;inhalt:string}>(null);
   const [errors,setErrors]=useState<Partial<Record<keyof CustomerFormValue,string>>>({});
   const [busy,setBusy]=useState(false);
   const saving=useRef(false);
@@ -152,20 +167,42 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
     if(address?.blocked){setFailure(address.message);return;}
     if(readiness.fehlt.length&&!forcePartial){setPartialPrompt(true);return;}
     saving.current=true;setBusy(true);setFailure("");setPartialPrompt(false);setClosePrompt(false);
-    const {customerType,salutation,handoverPreference,paymentTermDays,paymentPreference,iban,...fields}=value;
-    const input:UpdateCustomerInput={...fields,clientEventId,customerId:card.id,customerType:customerType as Exclude<CustomerFormValue["customerType"],"">,
-      salutation:salutation||null,handoverPreference:handoverPreference||null,
-      ...(canManageMoney?{paymentPreference,paymentTermDays:paymentTermDays?Number(paymentTermDays):null}:{}),
-      ...(canManageMoney||canManageSupplierBank&&card.type==="lieferant"&&customerType==="lieferant"?{iban}:{}),
-      agreements};
+    const previousFields=updateFields(baseline),nextFields=updateFields(value);
+    const fields:NonNullable<UpdateCustomerInput["expected"]>={},expected:typeof fields={};
+    for(const field of Object.keys(nextFields) as Array<keyof typeof nextFields>) {
+      if (nextFields[field]===previousFields[field]) continue;
+      if ((field==="paymentPreference"||field==="paymentTermDays")&&!canManageMoney) continue;
+      if (field==="iban"&&!canManageMoney&&!(canManageSupplierBank&&card.type==="lieferant"&&value.customerType==="lieferant")) continue;
+      Object.assign(fields,{[field]:nextFields[field]});
+      Object.assign(expected,{[field]:previousFields[field]});
+    }
+    const request={...fields,customerId:card.id,customerType:nextFields.customerType,expected,...(agreementsChanged?{agreements}:{})};
+    const inhalt=JSON.stringify(request);
+    if(lastAttempt.current?.inhalt!==inhalt)lastAttempt.current={id:crypto.randomUUID(),inhalt};
 
     try {
-      const result=await onSave(input);
-      if(!result.ok){setFailure(`Nicht gespeichert · Eingaben sind noch da · ${result.message}`);return;}
+      const result=await onSave({...request,clientEventId:lastAttempt.current.id});
+      if(!result.ok){
+        if(result.conflict){
+          const {fields:conflicts,current}=result.conflict;
+          const latest=initialForm(current),merged={...latest};
+          for(const field of Object.keys(value) as Array<keyof CustomerFormValue>){
+            if(value[field]!==baseline[field]&&!conflicts.includes(field))Object.assign(merged,{[field]:value[field]});
+          }
+          setBaseline(latest);setValue(merged);setAddress(null);
+          setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.includes(field as keyof CustomerFormValue))));
+          if(!agreementsChanged){
+            const latestAgreements=initialAgreements(current,canManageMoney);
+            setBaselineAgreements(latestAgreements);setAgreements(latestAgreements);
+          }
+          setFailure(CUSTOMER_EDIT_COPY.kundeFeldGeaendert(conflicts.map(field=>CUSTOMER_FIELD_LABELS[field])));
+        }else setFailure(result.code==="UNAVAILABLE"?CUSTOMER_EDIT_COPY.kundeUnsicher:`Nicht gespeichert · Eingaben sind noch da · ${result.message}`);
+        return;
+      }
       onSaved(readiness.fehlt.length?"Kunde gespeichert · unvollständig":"Kunde gespeichert");
     } catch(error) {
       console.error("[CUSTOMER_UPDATE_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
-      setFailure("Nicht gespeichert · Eingaben sind noch da. Code: CUSTOMER_UPDATE_REQUEST_FAILED.");
+      setFailure(CUSTOMER_EDIT_COPY.kundeUnsicher);
     } finally {saving.current=false;setBusy(false);}
   };
   return <>

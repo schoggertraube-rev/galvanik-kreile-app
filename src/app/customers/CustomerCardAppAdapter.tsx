@@ -22,6 +22,8 @@ type Summary=Extract<Awaited<ReturnType<typeof getCustomerSummaryAction>>,{code:
 function toCard(c:Summary):CustomerCardModel {
   return {...c,type:c.customerType,contactPerson:c.contactPerson,address:c.street,notes:c.notes};
 }
+const customerCardRequestFailed="Kundenkarte konnte nicht sicher geladen werden. Code: CUSTOMER_CARD_REQUEST_FAILED.";
+
 export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,fallbackHref}:{customerId:string;takeover?:unknown;onOpenOrder?:(id:string)=>void;onClose?:()=>void;fallbackHref?:"/customers"}) {
   const router=useRouter();
   const storeOrder=useOverlayStore(state=>state.openOrder);
@@ -29,28 +31,37 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
   const {hasArea,offlineScope,offline24h}=usePermissions();
   const [resolvedId,mode]=customerId.split("#");
   const [state,setState]=useState<CustomerCardState>({kind:"loading"});
-  const load=useCallback(async():Promise<boolean>=>{
+  const load=useCallback(async(preserveCard=false):Promise<CustomerCardModel|null>=>{
     const readFence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
     const result=await getCustomerSummaryAction({customerId:resolvedId});
     if(result.code!=="OK"){
       const kind=result.code==="FORBIDDEN"||result.code==="UNAUTHENTICATED"?"denied":result.code==="NOT_FOUND"?"not-found":result.code==="VALIDATION_ERROR"?"conflict":"error";
-      setState({kind,message:result.message});return false;
+      if(!preserveCard)setState({kind,message:result.message});
+      return null;
     }
     if(offline24h&&offlineScope){if(result.data.nextActionRule&&result.cacheLoginScope)await retainDevicePortResponse(offlineScope,true,{port:'customer.u2',portVersion:1,objectId:resolvedId,serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:result.data.nextActionRule},readFence);else console.error('[OFFLINE_CUSTOMER_U2_SOURCE_INCOMPLETE]');}
-    setState({kind:"data",card:toCard(result.data)});
-    return true;
+    const card=toCard(result.data);
+    setState({kind:"data",card});
+    return card;
   },[resolvedId,offlineScope,offline24h]);
   useEffect(()=>{
     let active=true;
     const timer=window.setTimeout(()=>void load().catch(error=>{
       console.error("[CUSTOMER_CARD_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
-      if(active)setState({kind:"error",message:"Kundenkarte konnte nicht sicher geladen werden. Code: CUSTOMER_CARD_REQUEST_FAILED."});
+      if(active)setState({kind:"error",message:customerCardRequestFailed});
     }),0);
     return()=>{active=false;window.clearTimeout(timer)};
   },[load]);
   const save=async(input:UpdateCustomerInput)=>{
     const result=await updateCustomerAction(input);
-    if(result.code!=="OK")return {ok:false as const,message:result.message};
+    if(result.code!=="OK"){
+      if(result.code==="CONFLICT"&&"fields" in result&&result.fields){
+        const current=await load(true);
+        if(current)return {ok:false as const,message:result.message,conflict:{fields:result.fields,current}};
+        return {ok:false as const,message:customerCardRequestFailed};
+      }
+      return {ok:false as const,code:result.code,message:result.message};
+    }
     if(!await load())return {ok:false as const,message:"Die Änderung wurde geschrieben, die Ansicht konnte noch nicht sicher gelesen werden."};
     return {ok:true as const};
   };

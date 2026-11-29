@@ -12,6 +12,45 @@ const card: CustomerCardModel = {
 };
 
 describe("Customer card V2", () => {
+  it("sendet nur das geänderte Telefon und wiederholt denselben Inhalt mit derselben Kennung", async () => {
+    const save = vi.fn().mockResolvedValue({ok:false,code:"UNAVAILABLE",message:"TEST Verbindungsabbruch"});
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
+    async function submit(times:number){
+      fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+      const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+      if(partial)fireEvent.click(partial);
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(times));
+      await screen.findByText(/Ich weiß nicht sicher, ob gespeichert wurde/);
+    }
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
+    await submit(1);
+    const request={clientEventId:expect.any(String),customerId:card.id,customerType:"business",phone:"+49 711 5550189",expected:{phone:card.phone}};
+    expect(save).toHaveBeenNthCalledWith(1,request);
+    await submit(2);
+    expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]);
+    fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
+    await submit(3);
+    expect(save.mock.calls[2][0].clientEventId).not.toBe(save.mock.calls[1][0].clientEventId);
+  });
+
+  it("übernimmt die geänderte Straße und behält die eigene Telefonnummer im Formular", async () => {
+    const current={...card,address:"TEST Weg 2",city:"TEST Ort"};
+    const save=vi.fn().mockResolvedValue({ok:false,message:"TEST alter Stand",conflict:{fields:["street"],current}});
+    const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
+    const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
+    const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
+    fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
+    fireEvent.change(street,{target:{value:"TEST Weg 3"}});
+    fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
+    if(partial)fireEvent.click(partial);
+    expect(await screen.findByText(/Straße wurde inzwischen geändert/)).toBeInTheDocument();
+    expect(street).toHaveValue(current.address);
+    expect(phone).toHaveValue("+49 711 5550189");
+    expect(container.querySelector('[data-spec-id="kundebearbeiten.ort"]')).toHaveValue(current.city);
+  });
+
   it('C15 opens the existing customer editor at the reported original field without replacing any current value',async()=>{
     const save=vi.fn(),current={...card,companyName:'TEST business',address:'TEST Weg \u{1D11E}'};
     const {container}=render(<CustomerCardView state={{kind:'data',card:current}} initialEdit takeover={{invoiceCorrection:{field:'street',codePoint:0x1D11E}}} onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);

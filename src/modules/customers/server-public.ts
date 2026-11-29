@@ -1,7 +1,7 @@
 import "server-only";
 
 export { createCustomerCommand, createCustomerInTransaction, readCustomerCreateReceiptCommand } from "./server/createCustomerCommand";
-export { updateCustomerInTransaction, updateCustomerCommand } from "./server/updateCustomerCommand";
+export { updateLinkedCustomerInTransaction as updateCustomerInTransaction, updateCustomerCommand } from "./server/updateCustomerCommand";
 export { readCustomerAddress } from "./server/customerAddressRead";
 export { readCustomerProfile,readCustomerProfiles } from "./server/customerWriteContract";
 export { readCustomerInvoiceTerms } from "./server/readCustomerInvoiceTerms";

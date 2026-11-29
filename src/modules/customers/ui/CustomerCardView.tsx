@@ -13,7 +13,7 @@ import type {
 import { kundeVollstaendigkeit } from "../orderReadiness";
 import { customerCountryLabel } from "../customerFormContract";
 import {customerPaymentLabel} from "../paymentPreferenceContract";
-import { CustomerEditor } from "./CustomerEditor";
+import { CustomerEditor, type CustomerEditorSaveResult } from "./CustomerEditor";
 import { CustomerAgreementDialog } from "./CustomerAgreementDialog";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
 import {
@@ -141,7 +141,7 @@ export function CustomerCardView({
   state: CustomerCardState;
   onOpenOrder: (id: string) => void;
   onClose: () => void;
-  onSaveCustomer?: (input: UpdateCustomerInput) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onSaveCustomer?: (input: UpdateCustomerInput) => Promise<CustomerEditorSaveResult>;
   onNewOrder?: () => void;
   documentsPanel?: ReactNode;
   complaintsPanel?: ReactNode;
