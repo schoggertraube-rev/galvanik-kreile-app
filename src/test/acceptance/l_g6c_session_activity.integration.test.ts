@@ -1,10 +1,30 @@
 // @vitest-environment node
 // Real authorization and settings in an isolated TEST tenant; only wall time is controlled.
 import { randomInt, randomUUID } from 'node:crypto';
+import { sql as query } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
 const tenant = vi.hoisted(() => 'TEST-ablauf-' + globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
+
+const tabletClock = vi.hoisted(() => ({ serverAt: undefined as number | undefined }));
+vi.mock('@/db', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/db')>();
+  // Only the clock column is controlled. The authorization query still runs in PostgreSQL.
+  const db = new Proxy(actual.db, {
+    get(target, key, receiver) {
+      const member = Reflect.get(target, key, receiver);
+      const serverAt = tabletClock.serverAt;
+      if (key !== 'select' || serverAt === undefined) return member;
+      return (fields?: Parameters<typeof actual.db.select>[0]) => {
+        if (!fields) return target.select();
+        if (!('serverAt' in fields) || !('inactivitySettings' in fields)) return target.select(fields);
+        return target.select({ ...fields, serverAt: query<number>`${serverAt}::double precision` });
+      };
+    },
+  });
+  return { ...actual, db };
+});
 
 import { customerFixture, intakeOrderFixture } from '../../../e2e/ablauf/orderFixture';
 import { createFixture, full, sql, withRequest, withSession } from '../../../e2e/ablauf/replayHarness';
@@ -123,6 +143,7 @@ it('expires a tablet session and resumes the same login’s saved draft and orig
     expect(original).toMatchObject({userId:actor.actorId, device:'tablet'});
     const now = original.issuedAt;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    tabletClock.serverAt = now;
     try {
       const store = await cookies();
       const token = store.get(COOKIE_NAME)!.value;
@@ -136,16 +157,18 @@ it('expires a tablet session and resumes the same login’s saved draft and orig
         lastField: 'text', expectedVersion: null, clientEventId: randomUUID() });
       expect(saved).toMatchObject({ code: 'OK', drafts: [draft] });
 
-      clock.mockReturnValue(now + 45_000);
+      tabletClock.serverAt = now + 45_000;
+      clock.mockReturnValue(now + 60_000);
       expect(await recordAppSessionActivity('f'.repeat(64))).toEqual({code:'EXPIRED'});
       expect(await recordAppSessionActivity(scope)).toMatchObject({ code: 'OK',
-        inactivity: { expiresAt: now + 165_000, lastSeen: now + 45_000, sessionScope:scope } });
+        inactivity: { expiresAt: now + 165_000, lastSeen: now + 45_000, serverAt: now + 45_000, sessionScope:scope } });
       const refreshed = await readAppSession();
       if (!refreshed.ok) throw new Error('TEST signed session unavailable');
       expect(refreshed.session.expiresAt).toBe(original.expiresAt);
       expect(refreshed.session.lastSeen).toBe(now + 45_000);
       expect(store.get(COOKIE_NAME)?.value).toBe(token);
       expect(store.get('kreile_app_activity_' + scope)?.value).toBeTruthy();
+      tabletClock.serverAt = now + 120_000;
       clock.mockReturnValue(now + 120_000);
       const renewedToken = store.get(COOKIE_NAME)!.value;
       store.set(CACHE_SCOPE_COOKIE, 'TEST-browser-marker-already-changed');
@@ -161,6 +184,7 @@ it('expires a tablet session and resumes the same login’s saved draft and orig
         input: {orderId, itemId: created.receipt.items[0].id, expectedVersion: moved.receipt.aggregateVersion,
           clientEventId: commandId, finished: true},
       };
+      tabletClock.serverAt = now + 165_000;
       clock.mockReturnValue(now + 165_000);
       const expiredToken = store.get(COOKIE_NAME)!.value;
       expect(await getAuthorizationSnapshotAction()).toMatchObject({ ok: false });
@@ -202,6 +226,9 @@ it('expires a tablet session and resumes the same login’s saved draft and orig
         });
         expect(await orderReceipts()).toEqual([{id: applied.offlineReceipt.eventId, user_id: actor.actorId}]);
       }, false, {'user-agent':desktopAgent});
-    } finally { clock.mockRestore(); }
+    } finally {
+      tabletClock.serverAt = undefined;
+      clock.mockRestore();
+    }
   }, false, {'user-agent':desktopAgent});
 }, 60_000);
