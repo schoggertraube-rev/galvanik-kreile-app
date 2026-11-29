@@ -21,8 +21,6 @@ if (!replayUrl || replayUrl!==process.env.H18_EXPECTED_DATABASE_URL ||
 }
 
 it('nutzt die echte Störung, die Systemdiagnose und eine einzige belegte Wiederaufnahme',async()=>{
-  const operator=await createFixture(['wartung'],'developer');
-  const other=await createFixture(['auftraege']);
   const millis=Date.now();
   const tagesbeginn=Date.parse(berlinCalendarDay(new Date(millis))+'T06:00:00Z');
   const jetzt=new Date(Math.max(millis,tagesbeginn));
@@ -34,13 +32,17 @@ it('nutzt die echte Störung, die Systemdiagnose und eine einzige belegte Wieder
   const key='protokoll_aufbewahrung';
   const input={schluessel:key};
   const fremd=tenant+'-fremd';
-  const lies=(fixture:typeof operator)=>withSession(fixture,async()=>{
-    const auth=await resolveAuthorization();
-    if(!auth.ok)throw Error('TEST_TAKT_AUTH_FEHLT');
-    return liesTaktAusfallZeilen(auth.data,jetzt);
-  });
   const settings=createTaktOutageSettingsFixture(tenant);
+  vi.useFakeTimers({toFake:['Date']});
   try{
+    vi.setSystemTime(jetzt);
+    const operator=await createFixture(['wartung'],'developer');
+    const other=await createFixture(['auftraege']);
+    const lies=(fixture:typeof operator)=>withSession(fixture,async()=>{
+      const auth=await resolveAuthorization();
+      if(!auth.ok)throw Error('TEST_TAKT_AUTH_FEHLT');
+      return liesTaktAusfallZeilen(auth.data,jetzt);
+    });
     await settings.create(12);
     // Synthetic historical receipts. The restart below uses the real reservation and job writer.
     const original=randomUUID(),failed=randomUUID();
@@ -88,8 +90,6 @@ it('nutzt die echte Störung, die Systemdiagnose und eine einzige belegte Wieder
     expect(await lies(operator)).toMatchObject({code:'OK',zeilen:[{key:tagKey}]});
     await settings.setTolerance(12);
 
-    vi.useFakeTimers({toFake:['Date']});
-    vi.setSystemTime(jetzt);
     expect((await rebuildTodayModel(tenant)).code).toBe('OK');
     const modellstand=()=>sql`SELECT kind,status,built_at::text,payload FROM private.today_source_v1
      WHERE tenant_id=${tenant} AND source_id='*' ORDER BY kind`;
