@@ -70,12 +70,18 @@ export async function sperreLieferantenrechnungFuerGeldInTransaction(
   const invoice = await findInvoice(tx, auth, rechnungId, false, true);
   if (!invoice) return { code: 'NOT_FOUND' as const };
 
+  if (invoice.zahlstatus === 'doppelt' || invoice.zahlstatus === 'ungueltig') {
+    return { code: 'CONFLICT', grund: 'rechnung_ungueltig' } as const;
+  }
+  const bruttoCents = invoice.brutto === null ? null : invoiceCents(invoice.brutto);
+  if (bruttoCents === null) return { code: 'CONFLICT', grund: 'betrag_fehlt' } as const;
+
   return {
     code: 'OK' as const,
     data: {
       id: invoice.id,
       version: invoice.version,
-      bruttoCents: invoice.brutto === null ? null : invoiceCents(invoice.brutto),
+      bruttoCents,
       zahlstatus: invoice.zahlstatus,
     },
   };
