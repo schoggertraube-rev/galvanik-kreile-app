@@ -785,7 +785,6 @@ type InvoiceScrapPorts = {
 async function readInvoiceExtraWork(
   tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, orderIds: readonly string[], ports?: InvoiceScrapPorts,
 ) {
-  if (auth.packageSwitches?.p3_werkstatt !== true) return undefined;
   if (!ports?.readWork || !ports.readWorkSettings) throw Error('INVOICE_EXTRA_WORK_PORTS_MISSING');
   const settings = await ports.readWorkSettings(tx, auth.tenantId);
   if (!settings) throw new InvoiceElectronicSourceError({kind:'settings',field:'mehrarbeit'});
@@ -795,7 +794,7 @@ async function readInvoiceExtraWork(
 
 function applyInvoiceExtraWork(
   content: PreparedInvoiceContent,
-  source: NonNullable<Awaited<ReturnType<typeof readInvoiceExtraWork>>>,
+  source: Awaited<ReturnType<typeof readInvoiceExtraWork>>,
   basisNettoCent: number,
 ): PreparedInvoiceContent {
   const work = source.orders.get(content.order.orderId);
@@ -1931,12 +1930,11 @@ async function prepareQualifiedInvoiceContent(tx:PrivilegedTenantTransaction,aut
           }
         }
         content = prepareInvoiceContent(source, order,shippingFees,input.shippingCosts!==undefined);
-        if (content.lines.some(line => line.type === 'EXTRA_WORK') && readExtraWork) {
+        if (content.lines.some(line => line.type === 'EXTRA_WORK')) {
+          if (!readExtraWork) throw Error('INVOICE_EXTRA_WORK_PORTS_MISSING');
           const mehrarbeit = await readExtraWork();
-          if (mehrarbeit) {
-            const basisNettoCent = commercial?.totalNetCents ?? toSafeInteger(source.base_net_amount_cents, 'INVOICE_BASE_AMOUNT_TOTAL_INVALID');
-            content = applyInvoiceExtraWork(content, mehrarbeit, basisNettoCent);
-          }
+          const basisNettoCent = commercial?.totalNetCents ?? toSafeInteger(source.base_net_amount_cents, 'INVOICE_BASE_AMOUNT_TOTAL_INVALID');
+          content = applyInvoiceExtraWork(content, mehrarbeit, basisNettoCent);
         }
       } catch (error) {
         if (error instanceof InvoiceVatRateError) return {code:"VALIDATION_ERROR",message:error.missingCompany?INVOICE_VAT_COPY.missingCompanyRate(error.part):INVOICE_VAT_COPY.missingRate(error.part)};

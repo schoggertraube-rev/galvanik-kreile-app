@@ -47,6 +47,7 @@ export const ORDER_CONTENT_COPY = {
   catalogMissing: 'Diese Katalogleistung gibt es nicht mehr · wähl eine aus der Liste.',
   catalogInactive: (name:string)=>`Die Katalogleistung ${name} ist nicht mehr aktiv · wähl eine andere.`,
   invoiceAlreadyIssued: (nummer: string) => `Rechnung ${nummer} ist schon ausgestellt. Korrigiere zuerst die Rechnung.`,
+  mehrarbeitNachFertig: 'Der Auftrag ist schon fertig gemeldet – öffne ihn wieder, dann kannst du die Mehrarbeit ändern.',
   extraWorkApprovalUnavailable: "Die Zusage zur Mehrarbeit konnte nicht gespeichert werden. Versuche es erneut.",
   extraWorkApprovalRetry: "Erneut versuchen",
   extraWorkApprovalConflict: "Der Auftrag wurde inzwischen geändert. Bitte neu öffnen.",
