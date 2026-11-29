@@ -1,19 +1,38 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OrderCardActionPorts, OrderCardState } from "@/modules/orders/public";
 import { OrderCardAppAdapter } from "../orders/OrderCardAppAdapter";
 
-const ports = vi.hoisted(() => ({ load: vi.fn(), deliveryNote: vi.fn() }));
+const ports = vi.hoisted(() => ({
+  load: vi.fn(),
+  deliveryNote: vi.fn(),
+  dueDate: vi.fn(),
+  content: vi.fn(),
+  confirmPayment: vi.fn(),
+  finishItem: vi.fn(),
+  pendingItem: vi.fn(),
+  offlineEnabled: false,
+  readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
-  usePermissions: () => ({ canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true }),
+  usePermissions: () => ({
+    canAction: () => true, hasArea: (area: string) => area === "auftraege", hasPermission: () => true,
+    status: "authenticated", offlineScope: ports.offlineEnabled ? "TEST-WERKSTATT" : null, offline24h: ports.offlineEnabled,
+  }),
 }));
 vi.mock("@/app/actions/catalog.actions", () => ({ getActiveCatalogAction: async () => ({ code: "OK", services: [] }) }));
 vi.mock("@/app/actions/orders.actions", () => ({
   getLiveOrderCardAction: ports.load, getExtraWorkMasterDataAction: async () => ({ code: "FORBIDDEN" }),
+  changeOrderPromisedDueDateAction: ports.dueDate,
+  changeOrderContentAction: ports.content,
+  setOrderItemFinishedAction: ports.finishItem,
 }));
-vi.mock("@/app/actions/payments.actions", () => ({ getOrderPaymentStateAction: async () => ({ code: "FORBIDDEN" }) }));
+vi.mock("@/app/actions/payments.actions", () => ({
+  getOrderPaymentStateAction: ports.readPayment,
+  confirmPaymentAction: ports.confirmPayment,
+}));
 vi.mock("@/app/actions/eingang.actions", () => ({}));
 vi.mock("@/app/actions/invoices.actions", () => ({}));
 vi.mock("@/app/actions/goodsOut.actions", () => ({}));
@@ -25,8 +44,11 @@ vi.mock("@/modules/logging/public", () => ({ reportProtocolClientError: vi.fn() 
 vi.mock("@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter", () => ({ useGalvanikHandoffAttachmentPorts: () => ({}) }));
 vi.mock("@/components/attachments/DomainAttachmentPanel", () => ({ DomainAttachmentPanel: () => null }));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: vi.fn() }));
-vi.mock("@/lib/offline/pendingStore", () => ({ capturePendingItemFinished: vi.fn() }));
-vi.mock("@/lib/offline/devicePortRead", () => ({}));
+vi.mock("@/lib/offline/pendingStore", () => ({ capturePendingItemFinished: ports.pendingItem }));
+vi.mock("@/lib/offline/devicePortRead", () => ({
+  captureDeviceReadFence: vi.fn().mockResolvedValue(null),
+  retainDevicePortResponse: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/offline/workshopRejectionContract", () => ({}));
 vi.mock("@/components/communication/CommunicationPanel", () => ({ CommunicationPanel: () => null }));
 vi.mock("@/modules/orders/public", () => ({
@@ -34,21 +56,29 @@ vi.mock("@/modules/orders/public", () => ({
   OrderCardView: ({ state, actions }: { state: OrderCardState; actions: OrderCardActionPorts }) => state.kind === "data" && <>
     <p>{actions.feedback.message}</p>
     <button onClick={() => void actions.onPrintDeliveryNote?.()}>Lieferschein drucken</button>
+    <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onChangeDueDate?.("2026-12-03", "TEST")}>Termin speichern</button>
+    <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
+    <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onConfirmPayment("bar")}>Zahlung bestätigen</button>
+    <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>
+    {state.card.payment.kind === "available" && <p>{state.card.payment.value.openAmountCents} Cent offen</p>}
   </>,
 }));
 
 const orderId = "TEST-LIEFERSCHEIN";
-function openCard() {
-  ports.load.mockResolvedValue({ code: "OK", data: {
-    card: { id: orderId, orderNumber: "TEST-1", version: 1, station: "wareneingang", dueAt: "2026-12-01", items: [] },
+function openCard(followingVersion = 1) {
+  const response = (version: number) => ({ code: "OK", data: {
+    card: { id: orderId, orderNumber: "TEST-1", version, station: "wareneingang", dueAt: "2026-12-01", items: [] },
     evidence: [],
   }});
+  ports.load.mockResolvedValueOnce(response(1)).mockResolvedValue(response(followingVersion));
   return render(<OrderCardAppAdapter orderId={orderId} />);
 }
 afterEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  ports.offlineEnabled = false;
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
@@ -64,4 +94,133 @@ it.each([
   expect(await screen.findByText(message)).toBeVisible();
   expect(popup.close).toHaveBeenCalledOnce();
   expect(ports.deliveryNote).toHaveBeenCalledWith(orderId, { withResult: true });
+});
+
+it("lässt die Karte bei bekanntem Netzausfall bedienbar", async () => {
+  openCard();
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  fireEvent.click(button);
+  expect(await screen.findByText("Geht nur mit Netz")).toBeVisible();
+  expect(button).toBeEnabled();
+  expect(ports.dueDate).not.toHaveBeenCalled();
+});
+
+it.each([
+  { action: "due-date", port: ports.dueDate, buttonName: "Termin speichern" },
+  { action: "content", port: ports.content, buttonName: "Auftragsnotiz speichern" },
+])("lädt nach einer verlorenen Antwort für $action nach und behält Kennung und Version", async ({ action, port, buttonName }) => {
+  port.mockRejectedValueOnce(new Error("TEST Netzabbruch"))
+    .mockResolvedValueOnce({ code: "CONFLICT", message: "TEST Stand geändert" });
+  openCard(2);
+  const button = await screen.findByRole("button", { name: buttonName });
+  fireEvent.click(button);
+  expect(await screen.findByText("Ergebnis unklar")).toBeVisible();
+  expect(button).toBeEnabled();
+  const { clientEventId } = port.mock.calls[0][0];
+  const storageKey = `karte:${action}:${orderId}`;
+  expect(JSON.parse(sessionStorage.getItem(storageKey) ?? "null")).toEqual({ clientEventId, expectedVersion: 1 });
+  await waitFor(() => expect(ports.load.mock.calls.length).toBeGreaterThan(1));
+  fireEvent.click(button);
+  await waitFor(() => expect(port).toHaveBeenCalledTimes(2));
+  expect(port.mock.calls[1][0]).toMatchObject({ clientEventId, expectedVersion: 1 });
+  expect(await screen.findByText("TEST Stand geändert Der Auftrag wurde neu geladen.")).toBeVisible();
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+});
+
+it.each([false, true])("liest nach verspäteter Zahlungsantwort erneut (erste Abfrage läuft: %s)", async (firstReadPending) => {
+  const payment = (openAmountCents: number) => ({ code: "OK", data: {
+    orderId, orderNumber: "TEST-1", orderVersion: 1, physicalStatus: "wareneingang",
+    mode: "rechnung", invoiceState: "issued",
+    payment: { invoiceId: "TEST-RECHNUNG", paymentVersion: 1, openAmountCents },
+  } });
+  const lateResponse = Promise.withResolvers<{ code: string }>();
+  const firstRead = Promise.withResolvers<ReturnType<typeof payment>>();
+  ports.readPayment.mockResolvedValueOnce(payment(10000)).mockImplementationOnce(() => firstRead.promise)
+    .mockResolvedValueOnce(payment(0));
+  ports.confirmPayment.mockReturnValueOnce(lateResponse.promise);
+
+  openCard();
+  await screen.findByText("10000 Cent offen");
+  vi.useFakeTimers();
+  const button = screen.getByRole("button", { name: "Zahlung bestätigen" });
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+
+  expect(screen.getByText("Ergebnis unklar")).toBeVisible();
+  expect(button).toBeEnabled();
+  expect(ports.readPayment).toHaveBeenCalledTimes(2);
+  if (!firstReadPending) await act(async () => firstRead.resolve(payment(10000)));
+  await act(async () => lateResponse.resolve({ code: "OK" }));
+  if (firstReadPending) {
+    expect(ports.readPayment).toHaveBeenCalledTimes(2);
+    await act(async () => firstRead.resolve(payment(10000)));
+  }
+
+  expect(screen.getByText("0 Cent offen")).toBeVisible();
+  expect(ports.confirmPayment).toHaveBeenCalledOnce();
+  expect(ports.readPayment).toHaveBeenCalledTimes(3);
+});
+
+
+it("verwendet nach einer verspäteten Terminquittung die neu gelesene Fassung", async () => {
+  const late = Promise.withResolvers<{ code: string }>();
+  ports.dueDate.mockReturnValueOnce(late.promise).mockResolvedValueOnce({ code: "CONFLICT", message: "TEST" });
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  const previous = ports.dueDate.mock.calls[0][0];
+  const storageKey = "karte:due-date:" + orderId;
+  expect(sessionStorage.getItem(storageKey)).toContain(previous.clientEventId);
+
+  await act(async () => late.resolve({ code: "OK" }));
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+  await act(async () => fireEvent.click(button));
+  expect(ports.dueDate.mock.calls[1][0]).toMatchObject({ expectedVersion: 2 });
+  expect(ports.dueDate.mock.calls[1][0].clientEventId).not.toBe(previous.clientEventId);
+});
+
+it("gleicht den Auftrag nach einer verspäteten Leseantwort erneut ab", async () => {
+  const lateRead = Promise.withResolvers<unknown>();
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  ports.load.mockReturnValueOnce(lateRead.promise);
+  ports.dueDate.mockRejectedValueOnce(new TypeError("TEST Netzabbruch"));
+  vi.useFakeTimers();
+  await act(async () => fireEvent.click(button));
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(ports.load).toHaveBeenCalledTimes(2);
+  await act(async () => lateRead.resolve({ code: "OK" }));
+  expect(ports.load).toHaveBeenCalledTimes(3);
+});
+
+it("versucht einen fehlgeschlagenen Abgleich bei erreichbarem Server verzögert erneut", async () => {
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  ports.load.mockRejectedValueOnce(new TypeError("TEST Leseantwort fehlt"));
+  ports.dueDate.mockRejectedValueOnce(new TypeError("TEST Schreibantwort fehlt"));
+  vi.useFakeTimers();
+  await act(async () => fireEvent.click(button));
+  expect(ports.load).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(ports.load).toHaveBeenCalledTimes(3);
+});
+
+it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspätet ohne Netz scheitert", async () => {
+  ports.offlineEnabled = true;
+  ports.pendingItem.mockResolvedValueOnce({ code: "QUEUED" });
+  const late = Promise.withResolvers<unknown>();
+  ports.finishItem.mockReturnValueOnce(late.promise);
+  openCard();
+  const button = await screen.findByRole("button", { name: "Teil fertig melden" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(ports.pendingItem).not.toHaveBeenCalled();
+
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => late.reject(new TypeError("TEST Netzwerkfehler")));
+  expect(ports.pendingItem).toHaveBeenCalledExactlyOnceWith("TEST-WERKSTATT", true, ports.finishItem.mock.calls[0][0]);
 });

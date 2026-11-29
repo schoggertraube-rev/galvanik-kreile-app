@@ -1,3 +1,4 @@
+import { OFFLINE_ITEM_FINISHED_COPY } from './offlineCopy';
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;
 export const ORDER_TERM_COPY = {
@@ -74,4 +75,9 @@ export const ORDER_BUENDEL_LAUF_COPY = {
   itemOccupied: "Wähle ein anderes Teil. Dieses Teil gehört bereits zu einem offenen Bündel-Lauf.",
   itemsNoLongerOpen: "Lade die Werkstatt neu. Mindestens ein Teil des Bündel-Laufs ist nicht mehr offen.",
   runNotFound: "Wähle den Lauf erneut in der Werkstatt. Dieser Bündel-Lauf wurde nicht gefunden.",
+} as const;
+
+export const ORDER_CARD_NETWORK_COPY = {
+  notSent: OFFLINE_ITEM_FINISHED_COPY.networkRequired,
+  unknown: "Ergebnis unklar",
 } as const;

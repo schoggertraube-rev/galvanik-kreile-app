@@ -249,7 +249,7 @@ describe("Orders V1.1 one-surface truth", () => {
 
   it("keeps a failed payment in the dialog and shows an event-backed payment in history", async () => {
     const onConfirmPayment = vi.fn().mockResolvedValue(false);
-    const paidCard: OrderCardModel = {
+    const paidCard = {
       ...card,
       payment: {
         kind: "available",
@@ -270,9 +270,15 @@ describe("Orders V1.1 one-surface truth", () => {
           goodsOut: null,
         },
       },
+    } satisfies OrderCardModel;
+    const awaitingPayment: OrderCardModel = {
+      ...paidCard,
+      payment: { kind: "available", value: {
+        ...paidCard.payment.value, status: "offen", openAmountCents: 10000,
+        goodsOutAllowed: false, paymentEvent: null,
+      } },
     };
-    render(<OrderCardView actions={{ ...actions, payment: { visible: true, enabled: true, reason: null }, feedback: { kind: "error", message: "Zahlung konnte nicht bestätigt werden." }, onConfirmPayment }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: paidCard }} />);
-    expect(screen.getByText("Zahlung bestätigt · Bar")).toBeInTheDocument();
+    const view = render(<OrderCardView actions={{ ...actions, payment: { visible: true, enabled: true, reason: null }, feedback: { kind: "error", message: "Zahlung konnte nicht bestätigt werden." }, onConfirmPayment }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: awaitingPayment }} />);
     fireEvent.click(screen.getAllByRole("button", { name: "Zahlung" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Zahlung bestätigen" });
     expect(dialog).toHaveTextContent("Zahlung konnte nicht bestätigt werden.");
@@ -280,6 +286,10 @@ describe("Orders V1.1 one-surface truth", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zahlung bestätigen" }));
     await waitFor(() => expect(onConfirmPayment).toHaveBeenCalledWith("bar"));
     expect(screen.getByRole("dialog", { name: "Zahlung bestätigen" })).toBeInTheDocument();
+
+    view.rerender(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: paidCard }} />);
+    expect(screen.queryByRole("dialog", { name: "Zahlung bestätigen" })).not.toBeInTheDocument();
+    expect(screen.getByText("Zahlung bestätigt · Bar")).toBeVisible();
   });
 
   it("keeps a shipment bookable when payment and the existing goods-out contract allow it", async () => {
