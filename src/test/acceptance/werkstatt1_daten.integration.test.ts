@@ -45,8 +45,8 @@ test('Werkstatt-Puls stuft Versand am Fertigtermin ein und lässt die Lieferzusa
   const fertigAm = zusage && plusWorkingDays(zusage, -2);
   if (!zusage || !fertigAm) throw Error('TEST_FERTIGTERMIN_FEHLT');
 
-  const [einstellungen] = await sql<{ ruhe: string | null; puffer: number; knapp: number | null }[]>`
-    SELECT betriebsruhe::text AS ruhe, versandpuffer_arbeitstage AS puffer, termin_knapp_arbeitstage AS knapp
+  const [einstellungen] = await sql<{ ruhe: Parameters<typeof sql.json>[0]; puffer: number; knapp: number | null }[]>`
+    SELECT betriebsruhe AS ruhe, versandpuffer_arbeitstage AS puffer, termin_knapp_arbeitstage AS knapp
     FROM public.company_settings WHERE tenant_id = ${mandant}
   `;
   if (!einstellungen) throw Error('TEST_WERKSTATT_EINSTELLUNGEN_FEHLEN');
@@ -75,7 +75,7 @@ test('Werkstatt-Puls stuft Versand am Fertigtermin ein und lässt die Lieferzusa
       })]) },
     });
   } finally {
-    await sql`UPDATE public.company_settings SET betriebsruhe = ${einstellungen.ruhe}::jsonb,
+    await sql`UPDATE public.company_settings SET betriebsruhe = ${sql.json(einstellungen.ruhe)},
       versandpuffer_arbeitstage = ${einstellungen.puffer}, termin_knapp_arbeitstage = ${einstellungen.knapp}
       WHERE tenant_id = ${mandant}`;
   }
