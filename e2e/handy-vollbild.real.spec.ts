@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { ROLE_ACCESS_AREA_TEMPLATES } from "../src/lib/auth/authorizationContract";
+import { sessionLayoutDevice } from "../src/lib/auth/sessionInactivity";
 import { PIN_LOGIN_COPY } from "../src/ui/allgemeinCopy";
 import newsMain from "../src/content/was-ist-neu.json";
 import newsBau2 from "../src/content/was-ist-neu-bau2.json";
@@ -125,7 +126,8 @@ async function showDesktopPerson(picker: Locator, name: string) {
 
 async function openNews(page: Page, mobile: boolean) {
   if (mobile) await page.getByRole("button", { name: "Mehr", exact: true }).click();
-  await page.getByRole("button", { name: /^Was ist neu/ }).click();
+  const surface = mobile ? page.getByRole("dialog", { name: "Mehr", exact: true }) : page;
+  await surface.getByRole("button", { name: /^Was ist neu/ }).click();
   const sheet = page.getByRole("dialog", { name: "Was ist neu", exact: true });
   await expect(sheet).toBeVisible();
   return sheet;
@@ -204,8 +206,9 @@ for (const [width, height, mobile] of viewports) {
       for (const digit of testPin) await keypad.getByRole("button", { name: digit, exact: true }).click();
       await home;
       expect((await context.cookies()).find(cookie => cookie.name === "kreile_app_session")?.httpOnly).toBe(true);
-      const sheet = await openNews(page, mobile);
-      if (mobile) {
+      const phoneShell = sessionLayoutDevice(width) === "handy";
+      const sheet = await openNews(page, phoneShell);
+      if (phoneShell) {
         await expect(sheet).toHaveAttribute("data-r53-form", "blatt");
         await assertSheetFits(sheet);
         await assertLowerSheetsCovered(sheet);
@@ -252,11 +255,16 @@ test.describe("Startzustände auf der isolierten Datenbank", () => {
       await tx`LOCK TABLE public.app_users IN ACCESS EXCLUSIVE MODE`;
       await Promise.all([
         page.goto("/start", { waitUntil: "domcontentloaded", timeout: 10_000 }),
-        expect.poll(async () => (await tx<{ canceled: boolean }[]>`
-          SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity
-           WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
-             AND query LIKE 'select%from "app_users" where %"active"%'
-        `).some(row => row.canceled), { timeout: 7500 }).toBe(true),
+        expect.poll(async () => {
+          await tx`SELECT pg_stat_clear_snapshot()`;
+          const blockedReads = await tx<{ canceled: boolean }[]>`
+            SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity
+             WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+               AND query ILIKE 'select %'
+               AND query LIKE '%"app_users"%' AND query LIKE '%"active"%'
+          `;
+          return blockedReads.some(row => row.canceled);
+        }, { timeout: 7500 }).toBe(true),
       ]);
     });
     await expect(page.getByText(PIN_LOGIN_COPY.nichtVerfuegbar)).toBeVisible();
