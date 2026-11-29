@@ -167,7 +167,14 @@ beforeAll(async () => {
   customerId = customer.receipt.customerId;
 });
 
-afterAll(async () => sql.end());
+afterAll(async () => {
+  try {
+    await sql`UPDATE public.app_users SET active = false
+      WHERE tenant_id = ${TENANT} AND id = ANY(${sql.array(Object.values(USERS))}::uuid[])`;
+  } finally {
+    await sql.end();
+  }
+});
 
 describe("H11 fixed action matrix against real server commands", () => {
   it("matches three stored logins to four concrete server decisions", async () => {

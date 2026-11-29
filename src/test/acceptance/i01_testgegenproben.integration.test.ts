@@ -17,10 +17,13 @@ import {
 import { importOutlookMailAction } from "@/app/actions/communications.actions";
 import { createCustomerAction } from "@/app/actions/customers.actions";
 import {
-  confirmIntakeOriginalAction, finishIntakeFileAction, getIncomingInvoiceAction, openIntakeOriginalAction,
+  clarifyIncomingInvoiceAction, confirmIntakeOriginalAction, finishIntakeFileAction, getIncomingInvoiceAction, openIntakeOriginalAction,
   prepareIntakeFileAction, saveIncomingInvoiceAction, selectIntakeConcernAction,
 } from "@/app/actions/eingang.actions";
+import { resolveAuthorization } from "@/lib/server/authorization";
+import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import type { InvoiceSaveInput } from "@/modules/eingang/public";
+import { sperreLieferantenrechnungFuerGeldInTransaction } from "@/modules/eingang/server-public";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl || databaseUrl !== process.env.H18_EXPECTED_DATABASE_URL || new URL(databaseUrl).hostname !== "127.0.0.1") {
@@ -268,4 +271,34 @@ test("M18: unlesbarer Scan bleibt ohne Betrag für das Büro am Original", async
   });
   expect(await sql`SELECT tenant_id FROM public.intake_item WHERE id=${foreignId}::uuid`).toEqual([{ tenant_id: secondTenant }]);
   expect(await withSession(office, () => getIncomingInvoiceAction({ id: foreignId }))).toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("DF-4: Nur gültige Rechnungen mit Bruttobetrag gelangen in den Bankabgleich", async () => {
+  const supplierId = await supplier("TEST DF-4 Lieferant");
+  const firstSource = await receive(original("TEST-L-A.pdf"));
+  const first = await save(await invoiceInput(firstSource, supplierId, "TEST-DF4-95", "95,00"));
+  const duplicateSource = await receive(original("TEST-L-B.pdf"));
+  const repeatedInput = await invoiceInput(duplicateSource, supplierId, "TEST-DF4-95", "95,00");
+  const duplicate = await save({ ...repeatedInput, status: "doppelt", duplicateId: first.id,
+    duplicateReason: "TEST dieselbe Lieferantenrechnung" });
+  const unclearSource = await receive(original("TEST-Scan-X.png", "image/png"));
+  const unclearInput = await invoiceInput(unclearSource, supplierId, "TEST-DF4-OHNE-BETRAG", "");
+  const unclear = await save({ ...unclearInput, status: "unklar", unclearReason: "TEST Betrag fehlt" });
+
+  const cashier = await createFixture(["zahlungen"]);
+  const authorized = await withSession(cashier, resolveAuthorization);
+  if (!authorized.ok) throw Error("TEST_DF4_CASHIER_REQUIRED");
+  const lock = (id: string) => withPrivilegedTenantTransaction(authorized.data,
+    tx => sperreLieferantenrechnungFuerGeldInTransaction(tx, authorized.data, id));
+  expect(await lock(first.id)).toEqual({ code: "OK", data: {
+    id: first.id, version: first.version, bruttoCents: 9500, zahlstatus: "offen",
+  } });
+  expect(await lock(duplicate.id)).toEqual({ code: "CONFLICT", grund: "rechnung_ungueltig" });
+  expect(await lock(unclear.id)).toEqual({ code: "CONFLICT", grund: "betrag_fehlt" });
+
+  expect(await withSession(full, () => clarifyIncomingInvoiceAction({
+    invoiceId: unclear.id, version: unclear.version, clientKey: randomUUID(), result: "ungueltig",
+    paidDate: null, proofFileId: null, duplicateId: null, reason: "TEST ist keine Rechnung", fields: null,
+  }))).toMatchObject({ code: "OK", invoice: { zahlstatus: "ungueltig" } });
+  expect(await lock(unclear.id)).toEqual({ code: "CONFLICT", grund: "rechnung_ungueltig" });
 });

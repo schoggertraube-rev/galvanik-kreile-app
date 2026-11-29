@@ -101,7 +101,7 @@ function readOriginalFile(auth:AuthorizationSnapshot,fileId:string,options?:Orig
  return withPrivilegedTenantTransaction(auth,tx=>readOriginalFileInTransaction(tx,auth,fileId,options));
 }
 
-const originalAccessRequired='Dieses Original benötigt Eingang oder einen sichtbaren Auftrag.';
+const originalAccessRequired=INCOMING_INVOICE_COPY.originalAccessMissing;
 const mailAccessRequired='Mail · Inhalt nur fürs Büro';
 
 function isMailOriginal(file:Pick<OriginalRow,'art'|'mime'|'dateiname'>){
