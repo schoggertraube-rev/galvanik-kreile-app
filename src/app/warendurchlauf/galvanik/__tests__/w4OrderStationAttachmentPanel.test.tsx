@@ -426,6 +426,31 @@ describe("W4 Galvanik handoff attachment panel", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows automatic sending only after the photo queue confirms storage", async () => {
+    const pending = Promise.withResolvers<{
+      code: "PENDING"; message: string; queuedForReconnect: true;
+    }>();
+    const capture = vi.fn().mockReturnValue(pending.promise);
+    render(
+      <ModuleGalvanikHandoffAttachmentPanel
+        orderId={ORDER_ID}
+        expectedVersion={2}
+        items={[{ id: ITEM_ID, name: "Teil A" }]}
+        ports={{ ...attachmentPanelPorts, capture }}
+      />,
+    );
+    await screen.findByText("Noch kein Übergabeoriginal erfasst.");
+    await chooseFile();
+    await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    const waitingMessage = "Foto wartet auf Netz – wird gesendet, sobald du online bist";
+    expect(screen.queryByText(waitingMessage)).not.toBeInTheDocument();
+    await act(async () => pending.resolve({
+      code: "PENDING", message: "TEST Datei am Gerät gesichert", queuedForReconnect: true,
+    }));
+    expect(await screen.findByText(waitingMessage)).toBeInTheDocument();
+    expect(ports.reserve).not.toHaveBeenCalled();
+  });
+
   it("renders verified no-extraction truth and read-only legacy confidence with polymorphic targets", async () => {
     ports.getAttachments.mockResolvedValueOnce(
       envelope([finalized()], true, ACTOR, [

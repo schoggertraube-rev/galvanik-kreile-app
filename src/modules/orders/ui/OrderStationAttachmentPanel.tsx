@@ -121,7 +121,7 @@ type OriginalResult = OrderStationAttachmentResult<{
 export type OrderStationAttachmentPorts = {
   read(input: GetOrderStationAttachmentsInput): Promise<MetadataResult>;
   capture?(input:{orderId:string;itemId:string;expectedVersion:number;file:File}):Promise<
-    {code:'OK';id:string}|{code:'PENDING'|'FORBIDDEN';message:string}>;
+    {code:'OK';id:string}|{code:'PENDING';message:string;queuedForReconnect?:true}|{code:'FORBIDDEN';message:string}>;
   openIntake?(input:{orderId:string;fileId:string}):Promise<
     {code:'OK';downloadUrl:string}|{code:'UNAVAILABLE';message:string}>;
   reserve(input: ReserveOrderStationAttachmentInput): Promise<ReserveResult>;
@@ -953,7 +953,7 @@ function OrderStationAttachmentPanelInner({
         const result=await ports.capture({orderId,itemId:selectedItemId,expectedVersion,file});
         if(!workflowIsCurrent(scope))return true;
         if(result.code==='OK')await loadReceipts(ersetztAltesFoto?ORDER_CARD_PHOTO_COPY.ersetzt:undefined,scope);
-        else setMessage(result.message);
+        else setMessage(result.code==='PENDING'&&result.queuedForReconnect?ORDER_CARD_PHOTO_COPY.wartetAufNetz:result.message);
         return true;
       };
 

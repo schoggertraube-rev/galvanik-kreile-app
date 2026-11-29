@@ -84,6 +84,7 @@ export const ORDER_CARD_NETWORK_COPY = {
 
 export const ORDER_CARD_PHOTO_COPY = {
   uploadAusstehend: "Upload ausstehend",
+  wartetAufNetz: "Foto wartet auf Netz – wird gesendet, sobald du online bist",
   erneutWaehlen: "Datei erneut wählen",
   ersetzt: "Altes Foto ist ersetzt – nichts zu tun",
 } as const;
