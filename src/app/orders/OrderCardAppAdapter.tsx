@@ -105,6 +105,7 @@ class OrderCardLoadError extends Error {
 }
 
 const ORDER_CARD_RESPONSE_TIMEOUT_MS = 10_000;
+const ORDER_CARD_RECONCILIATION_RETRY_MS = 1_000;
 class OrderCardResponseTimeout extends Error {}
 
 type ConfirmedCardRequest = { key: string; clientEventId: string };
@@ -461,10 +462,14 @@ export function OrderCardAppAdapter({
     pending: boolean;
     reloading: boolean;
     confirmed: ConfirmedCardRequest[];
+    retried: boolean;
+    retryTimer?: number;
   } | null>(null);
   const reloadAfterInterruption = useCallback(async function reconcile() {
     const refresh = interruption.current;
     if (!refresh?.pending || refresh.reloading || !readServerReachability()) return;
+    window.clearTimeout(refresh.retryTimer);
+    refresh.retryTimer = undefined;
     refresh.reloading = true;
     do {
       refresh.pending = false;
@@ -481,15 +486,21 @@ export function OrderCardAppAdapter({
       }
       if (!refresh.pending) {
         refresh.pending = !loaded;
+        if (!loaded && interruption.current === refresh && readServerReachability() && !refresh.retried) {
+          refresh.retried = true;
+          refresh.retryTimer = window.setTimeout(() => void reconcile(), ORDER_CARD_RECONCILIATION_RETRY_MS);
+        }
         break;
       }
     } while (interruption.current === refresh && readServerReachability());
     refresh.reloading = false;
   }, [forgetRequest, load]);
   useEffect(() => {
-    interruption.current = { pending: false, reloading: false, confirmed: [] };
+    const refresh: NonNullable<typeof interruption.current> = { pending: false, reloading: false, confirmed: [], retried: false };
+    interruption.current = refresh;
     const unsubscribe = subscribeServerReachability(() => void reloadAfterInterruption());
     return () => {
+      window.clearTimeout(refresh.retryTimer);
       interruption.current = null;
       unsubscribe();
     };
@@ -509,6 +520,7 @@ export function OrderCardAppAdapter({
     const requestReload = () => {
       if (!refresh || interruption.current !== refresh) return;
       refresh.pending = true;
+      refresh.retried = false;
       void reloadAfterInterruption();
     };
     const interrupted = () => {

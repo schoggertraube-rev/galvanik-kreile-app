@@ -196,6 +196,18 @@ it("gleicht den Auftrag nach einer verspäteten Leseantwort erneut ab", async ()
   expect(ports.load).toHaveBeenCalledTimes(3);
 });
 
+it("versucht einen fehlgeschlagenen Abgleich bei erreichbarem Server verzögert erneut", async () => {
+  openCard(2);
+  const button = await screen.findByRole("button", { name: "Termin speichern" });
+  ports.load.mockRejectedValueOnce(new TypeError("TEST Leseantwort fehlt"));
+  ports.dueDate.mockRejectedValueOnce(new TypeError("TEST Schreibantwort fehlt"));
+  vi.useFakeTimers();
+  await act(async () => fireEvent.click(button));
+  expect(ports.load).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(ports.load).toHaveBeenCalledTimes(3);
+});
+
 it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspätet ohne Netz scheitert", async () => {
   ports.offlineEnabled = true;
   ports.pendingItem.mockResolvedValueOnce({ code: "QUEUED" });
