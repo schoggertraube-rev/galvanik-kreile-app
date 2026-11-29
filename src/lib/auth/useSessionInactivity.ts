@@ -6,10 +6,9 @@ import { hasCacheScopeMarker, readCacheScopeMarker } from '@/lib/offline/cacheSc
 import { logoutWithReadCleanup } from '@/lib/offline/logoutWithReadCleanup';
 import { captureIdleClock, makeConfirmedIdleClock, readPendingShellMetadata, rememberPendingShellDeadline, remainingIdleClock } from '@/lib/offline/pendingStore';
 import { INACTIVITY_COPY } from '@/ui/inaktivitaetTexte';
-import type { SessionInactivity } from './sessionInactivity';
+import { LOGOUT_RESPONSE_TIMEOUT_MS, type SessionInactivity } from './sessionInactivity';
 
 const maxTimerDelayMs = 2 ** 31 - 1;
-const logoutWaitMs = 8_000;
 
 export function useSessionInactivity(initial: SessionInactivity | undefined): boolean {
   const [expired, setExpired] = useState(false);
@@ -74,7 +73,7 @@ export function useSessionInactivity(initial: SessionInactivity | undefined): bo
       const interrupted = new Promise<null>(resolve => {
         controller.signal.addEventListener('abort', () => resolve(null), { once: true });
       });
-      const deadline = window.setTimeout(() => controller.abort(), logoutWaitMs);
+      const deadline = window.setTimeout(() => controller.abort(), LOGOUT_RESPONSE_TIMEOUT_MS);
       try {
         const started = captureIdleClock();
         const result = await Promise.race([

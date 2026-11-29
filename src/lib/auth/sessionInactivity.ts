@@ -4,6 +4,7 @@ const minuteMs = 60_000;
 const dayMinutes = 24 * 60;
 const defaultHandyDays = 30;
 export const SESSION_TTL_MS = 12 * 60 * minuteMs;
+export const LOGOUT_RESPONSE_TIMEOUT_MS = 8_000;
 
 export type SessionInactivitySettings = {
   minutes?: unknown;

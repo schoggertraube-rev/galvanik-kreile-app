@@ -6,6 +6,7 @@ vi.mock('../logoutReadState',()=>({clearLoggedOutReadState:ports.cleanup}));
 import {logoutWithReadCleanup,PENDING_QUOTE_CONVERSION_KEY,PENDING_QUOTE_KEY,readLogoutNotice} from '../logoutWithReadCleanup';
 import {CACHE_SCOPE_COOKIE,readCacheScopeMarker} from '../cacheScopeMarker';
 import {installServerReachability} from '../serverReachability';
+import {LOGOUT_RESPONSE_TIMEOUT_MS} from '@/lib/auth/sessionInactivity';
 function setLoginScope(scope:string){document.cookie=`${CACHE_SCOPE_COOKIE}=${scope}; Path=/`;}
 afterEach(()=>{
  vi.clearAllMocks();vi.useRealTimers();
@@ -176,6 +177,51 @@ it('retains authenticated reads and quote markers until a manual logout is confi
  expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBeNull();
  expect(sessionStorage.getItem(PENDING_QUOTE_CONVERSION_KEY)).toBeNull();
 });
+it.each(['timeout','empty'] as const)('keeps manual logout state for a %s response',async scenario=>{
+ vi.useFakeTimers();
+ const state=document.documentElement.dataset,scope='a'.repeat(64),loginScope='b'.repeat(64);
+ state.authStatus='authenticated';state.offlineScope=scope;state.offlineLoginScope=loginScope;
+ setLoginScope(loginScope);
+ sessionStorage.setItem(PENDING_QUOTE_KEY,'TEST quote');
+ sessionStorage.setItem(PENDING_QUOTE_CONVERSION_KEY,'TEST conversion');
+ ports.sync.mockResolvedValue(undefined);
+ let acknowledgeLate:(value:{ok:true;remoteSignOut:'success'})=>void=()=>{};
+ if(scenario==='timeout')ports.logout.mockReturnValueOnce(new Promise(resolve=>{acknowledgeLate=resolve;}));
+ else ports.logout.mockResolvedValueOnce(undefined);
+ const result=logoutWithReadCleanup();
+ await vi.advanceTimersByTimeAsync(LOGOUT_RESPONSE_TIMEOUT_MS);
+ await expect(result).resolves.toEqual({ok:false,code:'UNCONFIRMED'});
+ if(scenario==='timeout'){
+  acknowledgeLate({ok:true,remoteSignOut:'success'});
+  await vi.advanceTimersByTimeAsync(0);
+ }
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(state).toMatchObject({authStatus:'authenticated',offlineScope:scope,offlineLoginScope:loginScope});
+ expect(readCacheScopeMarker()).toBe(loginScope);
+ expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBe('TEST quote');
+ expect(sessionStorage.getItem(PENDING_QUOTE_CONVERSION_KEY)).toBe('TEST conversion');
+ ports.logout.mockResolvedValueOnce({ok:true,remoteSignOut:'success'});
+ ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
+ await expect(logoutWithReadCleanup()).resolves.toMatchObject({ok:true});
+ expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope);
+});
+
+it('keeps the current login if sending delayed originals takes longer than the logout deadline',async()=>{
+ vi.useFakeTimers();
+ const scope='c'.repeat(64);
+ document.documentElement.dataset.offlineScope=scope;
+ let finishFlush:()=>void=()=>{};
+ ports.sync.mockReturnValueOnce(new Promise<void>(resolve=>{finishFlush=resolve;}));
+ const result=logoutWithReadCleanup();
+ await vi.advanceTimersByTimeAsync(LOGOUT_RESPONSE_TIMEOUT_MS);
+ await expect(result).resolves.toEqual({ok:false,code:'UNCONFIRMED'});
+ finishFlush();
+ await vi.advanceTimersByTimeAsync(0);
+ expect(ports.logout).not.toHaveBeenCalled();
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(document.documentElement.dataset.offlineScope).toBe(scope);
+});
+
 it('keeps the newer login when an older manual logout response arrives',async()=>{
  const state=document.documentElement.dataset;
  const oldLogin='a'.repeat(64),newLogin='b'.repeat(64);
