@@ -5,6 +5,7 @@ vi.mock('@/app/actions/auth',()=>({logout:ports.logout}));
 vi.mock('../logoutReadState',()=>({clearLoggedOutReadState:ports.cleanup}));
 import {logoutWithReadCleanup,PENDING_QUOTE_CONVERSION_KEY,PENDING_QUOTE_KEY,readLogoutNotice} from '../logoutWithReadCleanup';
 import {CACHE_SCOPE_COOKIE,readCacheScopeMarker} from '../cacheScopeMarker';
+import {installServerReachability} from '../serverReachability';
 function setLoginScope(scope:string){document.cookie=`${CACHE_SCOPE_COOKIE}=${scope}; Path=/`;}
 afterEach(()=>{
  vi.clearAllMocks();vi.useRealTimers();
@@ -101,6 +102,45 @@ it('leaves a newer login alone when the old ACTIVE response arrives late',async(
  expect(await logoutWithReadCleanup('inactivity',sessionScope)).toEqual({ok:false,code:'SESSION_CHANGED'});
  expect(readCacheScopeMarker()).toBe(newLogin);
  expect(state.offlineLoginScope).toBeUndefined();
+ expect(ports.cleanup).not.toHaveBeenCalled();
+});
+it.each([45_000,null])('uses the actual gateway failure fact with a cached remainder of %s',async remainingMs=>{
+ const state=document.documentElement.dataset,scope='a'.repeat(64),sessionScope='b'.repeat(64);
+ state.authStatus='authenticated';state.offlineScope=scope;state.offlineLoginScope=sessionScope;
+ setLoginScope(sessionScope);
+ if(remainingMs===null)ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
+ const fetch=vi.spyOn(window,'fetch').mockResolvedValue(new Response(null,{status:503}));
+ const stop=installServerReachability();
+ const offlineTime=vi.fn(async()=>remainingMs);
+ const gateway=new Error('TEST gateway');
+ ports.logout.mockImplementationOnce(async()=>{await window.fetch('/start',{method:'POST'});throw gateway;});
+ try{
+  const pending=logoutWithReadCleanup('inactivity',sessionScope,{signal:new AbortController().signal,readOfflineTime:offlineTime});
+  if(remainingMs!==null){
+   await expect(pending).resolves.toEqual({ok:false,code:'OFFLINE_ACTIVE',remainingMs});
+   expect(state.offlineLoginScope).toBe(sessionScope);
+   expect(readCacheScopeMarker()).toBe(sessionScope);
+   expect(ports.cleanup).not.toHaveBeenCalled();
+  }else{
+   await expect(pending).rejects.toBe(gateway);
+   expect(readCacheScopeMarker()).toBeNull();
+   expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope,sessionScope);
+  }
+  expect(offlineTime).toHaveBeenCalledOnce();
+ }finally{stop();fetch.mockRestore();}
+});
+it('does not reopen an expired login when the response comes after the local deadline',async()=>{
+ const state=document.documentElement.dataset,scope='a'.repeat(64),sessionScope='b'.repeat(64);
+ state.authStatus='authenticated';state.offlineScope=scope;state.offlineLoginScope=sessionScope;
+ setLoginScope(sessionScope);
+ const deadline=new AbortController();
+ let confirm:(value:unknown)=>void=()=>{};
+ ports.logout.mockReturnValueOnce(new Promise(resolve=>{confirm=resolve;}));
+ const pending=logoutWithReadCleanup('inactivity',sessionScope,{signal:deadline.signal});
+ deadline.abort();
+ confirm({ok:false,code:'ACTIVE',inactivity:{minutes:2,lastSeen:50000,expiresAt:170000,sessionScope}});
+ await expect(pending).resolves.toEqual({ok:false,code:'UNCONFIRMED'});
+ expect(readCacheScopeMarker()).toBeNull();
  expect(ports.cleanup).not.toHaveBeenCalled();
 });
 it('a failed flush retains the pending notice and still allows logout',async()=>{

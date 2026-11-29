@@ -10,7 +10,10 @@ import {readServerReachability} from './serverReachability';
 
 export const PENDING_QUOTE_KEY = 'path1.global-create.pending-quote';
 export const PENDING_QUOTE_CONVERSION_KEY = 'path1.global-create.pending-quote-conversion';
-type ManualLogoutResult = LogoutResult | {ok:false;code:'UNCONFIRMED'};
+type UnconfirmedLogout = {ok:false;code:'UNCONFIRMED'};
+type ManualLogoutResult = LogoutResult | UnconfirmedLogout;
+type ClientInactivityLogoutResult = InactivityLogoutResult | UnconfirmedLogout | {ok:false;code:'OFFLINE_ACTIVE';remainingMs:number};
+type InactivityWait = {signal:AbortSignal;readOfflineTime?:()=>Promise<number|null>};
 
 let notice='';
 const listeners=new Set<()=>void>();
@@ -18,8 +21,8 @@ export const subscribeLogoutNotice=(listener:()=>void)=>{listeners.add(listener)
 export const readLogoutNotice=()=>notice;
 /** The existing action ends the session first; local storage is never authority. */
 export async function logoutWithReadCleanup(reason?:'manual'):Promise<ManualLogoutResult>;
-export async function logoutWithReadCleanup(reason:'inactivity',sessionScope?:string):Promise<InactivityLogoutResult>;
-export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual',sessionScope?:string){
+export async function logoutWithReadCleanup(reason:'inactivity',sessionScope?:string,wait?:InactivityWait):Promise<ClientInactivityLogoutResult>;
+export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual',sessionScope?:string,wait?:InactivityWait){
  const readState=document.documentElement.dataset;
  const scope=readState.offlineScope??null;
  const previousLoginScope=readState.offlineLoginScope;
@@ -47,17 +50,28 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
   }
   failure=error;
  }
+ if(wait?.signal.aborted)return {ok:false,code:'UNCONFIRMED'} as const;
  if(requestedScope&&hasCacheScopeMarker()&&!hasCacheScopeMarker(requestedScope)){
   return reason==='manual'?{ok:false,code:'UNCONFIRMED'} as const:{ok:false,code:'SESSION_CHANGED'} as const;
  }
+ const restoreLogin=()=>{
+  if(!sessionScope||readState.offlineLoginScope&&readState.offlineLoginScope!==sessionScope||!resumeCacheScopeMarker(sessionScope))return false;
+  readState.authStatus='authenticated';
+  if(scope)readState.offlineScope=scope;
+  if(previousLoginScope)readState.offlineLoginScope=previousLoginScope;
+  return true;
+ };
+ if(!result&&sessionScope&&previousLoginScope===sessionScope&&wait?.readOfflineTime&&!readServerReachability()){
+  const remainingMs=await wait.readOfflineTime();
+  if(wait.signal.aborted)return {ok:false,code:'UNCONFIRMED'} as const;
+  if(!hasCacheScopeMarker(sessionScope))return {ok:false,code:'SESSION_CHANGED'} as const;
+  if(remainingMs!==null&&!readServerReachability()&&restoreLogin())return {ok:false,code:'OFFLINE_ACTIVE',remainingMs} as const;
+ }
  if(result&&!result.ok){
   if(result.code==='ACTIVE'){
-   if(!sessionScope||result.inactivity.sessionScope!==sessionScope||readState.offlineLoginScope&&readState.offlineLoginScope!==sessionScope||!resumeCacheScopeMarker(sessionScope)){
+   if(!sessionScope||result.inactivity.sessionScope!==sessionScope||!restoreLogin()){
     return {ok:false,code:'SESSION_CHANGED'};
    }
-   readState.authStatus='authenticated';
-   if(scope)readState.offlineScope=scope;
-   if(previousLoginScope)readState.offlineLoginScope=previousLoginScope;
   }
   return result;
  }
