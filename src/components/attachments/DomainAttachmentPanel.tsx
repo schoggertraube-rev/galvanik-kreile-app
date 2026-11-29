@@ -31,7 +31,7 @@ export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,
   const itemId=crypto.randomUUID(),id=crypto.randomUUID();
   await retainPendingOriginal(scope,{id,itemId,kind:'file',file,deviceId:getIntakeDeviceId(),kontext});
   const pending={code:'PENDING' as const,message:INTAKE_FILE_CONTEXT_COPY.pending};
-  if(!navigator.onLine)return pending;
+  if(!navigator.onLine)return {...pending,queuedForReconnect:true as const};
   try{
     await syncOriginals(scope,()=>scope,{followUp:true});
     const source=await getIntakeCaptureAction(itemId,kontext.auftragId?{orderId:kontext.auftragId}:{customerId:kontext.kundeId});
