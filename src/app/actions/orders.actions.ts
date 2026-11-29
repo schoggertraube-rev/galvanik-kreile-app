@@ -24,6 +24,7 @@ async function todayModelPorts():Promise<TodayModelReadPorts>{
  liveComplaints:getComplaints,
  liveFollowups:getQuoteFollowupsForTodayAction,
  liveCompanyLetter:readAuthorizedCompanyLetter,
+ liveOrderRows:readAuthorizedTodayOrderRows,
  readSettings:readModelPageSettingsInTransaction,
   readTerminEinstellungen:readBetriebsruheInTransaction,
  messages:(auth,value)=>{
@@ -526,12 +527,16 @@ export async function getTodayOrderReadAction(input:{orderIds:string[]}):Promise
   if(!inherited){const settings=await readPageReadSettingsAction();if(settings.code==='OK')configurePageReadBudget(settings.settings.queryTimeoutMs);}
   const authorization=await withPageReadPhase('action.auth',()=>resolveOrderCardAuthorization());if(!authorization.ok)return authorization.result;
   const auth=authorization.data;
-  const {readTodayOrderSources,projectTodayOrderSources}=await import('@/lib/server/todayOrderRead');
-  const sources=await readTodayOrderSources(auth,input.orderIds,await todayOrderSourcePorts());
-  const rows=projectTodayOrderSources(auth,sources);
+  const rows=await readAuthorizedTodayOrderRows(auth,input.orderIds);
   logPageReadPhase('action.model',diagnosticStarted,{requested:input.orderIds.length,ok:rows.filter(row=>row.result.code==='OK').length,failed:rows.filter(row=>row.result.code!=='OK').length});
   return {code:'OK',data:{rows}};
  },DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+}
+
+async function readAuthorizedTodayOrderRows(auth:AuthorizationSnapshot,orderIds:string[]){
+ const {readTodayOrderSources,projectTodayOrderSources}=await import('@/lib/server/todayOrderRead');
+ const sources=await readTodayOrderSources(auth,orderIds,await todayOrderSourcePorts());
+ return projectTodayOrderSources(auth,sources);
 }
 
 export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<typeof readLiveOrderCardForPage>{

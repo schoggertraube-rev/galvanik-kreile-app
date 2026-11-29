@@ -864,6 +864,7 @@ export type TodayModelReadPorts={
  liveComplaints:()=>Promise<TodayDashboardSources['complaints']>;
  liveFollowups:()=>Promise<TodayDashboardSources['quoteFollowups']>;
  liveCompanyLetter:(auth:AuthorizationSnapshot)=>Promise<TodayDashboardSources['companyLetter']>;
+ liveOrderRows:(auth:AuthorizationSnapshot,orderIds:string[])=>Promise<ReturnType<typeof projectTodayOrderSources>>;
  readSettings:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot)=>Promise<{today:TodayReadSettings;page:PageReadSettings|null}>;
  readTerminEinstellungen:TerminEinstellungenLeser;
  messages:(auth:AuthorizationSnapshot,value:unknown)=>TodayDashboardSources['graph'];
@@ -900,7 +901,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   let deferredReads=false;
   const live=async<T>(kind:DashboardListInput,known:T,read:()=>Promise<T>,unqualified=false):Promise<T>=>{
    if(!unqualified&&!mustReadLive(kind))return known;
-   if(deferLive&&kind!=='orders'){deferredReads=true;return known;}
+   if(deferLive&&kind!=='orders'&&kind!=='messages'){deferredReads=true;return known;}
    try{return await withPageReadPhase(modelInputs[kind].phase,read);}
    catch{console.error('[TODAY_MODEL_LIVE_FAILED]',{kind,code:'SOURCE_INCOMPLETE'});return known;}
   };
@@ -959,20 +960,18 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   });
   let batch:TodayDashboardSources['batch']=access.orders?{code:'OK',data:{rows:projectTodayOrderSources(auth,rawRows)}}:null;
   const liveOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
-  const deferredOrderReads=deferLive&&liveOrderIds.length>0;
-  deferredReads||=deferredOrderReads;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
-   !deferredOrderReads&&liveOrderIds.length?withPageReadPhase('today.batch',()=>getTodayOrderReadAction({orderIds:liveOrderIds})):null,
+   liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
    readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),
    readTodayResponsibilitiesInTransaction(tx,auth,todayResponsibilityIds(auth,orders,money,complaints)),
   ]);
-  if(liveBatch?.code==='OK'&&batch?.code==='OK'){
-   const liveRows=new Map(liveBatch.data.rows.map(row=>[row.orderId,row]));
+  if(liveBatch&&batch?.code==='OK'){
+   const liveRows=new Map(liveBatch.map(row=>[row.orderId,row]));
    batch={code:'OK',data:{rows:batch.data.rows.map(row=>liveRows.get(row.orderId)??row)}};
   }
   const support={...money,...person,...delegation,supportMissing:[...money.supportMissing,...person.supportMissing,...delegation.supportMissing]};
   let versions:Array<{id:string;version:number}>|null=model.rows.flatMap(row=>row.kind===modelInputs.order.kind&&row.currentVersion!==null?[{id:row.sourceId,version:row.currentVersion}]:[]);
-  if(!deferredOrderReads&&liveOrderIds.length){
+  if(liveOrderIds.length){
    try{const current=await readTodayOrderVersionsInTransaction(tx,auth.tenantId,liveOrderIds);
     versions=[...versions.filter(row=>!liveOrderIds.includes(row.id)),...current];
    }catch{versions=null;}

@@ -13,10 +13,11 @@ import {prepareIntakeFileAction,finishIntakeFileAction,getIncomingInvoiceAction,
 const replayUrl=process.env.DATABASE_URL;
 if(!replayUrl||replayUrl!==process.env.H18_EXPECTED_DATABASE_URL||new URL(replayUrl).hostname!=='127.0.0.1')throw Error('TEST_S21_FINANCIAL_DEDICATED_LOOPBACK_REQUIRED');
 
-it('bookkeeping-only adopts the real supplier invoice IBAN atomically; customer payment changes stay forbidden',async()=>{
+it('bookkeeping with original access adopts the real supplier invoice IBAN atomically; customer payment changes stay forbidden',async()=>{
  const created=await withSession(full,()=>createCustomerAction({clientEventId:randomUUID(),customerType:'lieferant',companyName:'TEST Invoice bank supplier',country:'DE'}));
  if(created.code!=='OK')throw Error('TEST_BANK_SUPPLIER_CREATE:'+created.code);
  const customerId=created.receipt.customerId,bookkeeping=await createFixture(['buchhaltung']);
+ const originalBookkeeper=await createFixture(['buchhaltung','eingang']);
  const bytes=Buffer.from(await renderToBuffer(createElement(Document,null,createElement(Page,null,createElement(Text,null,'TEST Lieferantenrechnung 119,00 EUR')))));
  const itemId=randomUUID(),fileId=randomUUID(),sha256=createHash('sha256').update(bytes).digest('hex');
  const grant=await withSession(full,()=>prepareIntakeFileAction({itemId,fileId,name:'TEST-Lieferantenrechnung.pdf',mime:'application/pdf',bytes:bytes.length,sha256,captureOrigin:'dokument'}));
@@ -32,14 +33,15 @@ it('bookkeeping-only adopts the real supplier invoice IBAN atomically; customer 
  expect(await sql`SELECT sha256,bytes::int AS bytes FROM public.intake_file WHERE tenant_id=${tenant} AND id=${fileId}::uuid`).toEqual([{sha256,bytes:bytes.length}]);
  const assignment=await withSession(full,()=>getIntakeAssignmentAction({itemId,mode:'normal'}));if(assignment.code!=='OK')throw Error('TEST_BANK_ASSIGN_READ');
  expect(await withSession(full,()=>assignIntakeCustomerAction({itemId,version:assignment.view.version,clientEventId:randomUUID(),customerId,mode:'manual'}))).toMatchObject({code:'OK'});
- const view=await withSession(bookkeeping,()=>getIncomingInvoiceAction({id:itemId}));if(view.code!=='OK')throw Error('TEST_BANK_INVOICE_READ');
+ const view=await withSession(originalBookkeeper,()=>getIncomingInvoiceAction({id:itemId}));if(view.code!=='OK')throw Error('TEST_BANK_INVOICE_READ:'+view.code);
  const input={itemId,fileId,version:view.view.item.version,clientKey:randomUUID(),fields:{lieferantId:customerId,nummer:'TEST-BANK-'+itemId,datum:'2026-11-17',netto:'100,00',ust:'19,00',brutto:'119,00',faelligAm:'2026-11-30',iban:'DE02120300000000202051',ibanGeprueft:true},status:'offen' as const,paidDate:null,proofFileId:null,duplicateId:null,duplicateReason:null,unclearReason:null};
- const saved=await withSession(bookkeeping,()=>saveIncomingInvoiceAction(input));
+ expect(await withSession(bookkeeping,()=>saveIncomingInvoiceAction(input))).toMatchObject({code:'FORBIDDEN'});
+ const saved=await withSession(originalBookkeeper,()=>saveIncomingInvoiceAction(input));
  expect(saved).toMatchObject({code:'OK',replayed:false});if(saved.code!=='OK')throw Error('TEST_BANK_INVOICE_SAVE:'+JSON.stringify(saved));
  expect(await sql`SELECT iban FROM public.customers WHERE tenant_id=${tenant} AND id=${customerId}`).toEqual([{iban:input.fields.iban}]);
- expect(await withSession(bookkeeping,()=>saveIncomingInvoiceAction(JSON.parse(JSON.stringify(input))))).toMatchObject({code:'OK',replayed:true,invoice:{id:saved.invoice.id}});
- expect(await withSession(bookkeeping,()=>getIncomingInvoiceAction({id:itemId}))).toMatchObject({code:'OK',view:{invoice:{id:saved.invoice.id,iban:input.fields.iban},supplier:{iban:input.fields.iban}}});
- expect(await sql`SELECT count(*)::int AS n FROM public.events WHERE tenant_id=${tenant} AND user_id=${bookkeeping.actorId}::uuid AND client_event_id=${input.clientKey}::uuid AND event_type='CUSTOMER_UPDATED_V1'`).toEqual([{n:1}]);
+ expect(await withSession(originalBookkeeper,()=>saveIncomingInvoiceAction(JSON.parse(JSON.stringify(input))))).toMatchObject({code:'OK',replayed:true,invoice:{id:saved.invoice.id}});
+ expect(await withSession(originalBookkeeper,()=>getIncomingInvoiceAction({id:itemId}))).toMatchObject({code:'OK',view:{invoice:{id:saved.invoice.id,iban:input.fields.iban},supplier:{iban:input.fields.iban}}});
+ expect(await sql`SELECT count(*)::int AS n FROM public.events WHERE tenant_id=${tenant} AND user_id=${originalBookkeeper.actorId}::uuid AND client_event_id=${input.clientKey}::uuid AND event_type='CUSTOMER_UPDATED_V1'`).toEqual([{n:1}]);
  const readMoneyRevision = async () => {
   const [source] = await sql<{revision:string}[]>`SELECT source_seq::text AS revision FROM private.today_source_v1
     WHERE tenant_id=${tenant} AND kind='quelle:accounting.geld' AND source_id='*'`;
