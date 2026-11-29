@@ -2,7 +2,7 @@
 import {reportProtocolClientError} from '@/modules/logging/public';
 import {hasCacheScopeMarker,readCacheScopeMarker,removeCacheScopeMarker} from './cacheScopeMarker';
 import {captureIdleClock,makeConfirmedIdleClock,readPendingShellMetadata,changePendingShellMetadata,rememberPendingShellDeadline,remainingIdleClock,revokeUnmarkedPendingDeviceReads} from './pendingStore';
-import {privateReadCachePrefix} from './logoutReadState';
+import {clearManualShipmentStorage,privateReadCachePrefix} from './logoutReadState';
 
 export function qualifiedPrivateCacheName(scope:string,loginScope:string,generation:number):string{
  if(!/^[a-f0-9]{64}$/.test(loginScope)||!Number.isSafeInteger(generation)||generation<1)throw Error('OFFLINE_CACHE_IDENTITY_INVALID');
@@ -21,9 +21,11 @@ export async function clearUnmarkedPrivateCaches():Promise<void>{
  */
 export async function clearPrivateReadStateBeforeLogin():Promise<{code:'CLEARED'|'UNAVAILABLE'}>{
  try{
+  const shipmentCleared=clearManualShipmentStorage();
   removeCacheScopeMarker();
   if(hasCacheScopeMarker())throw Error('OFFLINE_CACHE_MARKER_REVOKE_NOT_CONFIRMED');
   await clearUnmarkedPrivateCaches();
+  if(!shipmentCleared)throw Error('OFFLINE_SHIPMENT_CLEANUP_NOT_CONFIRMED');
   return {code:'CLEARED'};
  }catch{
   reportProtocolClientError('OFFLINE_LOGIN_CACHE_UNAVAILABLE');

@@ -426,6 +426,31 @@ describe("W4 Galvanik handoff attachment panel", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows automatic sending only after the photo queue confirms storage", async () => {
+    const pending = Promise.withResolvers<{
+      code: "PENDING"; message: string; queuedForReconnect: true;
+    }>();
+    const capture = vi.fn().mockReturnValue(pending.promise);
+    render(
+      <ModuleGalvanikHandoffAttachmentPanel
+        orderId={ORDER_ID}
+        expectedVersion={2}
+        items={[{ id: ITEM_ID, name: "Teil A" }]}
+        ports={{ ...attachmentPanelPorts, capture }}
+      />,
+    );
+    await screen.findByText("Noch kein Übergabeoriginal erfasst.");
+    await chooseFile();
+    await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    const waitingMessage = "Foto wartet auf Netz – wird gesendet, sobald du online bist";
+    expect(screen.queryByText(waitingMessage)).not.toBeInTheDocument();
+    await act(async () => pending.resolve({
+      code: "PENDING", message: "TEST Datei am Gerät gesichert", queuedForReconnect: true,
+    }));
+    expect(await screen.findByText(waitingMessage)).toBeInTheDocument();
+    expect(ports.reserve).not.toHaveBeenCalled();
+  });
+
   it("renders verified no-extraction truth and read-only legacy confidence with polymorphic targets", async () => {
     ports.getAttachments.mockResolvedValueOnce(
       envelope([finalized()], true, ACTOR, [
@@ -714,6 +739,9 @@ describe("W4 Galvanik handoff attachment panel", () => {
         clientRequestId: NEW_REQUEST,
       });
       const response = reserveOk(pending);
+      if (failure === "upload error") {
+        ports.getAttachments.mockResolvedValueOnce(envelope([])).mockResolvedValueOnce(envelope([pending]));
+      }
       if (failure === "grant path") {
         response.data.upload.path = `order-station-evidence/v1/${RESERVATION}.png`;
       }
@@ -747,6 +775,10 @@ describe("W4 Galvanik handoff attachment panel", () => {
         expect(ports.getAttachments).toHaveBeenCalledTimes(2),
       );
       expect(ports.finalize).not.toHaveBeenCalled();
+      if (failure === "upload error") {
+        expect(await screen.findByText("Upload ausstehend")).toBeInTheDocument();
+        expect(screen.queryByText(/wird gesendet, sobald du online bist/)).not.toBeInTheDocument();
+      }
       expect(
         screen.queryByText(/Original sicher gespeichert/),
       ).not.toBeInTheDocument();
@@ -1098,6 +1130,7 @@ describe("W4 Galvanik handoff attachment panel", () => {
     expect(ports.finalize).toHaveBeenNthCalledWith(2, {
       reservationId: RESERVATION,
     });
+    expect(await screen.findByText("Altes Foto ist ersetzt – nichts zu tun")).toBeInTheDocument();
     expect(ports.reserve).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
