@@ -100,9 +100,9 @@ describe('signed inactivity and offline reading partition', () => {
     mockCookieGet.mockImplementation((name: string) => jar.has(name) ? { value: jar.get(name) } : undefined);
 
     const settings = { devices: { tablet: 5 } };
-    const renewed = await renewAppSessionActivity({ ...session, sessionScope }, readSessionInactivity(session, settings));
-    expect(renewed).toMatchObject({ minutes: 5, sessionScope });
-    expect(renewed?.lastSeen).toBeGreaterThanOrEqual(now);
+    const serverAt = now - 234;
+    const renewed = await renewAppSessionActivity({ ...session, sessionScope }, { ...readSessionInactivity(session, settings), serverAt });
+    expect(renewed).toMatchObject({ minutes: 5, sessionScope, lastSeen: serverAt, serverAt });
     expect(mockCookieSet).toHaveBeenCalledOnce();
     const [cookie, activity, options] = mockCookieSet.mock.calls[0];
     expect(cookie).toBe('kreile_app_activity_' + sessionScope);
@@ -127,9 +127,9 @@ describe('signed inactivity and offline reading partition', () => {
     const identity = { ...session, sessionScope: appSessionReadScope(token, session) };
     mockCookieGet.mockImplementation((name: string) => name === COOKIE_NAME ? { value: token } : undefined);
 
-    const expired = readSessionInactivity(session, { minutes: 1 });
+    const expired = { ...readSessionInactivity(session, { minutes: 1 }), serverAt: now };
     expect(await renewAppSessionActivity(identity, expired)).toBeNull();
-    const active = readSessionInactivity(session, { minutes: 5 });
+    const active = { ...readSessionInactivity(session, { minutes: 5 }), serverAt: now };
     expect(await renewAppSessionActivity({ ...identity, userId: 'test-other-login' }, active)).toBeNull();
     expect(await renewAppSessionActivity({ ...identity, sessionScope: 'f'.repeat(64) }, active)).toBeNull();
     expect(mockCookieSet).not.toHaveBeenCalled();

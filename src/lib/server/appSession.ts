@@ -397,8 +397,9 @@ export async function renewAppSessionActivity(
   identity: { userId: string; issuedAt: number; sessionScope: string },
   inactivity: SessionInactivity,
 ): Promise<SessionInactivity | null> {
+  const now = inactivity.serverAt;
+  if (typeof now !== 'number' || !Number.isSafeInteger(now) || now <= 0) return null;
   const cookieStore = await cookies();
-  const now = Date.now();
   const secret = getSecretKey();
   const result = readAppSessionCredential(cookieStore, now);
   if (!result.ok || result.session.userId !== identity.userId
