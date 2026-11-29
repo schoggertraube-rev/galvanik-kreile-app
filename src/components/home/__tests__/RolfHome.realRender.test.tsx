@@ -50,6 +50,29 @@ const actionPorts = {
   handBackOrder: vi.fn().mockResolvedValue({ code: "OK", receipt: { aggregateVersion: 3 } }),
 };
 
+it('OW-9a lädt verschobene Aufträge nach dem sichtbaren Tag ohne alten ETag',async()=>{
+ const read=vi.fn(async()=>{throw Error('TEST Nachladen nicht verfügbar');});
+ vi.stubGlobal('fetch',read);
+ const loginScope='TEST-ow-9a-login';
+ const home=render(<RolfHomeClient ports={actionPorts} model={{
+  kind:'data',role:'meister',canCreateOrder:false,canWorkOrders:true,canDelegate:false,
+  projection,dashboard:{...dashboard,visibleFields:[...dashboard.visibleFields]},cacheLoginScope:loginScope,
+  modelRead:{source:'modell',pending:true,incomplete:true,pollMs:60_000,rebuild:false,revision:'a'.repeat(64),deferredReads:true,preparedAt:'2026-11-29T13:05:00.000Z'},
+ }}/>);
+ try{
+  expect(screen.getByTestId('rolf-v11-home')).toBeVisible();
+  await waitFor(()=>expect(read).toHaveBeenCalledWith('/api/heute/modell?nur=veraltet',
+   expect.objectContaining({headers:{'X-Kreile-Login-Scope':loginScope}})));
+  expect(await screen.findByText('Heute zu tun lädt gerade nicht – tippe zum Neuladen')).toBeVisible();
+  expect(screen.getByText('Stand 14:05')).toBeVisible();
+  expect(screen.getAllByText(/lädt gerade nicht/)).toHaveLength(1);
+  expect(screen.getByTestId('rolf-v11-home')).toBeVisible();
+ }finally{
+  home.unmount();
+  vi.unstubAllGlobals();
+ }
+});
+
 it('B-20 Rechnungsblatt uses the existing invoice action and only visible confirmed amounts',()=>{
  const invoice={id:'test-invoice',number:'TEST-R-26',customerName:'TEST Nord',amountCents:48000,dueDate:'2026-11-16',
   overdue:true,openOriginal:true,customerId:'test-customer',order:{id:'test-order',number:'TEST-A-26'}};

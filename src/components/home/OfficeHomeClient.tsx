@@ -28,7 +28,8 @@ const CalendarOrders=dynamic(()=>import('@/app/orders/OrdersAppAdapter').then(mo
   loading:()=> <p role="status">{PAGE_READ_COPY.loading}</p>,
 });
 
-type OfficeIdentity = { cacheLoginScope?:string; role: AppRole; canCreateOrder: boolean; canWorkOrders: boolean; canDelegate: boolean; dashboard: TodayDashboard;modelRead?:{source:'modell'|'live';pending:boolean;incomplete:boolean;pollMs:number;maxPollMs?:number;rebuild:boolean;revision?:string;revisions?:Record<string,string>} };
+export type TodayHomeReadState = {source:'modell'|'live';pending:boolean;incomplete:boolean;pollMs:number;maxPollMs?:number;rebuild:boolean;revision?:string;revisions?:Record<string,string>;deferredReads?:boolean;preparedAt?:string};
+type OfficeIdentity = { cacheLoginScope?:string; role: AppRole; canCreateOrder: boolean; canWorkOrders: boolean; canDelegate: boolean; dashboard: TodayDashboard;modelRead?:TodayHomeReadState };
 export type OfficeHomeModel =
   | ({ kind: "data"; projection: OrdersHomeProjection } & OfficeIdentity)
   | ({ kind: "empty"; projection: OrdersHomeProjection } & OfficeIdentity)
@@ -49,6 +50,7 @@ export type OfficeHomePorts = {
 };
 
 const FIELD_LABELS: Record<TodayItem["field"], string> = { action: "Heute zu tun", today: "Heute fällig", assign: "Zuordnen", money: "Geld einfordern", bundle: "Bündel-Vorschlag" };
+const preparedClock=new Intl.DateTimeFormat('de-DE',{timeStyle:'short',timeZone:'Europe/Berlin'});
 
 async function readHomeIntakeDrafts(): Promise<IntakeDraftResult> {
   const response = await fetch("/api/intake-drafts", { cache: "no-store", credentials: "same-origin" });
@@ -101,12 +103,15 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
     return ()=>window.removeEventListener('kreile-sync-orders',recordChange);
   },[calendarMounted]);
   const modelPoll=useRef<((changed?:boolean)=>Promise<void>)|null>(null);
+  const [failedDetailRead,setFailedDetailRead]=useState<OfficeHomeModel|null>(null);
   useEffect(()=>{
     if(!('dashboard'in initialModel)||!initialModel.modelRead||!initialModel.cacheLoginScope)return;
     const scope=initialModel.cacheLoginScope,controller=new AbortController();
-    let stopped=false,running=false,rerun=false,timer:ReturnType<typeof setTimeout>|undefined,revision=initialModel.modelRead.revision;
+    const deferredReads=initialModel.modelRead.deferredReads===true;
+    // A matching snapshot cannot stand in for details that the first view deferred.
+    let stopped=false,running=false,rerun=false,timer:ReturnType<typeof setTimeout>|undefined,revision=deferredReads?undefined:initialModel.modelRead.revision;
     const baseDelay=initialModel.modelRead.pollMs,maxDelay=Math.max(baseDelay,initialModel.modelRead.maxPollMs??baseDelay);
-    let nextDelay=baseDelay,pending=initialModel.modelRead.pending;
+    let nextDelay=baseDelay,pending=initialModel.modelRead.pending,needsFirstDetailRead=deferredReads;
     const poll=async(changed=false)=>{
       if(stopped)return;if(running){if(changed)rerun=true;return;}
       running=true;if(timer)clearTimeout(timer);
@@ -123,12 +128,14 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
         if(result.model.cacheLoginScope!==scope){again=false;return;}
         const next=result.model,previousRevision=revision;
         revision=next.modelRead?.revision;
+        if(needsFirstDetailRead){needsFirstDetailRead=false;setFailedDetailRead(null);}
         setPolled({base:initialModel,value:next});
         pending=again=next.modelRead?.pending===true;
         nextDelay=revision&&revision!==previousRevision?baseDelay:Math.min(maxDelay,Math.max(baseDelay,nextDelay*2));
       }catch{
         if(stopped||controller.signal.aborted)return;
-        setMessage(PAGE_READ_COPY.sourceIncomplete);
+        if(needsFirstDetailRead)setFailedDetailRead(initialModel);
+        else setMessage(PAGE_READ_COPY.sourceIncomplete);
         nextDelay=Math.min(maxDelay,Math.max(baseDelay,nextDelay*2));
       }
       }finally{if(!stopped&&again)timer=setTimeout(()=>{void poll();},nextDelay);running=false;if(rerun&&!stopped){rerun=false;queueMicrotask(()=>{void poll();});}}
@@ -136,7 +143,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
     modelPoll.current=poll;
     const resume=()=>{if(document.visibilityState==='visible')void poll(true);};
     window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
-    if(initialModel.modelRead.pending)timer=setTimeout(()=>{void poll();},baseDelay);
+    if(initialModel.modelRead.pending)timer=setTimeout(()=>{void poll();},deferredReads?0:baseDelay);
     return ()=>{window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);stopped=true;controller.abort();if(timer)clearTimeout(timer);if(modelPoll.current===poll)modelPoll.current=null;};
   },[initialModel]);
   const refreshToday=()=>{if(modelPoll.current)void modelPoll.current(true);else router.refresh();};
@@ -185,6 +192,10 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
   const canWorkOrders = model.canWorkOrders && !permissionsLoading && hasArea("auftraege");
   const canDelegate = model.canDelegate && canWorkOrders;
   const companyHasOrders = model.projection===null?null:model.projection.orders.length > 0;
+  const waitingForDetails=model.modelRead?.deferredReads===true;
+  const preparedAt=waitingForDetails?model.modelRead?.preparedAt:undefined;
+  const preparedStand=preparedAt?TODAY_MODEL_COPY.preparedStand(preparedClock.format(new Date(preparedAt))):null;
+  const outlookMessage=waitingForDetails?null:model.dashboard.outlookMessage;
   const filtered = filter === "alle" ? model.dashboard.items : model.dashboard.items.filter((item) => actionType(item) === filter);
   const collectionNotices = model.dashboard.collectionNotices ?? [];
   const dashboardHasVisibleContent = model.dashboard.items.length > 0 || collectionNotices.length > 0;
@@ -243,14 +254,14 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
       {device === "desktop" && item.field !== "action" ? <Button text={item.column === "left" ? "Nach rechts" : "Nach links"} icon="handoff" onClick={() => setLayout((current) => current.map((entry) => entry.field === item.field ? { ...entry, column: entry.column === "left" ? "right" : "left" } : entry))} /> : null}
       {item.field !== "action" ? <Button text="Entfernen" icon="x" onClick={() => removeField(item.field as TodayVisibleField)} /> : null}
     </div> : null}
-    {item.field === "assign" && model.dashboard.outlookMessage ? partialMailState : null}
+    {item.field === "assign" && outlookMessage ? partialMailState : null}
     {fieldEntries.length ? <HandlungsListe eintraege={fieldEntries} geraet={device} fokus={item.field === focusField} auswahl={item.field === "action" ? keyboardSelection : -1} /> : null}
     {hasCollectionNotices ? <div className="kr-stapel">
       {collectionNotices.map((notice) => <div key={notice.id} className="kr-zeile r36-k--geplant" data-spec-id="tag.sammelrechnung-erstellen" aria-label={`Sammelrechnung ${notice.customerName} ${notice.month} · ${notice.orderCount} Aufträge · kommt mit Rechnungen`}>
         <div className="kr-zeile-main"><p className="kr-zeile-s">Sammelrechnung {notice.customerName} {notice.month} · {notice.orderCount} Aufträge · kommt mit Rechnungen</p></div>
       </div>)}
     </div> : null}
-    {!fieldEntries.length && !hasCollectionNotices && (item.field === "assign" && model.dashboard.outlookMessage ? null : <Zustand art="leer" text="Keine Einträge." />)}
+    {!waitingForDetails && !fieldEntries.length && !hasCollectionNotices && (item.field === "assign" && outlookMessage ? null : <Zustand art="leer" text="Keine Einträge." />)}
   </Kachel>;
   };
 
@@ -258,7 +269,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
     calendar={model.dashboard.calendar} schedule={model.dashboard.orderSchedule} orders={model.dashboard.orderActions?.rows ?? []}
     period={schedulePeriod} onPeriod={setSchedulePeriod}
     onOpen={orderId=>openOrder(orderId)} onEdit={opener=>{setCalendarOpener(opener);setCalendarOpen(true);}} /> : null;
-  const visibleLayout = activeLayout.filter(item => customize || fieldHasContent(item.field) || (item.field === 'assign' && model.dashboard.outlookMessage));
+  const visibleLayout = activeLayout.filter(item => customize || fieldHasContent(item.field) || (item.field === 'assign' && outlookMessage));
   const [firstMobileField, ...remainingMobileFields] = visibleLayout;
 
   return <section data-testid="rolf-v11-home" data-spec-id="tag">
@@ -269,10 +280,13 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
       <OfficeInvoiceControl key={model.cacheLoginScope} sheet={model.dashboard.invoiceSheet} money={model.dashboard.invoiceMoney}
         today={model.dashboard.calendar.today} onReload={refreshToday} onOpenInvoice={openInvoice}/>}
     {model.dashboard.items.length ? <Lageleiste zaehler={counts} filter={filter} onFilter={setFilter} gesund={[]} /> : null}
-    {model.dashboard.outlookMessage && !activeLayout.some((item) => item.field === "assign") ? partialMailState : null}
+    {outlookMessage && !activeLayout.some((item) => item.field === "assign") ? partialMailState : null}
+    {waitingForDetails && (failedDetailRead===initialModel
+      ? <Hinweis ton="warn">{preparedStand&&<span>{preparedStand}</span>}{TODAY_MODEL_COPY.partUnavailable(FIELD_LABELS.action)}<Button art="leise" icon="refresh" text={TODAY_MODEL_COPY.reload} onClick={refreshToday}/></Hinweis>
+      : <Zustand art="laedt" text={[preparedStand,TODAY_MODEL_COPY.mainRefreshing].filter(Boolean).join(' · ')}/>)}
     {message ? <Hinweis ton="ok">{message}</Hinweis> : null}
     {customize ? <Kachel titel="Felder zuordnen" icon="grid" iconTon="info"><div className="kr-stapel"><p>Heute zu tun bleibt immer Feld 1. Du kannst erlaubte Felder hinzufügen, entfernen, verschieben und am Desktop die Spalte wechseln.</p><div className="kr-schnellleiste">{model.dashboard.allowedFields.filter((field) => !layout.some((item) => item.field === field)).map((field) => <Button key={field} text={`${FIELD_LABELS[field]} hinzufügen`} icon="plus" onClick={() => addField(field)} />)}</div><div className="kr-schnellleiste"><Button data-spec-id="tag.vorschlag-ubernehmen" text="Vorschlag übernehmen" icon="grid" onClick={() => setLayout(model.dashboard.defaultLayout)} /><Button data-spec-id="tag.abbrechen" text="Abbrechen" onClick={() => { setCustomize(false); setLayout([]); }} /><Button data-spec-id="tag.fertig" art="primaer" icon="check" text="Fertig" disabled={busy} onClick={() => void (async () => { setBusy(true); const result = await ports.savePreferences(layout); setBusy(false); if (result.code === "OK") { setCustomize(false); setMessage("Der Tag gespeichert"); refreshToday(); } else setMessage(result.message ?? "Anordnung nicht gespeichert."); })()} /></div></div></Kachel> : null}
-    {!dashboardHasVisibleContent && !customize && !model.dashboard.outlookMessage && model.kind!=="partial" ? <div className="kr-stapel">
+    {!waitingForDetails && !dashboardHasVisibleContent && !customize && !outlookMessage && model.kind!=="partial" ? <div className="kr-stapel">
       <Zustand art="leer" text={companyHasOrders ? "Nichts offen" : "Noch keine Aufträge erfasst."} aktion={!companyHasOrders && canStartOrder ? { text: "Neu erfassen", icon: "inbox", onClick: () => requestGlobalCreate("DIRECT_INTAKE") } : undefined} />
       {daySchedule}
     </div> : <div className="kr-stapel">

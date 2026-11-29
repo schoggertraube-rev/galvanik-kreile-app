@@ -11,7 +11,7 @@ import {
   buildOrdersHomeProjection,
   type OrdersHomeSource,
 } from "@/modules/orders/public";
-import type {OfficeHomeModel} from '@/components/home/OfficeHomeClient';
+import type {OfficeHomeModel,TodayHomeReadState} from '@/components/home/OfficeHomeClient';
 import {withPageReadBudget,withPageReadPhase} from '@/db/readBudget';
 import {readOfficeHomeModelAction,type TodayModelReader} from '@/app/actions/orders.actions';
 import type {TodayHomePart,TodayHomePartResult} from '@/components/home/OfficeHomeClient';
@@ -49,18 +49,19 @@ async function loadOfficeHomeWithinBudget(authorization: AuthorizationSnapshot,d
     const [modeled,cacheLoginScope]=await Promise.all([readModel(authorization,now,deferLive),readCacheLoginScope()]);
     let orderSource:{code:'OK';orders:OperationalOrder[]}|{code:'SOURCE_INCOMPLETE'};
     let dashboard:Awaited<ReturnType<typeof readTodayDashboard>>;
-    let modelRead:{source:'modell'|'live';pending:boolean;incomplete:boolean;pollMs:number;maxPollMs:number;rebuild:boolean;revision?:string;revisions?:Record<string,string>};
+    let modelRead:TodayHomeReadState;
     if(modeled.code==='OK'){
       dashboard=modeled.dashboard;
       orderSource=modeled.operationalSource.code==='OK'?{code:'OK',orders:modeled.operationalSource.data}:{code:'SOURCE_INCOMPLETE'};
-      modelRead={source:'modell',pending:modeled.pending,incomplete:modeled.incomplete,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.needsRebuild,revision:modeled.sourceRevision,revisions:modeled.sourceRevisions};
+      modelRead={source:'modell',pending:modeled.pending,incomplete:modeled.incomplete,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.needsRebuild,revision:modeled.sourceRevision,revisions:modeled.sourceRevisions,
+        ...(modeled.deferredReads?{deferredReads:true}:{}),...(modeled.preparedAt?{preparedAt:modeled.preparedAt}:{})};
     }else{
-      // Only an explicitly selected live path or a known empty model uses the
-      // existing whole live collector. Individual disqualified model rows use
-      // only their canonical live readers inside the model collection.
+      // Without a prepared model, keep the same live sources and defer their
+      // detail reads until the client can already show the operational list.
       const ordersRead=withPageReadPhase('home.orders',()=>getOperationalOrders(authorization,{purpose:'today'},readTerminEinstellungen));
-      [orderSource,dashboard]=await Promise.all([ordersRead.then(orders=>({code:'OK' as const,orders})).catch(()=>({code:'SOURCE_INCOMPLETE' as const})),withPageReadPhase('home.dashboard',()=>readTodayDashboard(authorization,getComplaints,getQuoteFollowupsForTodayAction,readTerminEinstellungen,now,ordersRead,modeled.tagQuellenPorts))]);
-      modelRead={source:modeled.code==='LIVE'?'live':'modell',pending:modeled.code==='EMPTY',incomplete:false,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.code==='EMPTY'};
+      [orderSource,dashboard]=await Promise.all([ordersRead.then(orders=>({code:'OK' as const,orders})).catch(()=>({code:'SOURCE_INCOMPLETE' as const})),withPageReadPhase('home.dashboard',()=>readTodayDashboard(authorization,getComplaints,getQuoteFollowupsForTodayAction,readTerminEinstellungen,now,ordersRead,modeled.tagQuellenPorts,deferLive))]);
+      modelRead={source:modeled.code==='LIVE'?'live':'modell',pending:deferLive||modeled.code==='EMPTY',incomplete:deferLive,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.code==='EMPTY',
+        ...(deferLive?{deferredReads:true}:{})};
     }
     if(modeled.settings.page===null)dashboard.datenluecken=[...(dashboard.datenluecken??[]),'PAGE_READ_SETTINGS_SOURCE'];
     const common = {
