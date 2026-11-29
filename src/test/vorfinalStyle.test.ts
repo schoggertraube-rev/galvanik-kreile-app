@@ -3,9 +3,8 @@ import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {expect,it} from 'vitest';
 import {readRootStyle} from '@/ui/vorfinalStyle';
-import {extractVorfinalStyles,extractVorfinalIcons,checkStyleArtifact} from '../../scripts/ui/import-vorfinal-style.mjs';
+import {extractVorfinalStyles,extractVorfinalIcons,checkStyleArtifact,normalizeLegacyStylesheet} from '../../scripts/ui/import-vorfinal-style.mjs';
 import binding from '@/ui/generated/vorfinalStyle.json';
-import legacy from '@/ui/generated/legacyStyle.json';
 import vorfinal from '@/ui/generated/vorfinalCss.json';
 import {PACKAGE_SWITCHES,mapPackageSwitchRows} from '@/modules/fundament/public';
 
@@ -13,9 +12,8 @@ const flags=(enabled:boolean)=>mapPackageSwitchRows(PACKAGE_SWITCHES.map(({id})=
 
 it('uses the same server-resolved switch and leaves unauthenticated or absent flags on the old sheet',()=>{
  expect(readRootStyle('authenticated',flags(true))).toEqual({enabled:true,dataUi:'v45',css:vorfinal.css});
- for(const status of ['unauthenticated','error'])expect(readRootStyle(status,flags(true)).enabled).toBe(false);
- expect(readRootStyle('authenticated').css).toBe(legacy.css);
- expect(readRootStyle('authenticated',flags(false)).dataUi).toBeUndefined();
+ for(const status of ['unauthenticated','error'])expect(readRootStyle(status,flags(true))).toEqual({enabled:false,dataUi:undefined,href:binding.legacyAsset});
+ expect(readRootStyle('authenticated')).toMatchObject({enabled:false,dataUi:undefined,css:readFileSync('public'+binding.legacyAsset,'utf8')});
 });
 it('retains the exact generated style artifacts and rejects an altered palette',()=>{
  expect(()=>execFileSync(process.execPath,['scripts/ui/import-vorfinal-style.mjs','--check'])).not.toThrow();
@@ -28,10 +26,14 @@ it('copies all four source blocks without interpreting CSS or accepting incomple
  expect(extractVorfinalStyles(synthetic).css).toBe('/* TEST synthetic */a{color:red}\nb{}\nc{}\nd{}');
  expect(()=>extractVorfinalStyles('<style>/* TEST synthetic incomplete */</style>')).toThrow('VORFINAL_STYLE_SOURCE_INCOMPLETE');
 });
-it('embeds the previous stylesheet byte for byte, including its existing whitespace',()=>{
- expect(Buffer.from(readRootStyle('authenticated',flags(false)).css)).toEqual(readFileSync('docs/project/endversion/ui/endversion_design.css'));
+it('serves and embeds the same stylesheet from the unchanged legacy design',()=>{
+ const legacy=readRootStyle('authenticated',flags(false)).css;
+ expect(legacy).toBe(readFileSync('public'+binding.legacyAsset,'utf8'));
+ const legacySource=readFileSync('docs/project/endversion/ui/endversion_design.css','utf8');
+ expect(()=>checkStyleArtifact(legacySource,binding.legacySha256)).not.toThrow();
+ expect(legacy).toBe(normalizeLegacyStylesheet(legacySource));
  expect(vorfinal.css).not.toContain('</style');
- expect(legacy.css).not.toContain('</style');
+ expect(legacy).not.toContain('</style');
 });
 it('ports static icon geometry through syntax only and rejects evaluated or duplicate geometry',()=>{
  expect(extractVorfinalIcons('const P={plus:"TEST synthetic geometry"}; P.lager="TEST synthetic storage geometry";')).toEqual({plus:'TEST synthetic geometry',lager:'TEST synthetic storage geometry'});

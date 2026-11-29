@@ -1,0 +1,56 @@
+name: Ladezeit nach Hauptstand-Vorschau
+
+on:
+  deployment_status:
+
+permissions:
+  contents: write
+
+jobs:
+  ladezeit:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Preview' &&
+      (github.event.deployment.ref == 'main' || github.event.deployment.ref == 'refs/heads/main') &&
+      vars.KREILE_TEMPO_PREVIEW_ORIGIN != '' &&
+      github.event.deployment_status.environment_url == vars.KREILE_TEMPO_PREVIEW_ORIGIN
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+      - id: tempo
+        name: Drei echte Anmeldungen erfassen
+        continue-on-error: true
+        run: node scripts/quality/ladezeit.mjs > "$RUNNER_TEMP/ladezeit.json"
+        env:
+          KREILE_TEMPO_ORIGIN: ${{ github.event.deployment_status.environment_url }}
+          KREILE_TEMPO_PREVIEW_ORIGIN: ${{ vars.KREILE_TEMPO_PREVIEW_ORIGIN }}
+          KREILE_TEMPO_PERSON: ${{ vars.KREILE_TEMPO_PERSON }}
+          KREILE_PREVIEW_PIN: ${{ secrets.KREILE_PREVIEW_PIN }}
+          KREILE_TEMPO_SAMPLES: '3'
+      - name: Ergebnis am ausgelieferten Stand hinterlegen
+        if: always() && steps.tempo.outcome != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED_HEAD: ${{ github.event.deployment.sha }}
+        run: |
+          if jq -e .medians "$RUNNER_TEMP/ladezeit.json" > /dev/null; then
+            jq -r '"Ladezeit (Median aus drei TEST-Anmeldungen): PIN bis Der Tag \(.medians.dayMs) ms, Wechsel zu Aufträgen \(.medians.ordersMs) ms, Start-HTML \(.medians.startBytes) Byte. Ziel erreicht: \(.underTarget)."' \
+              "$RUNNER_TEMP/ladezeit.json" > "$RUNNER_TEMP/ladezeit-kommentar.txt"
+          else
+            printf '%s\n' 'Ladezeit der Vorschau nicht ermittelt. Keine Messwerte verfügbar.' > "$RUNNER_TEMP/ladezeit-kommentar.txt"
+          fi
+          jq -Rs '{body: .}' "$RUNNER_TEMP/ladezeit-kommentar.txt" |
+            gh api "repos/$GITHUB_REPOSITORY/commits/$DEPLOYED_HEAD/comments" --input - > /dev/null
+      - name: Zielwerte einhalten
+        if: steps.tempo.outcome == 'failure'
+        run: exit 1
