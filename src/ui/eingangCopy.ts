@@ -35,13 +35,17 @@ export const eingangCopy = {
     `Rechnung ${nummerIntern} ist ${status} – den Lieferanten änderst du nur an einer offenen oder unklaren Rechnung.`,
   rechnungLieferantGesetzt: (name:string) => `Lieferant gesetzt · ${name}`,
   rechnungAufgabeFehlt: 'Rechnungsaufgabe fehlt.',
-  umhaengenRechnungKunde: (datei:string,nummerIntern:string) =>
-    `${datei} trägt Rechnung ${nummerIntern} eines Lieferanten. Lege die Rechnung zuerst als ungültig ab, dann hängst du den Eingang an einen Kunden.`,
-  keinVorgangMitRechnung: (nummerIntern:string) =>
-    `Rechnung ${nummerIntern} hängt an diesem Eingang. Klär sie zuerst als doppelt oder ungültig, dann legst du den Eingang ohne Vorgang ab.`,
+  umhaengenRechnungKunde: (datei?:string,nummerIntern?:string) => {
+    if(!nummerIntern)return 'An diesem Eingang hängt eine Lieferantenrechnung. Lass sie zuerst als ungültig ablegen, dann hängst du den Eingang an einen Kunden.';
+    const rechnung=datei?`${datei} trägt Rechnung ${nummerIntern} eines Lieferanten.`:`Rechnung ${nummerIntern} ist eine Lieferantenrechnung an diesem Eingang.`;
+    return `${rechnung} Lege die Rechnung zuerst als ungültig ab, dann hängst du den Eingang an einen Kunden.`;
+  },
+  keinVorgangMitRechnung: (nummerIntern?:string) =>
+    `${nummerIntern?`Rechnung ${nummerIntern}`:'Eine Rechnung'} hängt an diesem Eingang. Klär sie zuerst als doppelt oder ungültig, dann legst du den Eingang ohne Vorgang ab.`,
   // TODO_PL: Wortlaut für eine Rechnung, deren Lieferantenwechsel der Schreibkern ablehnt.
-  umhaengenRechnungFehlgeschlagen: (nummerIntern:string) =>
-    `Rechnung ${nummerIntern} konnte nicht umgehängt werden. Öffne die Rechnung und lies ihren aktuellen Stand.`,
+  umhaengenRechnungFehlgeschlagen: (nummerIntern?:string) =>
+    nummerIntern?`Rechnung ${nummerIntern} konnte nicht umgehängt werden. Öffne die Rechnung und lies ihren aktuellen Stand.`
+      :'Die Rechnung konnte nicht umgehängt werden. Lass ihren aktuellen Stand prüfen.',
   rechnungIbanNurAmBeleg: (iban:string,lieferant:string) =>
     `IBAN ${iban} steht nur an dieser Rechnung – bestätige sie telefonisch, dann übernimmt die App sie für ${lieferant}.`,
   rechnungSeitenBelegt: (von:number,bis:number,datei:string,nummerIntern:string) =>

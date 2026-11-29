@@ -6,7 +6,7 @@ import {beforeAll,expect,it,vi} from 'vitest';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 
-import {full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
+import {createFixture,full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {createCustomerAction} from '@/app/actions/customers.actions';
 import {assignIntakeCustomerAction,changeIncomingInvoiceStatusAction,clarifyIncomingInvoiceAction,finishIntakeFileAction,getIncomingInvoiceAction,prepareIntakeFileAction,saveIncomingInvoiceAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
 import {createAdminClient} from '@/lib/supabase/admin';
@@ -88,6 +88,32 @@ it('gibt das Umhängen an einen Kunden nach der Ungültigerklärung der verknüp
  expect(await stand(itemId)).toMatchObject({kunde_id:kunde,vorgang_id:null});
  expect(await sql`SELECT lieferant_id,zahlstatus FROM public.supplier_invoice WHERE tenant_id=${tenant} AND id=${invoice.id}::uuid`)
   .toEqual([{lieferant_id:lieferantA,zahlstatus:'ungueltig'}]);
+});
+
+it('hält Rechnungssperren ein und schützt Rechnungsnummer und Originaldateiname getrennt',async()=>{
+ const {itemId,dateiname,invoice}=await eingang();
+ await sql`UPDATE public.intake_item SET kanal='mail',einsatz='offen'
+  WHERE tenant_id=${tenant} AND id=${itemId}::uuid`;
+ const vorher=await stand(itemId);
+ const ohneBuchhaltung=await createFixture(['eingang','kunden','mails']);
+ const ohneOriginalrecht=await createFixture(['eingang','kunden','buchhaltung']);
+ const umhaengen={itemId,version:vorher.version,mode:'move' as const};
+ const konfliktKunde=await withSession(ohneBuchhaltung,()=>assignIntakeCustomerAction({...umhaengen,customerId:kunde,clientEventId:randomUUID()}));
+ const konfliktLieferant=await withSession(ohneBuchhaltung,()=>assignIntakeCustomerAction({...umhaengen,customerId:lieferantB,clientEventId:randomUUID()}));
+ const konfliktKeinVorgang=await withSession(ohneBuchhaltung,()=>setIntakeNoBusinessAction({
+  itemId,version:vorher.version,clientEventId:randomUUID(),reason:'info',
+ }));
+ for(const konflikt of [konfliktKunde,konfliktLieferant,konfliktKeinVorgang]){
+  expect(konflikt).toMatchObject({code:'CONFLICT'});
+  expect(JSON.stringify(konflikt)).not.toContain(invoice.nummer_intern);
+  expect(JSON.stringify(konflikt)).not.toContain(dateiname);
+ }
+ const konfliktOhneOriginal=await withSession(ohneOriginalrecht,()=>assignIntakeCustomerAction({...umhaengen,customerId:kunde,clientEventId:randomUUID()}));
+ expect(konfliktOhneOriginal).toMatchObject({code:'CONFLICT',message:expect.stringContaining(invoice.nummer_intern)});
+ expect(JSON.stringify(konfliktOhneOriginal)).not.toContain(dateiname);
+ expect(await stand(itemId)).toEqual(vorher);
+ expect(await sql`SELECT lieferant_id FROM public.supplier_invoice WHERE tenant_id=${tenant} AND id=${invoice.id}::uuid`)
+  .toEqual([{lieferant_id:lieferantA}]);
 });
 
 it('sperrt Kein Vorgang auch am Altstand ohne Link und gibt ihn nach der Klärung frei',async()=>{

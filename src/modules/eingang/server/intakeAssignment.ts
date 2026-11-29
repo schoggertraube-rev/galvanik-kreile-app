@@ -14,6 +14,7 @@ import type {AssignmentReadResult,AssignmentFailure,AssignmentCustomer,Assignmen
 import {intakeInvoiceReviewRequired,intakeRequiredEffect} from '../intakeLifecycleContract';
 import {MAIL_PROMISE_COPY} from '@/ui/eingangMailCopy';
 import {eingangCopy} from '@/ui/eingangCopy';
+import {readIntakeInvoiceOriginals} from './intakeOriginal';
 import {readActiveIncomingInvoices,readLinkedIncomingInvoiceForUpdate,writeInvoiceSupplierInTransaction,type InvoiceSupplierDependencies} from './incomingInvoice';
 
 type CustomerReader=(tx:PrivilegedTenantTransaction,tenantId:string,id:string)=>Promise<Pick<CustomerStoredProfile,'id'|'name'|'customerType'>|null>;
@@ -90,12 +91,13 @@ export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:Au
      reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
    }
    if(rechnungen.length){
+    const buchhaltung=auth.active&&hasAuthorizationArea(auth,'buchhaltung');
     if(target.type!=='lieferant'){
+     if(!buchhaltung)reject('CONFLICT',eingangCopy.umhaengenRechnungKunde());
      const rechnung=rechnungen.find(entry=>entry.id===row.vorgang_id)??rechnungen[0];
-     const [original]=await tx.execute<{dateiname:string}>(sql`SELECT dateiname FROM public.intake_file
-      WHERE tenant_id=${auth.tenantId} AND id=${rechnung.file_id}::uuid AND item_id=${row.id}::uuid`);
-     if(!original)throw Error('INTAKE_INVOICE_ORIGINAL_MISSING');
-     reject('CONFLICT',eingangCopy.umhaengenRechnungKunde(original.dateiname,rechnung.nummer_intern));
+     const original=await readIntakeInvoiceOriginals(tx,auth,row.id,rechnung.file_id,rechnung.file_id);
+     const dateiname=original.code==='OK'?original.files.find(file=>file.id===rechnung.file_id)?.name:undefined;
+     reject('CONFLICT',eingangCopy.umhaengenRechnungKunde(dateiname,rechnung.nummer_intern));
     }
     if(!invoiceEffects)throw Error('INTAKE_INVOICE_MOVE_PORT_MISSING');
     for(const rechnung of rechnungen){
@@ -104,7 +106,7 @@ export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:Au
       // Each invoice records its own operation inside the same transaction as the move.
       await writeInvoiceSupplierInTransaction(tx,auth,rechnung,target.id,{row,befehlId:randomUUID()},invoiceEffects);
      }catch{
-      reject('CONFLICT',eingangCopy.umhaengenRechnungFehlgeschlagen(rechnung.nummer_intern));
+      reject('CONFLICT',eingangCopy.umhaengenRechnungFehlgeschlagen(buchhaltung?rechnung.nummer_intern:undefined));
      }
     }
    }
@@ -242,7 +244,10 @@ export async function setIntakeNoBusiness(input:unknown):Promise<NoBusinessResul
    if(row.einsatz!=='offen')reject('CONFLICT','Eingang ist bereits erledigt · zuerst mit Grund wieder öffnen.');
    const rechnungen=await readActiveIncomingInvoices(tx,auth,row.id);
    const rechnung=rechnungen.find(entry=>entry.id===row.vorgang_id)??rechnungen[0];
-   if(rechnung)reject('CONFLICT',eingangCopy.keinVorgangMitRechnung(rechnung.nummer_intern));
+   if(rechnung){
+    const buchhaltung=auth.active&&hasAuthorizationArea(auth,'buchhaltung');
+    reject('CONFLICT',eingangCopy.keinVorgangMitRechnung(buchhaltung?rechnung.nummer_intern:undefined));
+   }
    if(intakeInvoiceReviewRequired(row.anliegen,row.vorgang_art,row.vorgang_id))return {code:'INVOICE_REVIEW_REQUIRED' as const,itemId:row.id,message:'Sieht aus wie eine Rechnung · Eingang bleibt offen. Rechnung prüfen.'};
    const required=value.reason==='info'?intakeRequiredEffect(row.anliegen_offen):null;if(required)reject('VALIDATION_ERROR',required+' · Eingang bleibt offen.');
    if(value.reason==='doppelt'){
