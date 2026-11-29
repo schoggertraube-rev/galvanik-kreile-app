@@ -1260,7 +1260,7 @@ function OrderStationAttachmentPanelInner({
                         ? restartSelection?.reason === "UPLOAD_GRANT_EXPIRED"
                           ? "Erneute Prüfung erforderlich"
                           : "Neue Reservierung erforderlich"
-                        : ORDER_CARD_PHOTO_COPY.wartetAufNetz}
+                        : ORDER_CARD_PHOTO_COPY.uploadAusstehend}
                   </span>
                   <span>
                     {receipt.mimeType} ·{" "}
