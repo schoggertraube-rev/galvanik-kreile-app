@@ -28,8 +28,10 @@ it('a failed actual fetch makes the single predicate offline until a successful 
  await vi.advanceTimersByTimeAsync(29_999);expect(fetcher).toHaveBeenCalledTimes(2);
  await vi.advanceTimersByTimeAsync(1);expect(fetcher.mock.calls[2][0]).toBe('/api/offline/heartbeat');expect(fetcher.mock.calls[2][1]).toMatchObject({method:'GET',cache:'no-store'});expect(network.readServerReachability()).toBe(true);
 });
-it('an unavailable command uses the same offline state and heartbeat recovery',async()=>{
- network.reportServerUnavailable();expect(network.readServerReachability()).toBe(false);
+it('checks an unavailable command with the heartbeat before changing global reachability',async()=>{
+ expect(await network.verifyServerReachability()).toBe(true);
+ fetcher.mockResolvedValueOnce(new Response(null,{status:503}));
+ expect(await network.verifyServerReachability()).toBe(false);
  await window.fetch('/TEST-normal-success');expect(network.readServerReachability()).toBe(false);
  await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(true);
 });
