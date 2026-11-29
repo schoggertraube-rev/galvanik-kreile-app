@@ -59,6 +59,10 @@ async function findInvoice(tx:PrivilegedTenantTransaction,auth:AuthorizationSnap
  return rows[0]??null;
 }
 
+export function readLinkedIncomingInvoiceForUpdate(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,invoiceId:string){
+ return findInvoice(tx,auth,invoiceId,false,true,undefined,itemId);
+}
+
 export function readActiveIncomingInvoices(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,lock=false){
  return tx.execute<IncomingInvoice>(sql`SELECT ${columns} FROM public.supplier_invoice
   WHERE tenant_id=${auth.tenantId} AND item_id=${itemId}::uuid AND zahlstatus NOT IN ('doppelt','ungueltig')

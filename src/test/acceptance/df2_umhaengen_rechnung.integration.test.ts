@@ -75,6 +75,21 @@ it.each(['lieferant','kunde','bezahlt'] as const)('hält Eingang und Rechnung be
  expect(events).toHaveLength(fall==='lieferant'?1:0);
 });
 
+it('gibt das Umhängen an einen Kunden nach der Ungültigerklärung der verknüpften Rechnung frei',async()=>{
+ const {itemId,invoice}=await eingang('unklar');
+ const vorher=await stand(itemId);
+ expect(vorher.vorgang_id).toBe(invoice.id);
+ expect(await withSession(full,()=>clarifyIncomingInvoiceAction({invoiceId:invoice.id,version:invoice.version,clientKey:randomUUID(),
+  result:'ungueltig',reason:'TEST ungültiger Beleg',paidDate:null,proofFileId:null,duplicateId:null,fields:null}))).toMatchObject({code:'OK'});
+ const geklaert=await stand(itemId);
+ expect(await withSession(full,()=>assignIntakeCustomerAction({
+  itemId,version:geklaert.version,customerId:kunde,mode:'move',clientEventId:randomUUID(),
+ }))).toMatchObject({code:'OK'});
+ expect(await stand(itemId)).toMatchObject({kunde_id:kunde,vorgang_id:null});
+ expect(await sql`SELECT lieferant_id,zahlstatus FROM public.supplier_invoice WHERE tenant_id=${tenant} AND id=${invoice.id}::uuid`)
+  .toEqual([{lieferant_id:lieferantA,zahlstatus:'ungueltig'}]);
+});
+
 it('sperrt Kein Vorgang auch am Altstand ohne Link und gibt ihn nach der Klärung frei',async()=>{
  const {itemId,invoice}=await eingang('unklar');
  const {itemId:originalId}=await eingang();

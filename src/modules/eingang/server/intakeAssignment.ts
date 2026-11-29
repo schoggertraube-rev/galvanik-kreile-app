@@ -14,7 +14,7 @@ import type {AssignmentReadResult,AssignmentFailure,AssignmentCustomer,Assignmen
 import {intakeInvoiceReviewRequired,intakeRequiredEffect} from '../intakeLifecycleContract';
 import {MAIL_PROMISE_COPY} from '@/ui/eingangMailCopy';
 import {eingangCopy} from '@/ui/eingangCopy';
-import {readActiveIncomingInvoices,writeInvoiceSupplierInTransaction,type InvoiceSupplierDependencies} from './incomingInvoice';
+import {readActiveIncomingInvoices,readLinkedIncomingInvoiceForUpdate,writeInvoiceSupplierInTransaction,type InvoiceSupplierDependencies} from './incomingInvoice';
 
 type CustomerReader=(tx:PrivilegedTenantTransaction,tenantId:string,id:string)=>Promise<Pick<CustomerStoredProfile,'id'|'name'|'customerType'>|null>;
 type Source={id:string;version:number;kanal:string;richtung:string;zuordnung:string;einsatz:string;erstellt_von:string;geaendert_von:string|null;kunde_id:string|null;vorgang_art:string|null;vorgang_id:string|null;gruppe_adresse:string|null;absender_name:string|null;absender_adresse:string|null;betreff:string|null;text:string|null;at:string;anliegen:string[];anliegen_offen:string[]};
@@ -84,9 +84,11 @@ export async function assignInTransaction(tx:PrivilegedTenantTransaction,auth:Au
    if(value.mode!=='move'&&row.zuordnung!=='offen')return {code:'ALREADY_ASSIGNED' as const,customer:row.kunde_id?await customer(tx,auth,row.kunde_id,readCustomer):null};
    if(row.version!==value.version)reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
    const rechnungen=value.mode==='move'&&!beleg?await readActiveIncomingInvoices(tx,auth,row.id,true):[];
-   // TODO_PL: Unterschied zwischen ungültigem Beleg und verwaistem Rechnungsverweis klären.
-   if(value.mode==='move'&&!beleg&&row.vorgang_art==='rechnung'&&!rechnungen.length)
-    reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
+   if(value.mode==='move'&&!beleg&&row.vorgang_art==='rechnung'&&!rechnungen.length){
+    const linked=row.vorgang_id?await readLinkedIncomingInvoiceForUpdate(tx,auth,row.id,row.vorgang_id):null;
+    if(!linked||linked.zahlstatus!=='ungueltig'&&linked.zahlstatus!=='doppelt')
+     reject('CONFLICT','Eingang wurde inzwischen geändert. Bitte neu lesen.');
+   }
    if(rechnungen.length){
     if(target.type!=='lieferant'){
      const rechnung=rechnungen.find(entry=>entry.id===row.vorgang_id)??rechnungen[0];
