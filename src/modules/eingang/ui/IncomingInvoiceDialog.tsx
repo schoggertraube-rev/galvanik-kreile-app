@@ -27,7 +27,7 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
  const busy=saving||selectingOriginal;
  const [pendingOriginal,setPendingOriginal]=useState<string|null>(null);
  const working=useRef(false),key=useRef(crypto.randomUUID()),root=useRef<HTMLDivElement>(null);
- const changed=JSON.stringify(fields)!==JSON.stringify(initial.fields)||proofRetry||proofFileId!==(initial.invoice?.nachweis_file_id??null)||paidDate!==initialPaidDate||reason!==''||duplicateReason!==''||mode==='bezahlt'||correct||outcome!==' ';
+ const changed=JSON.stringify(fields)!==JSON.stringify({...initial.fields,ibanGeprueft:view.fields.ibanGeprueft})||proofRetry||proofFileId!==(initial.invoice?.nachweis_file_id??null)||paidDate!==initialPaidDate||reason!==''||duplicateReason!==''||mode==='bezahlt'||correct||outcome!==' ';
  const canClose=()=>{if(working.current)return false;if(!changed)return true;setPendingOriginal(null);setDiscard(true);return false;};
  const close=()=>{if(canClose())onClose();};
  useEffect(()=>{
@@ -106,7 +106,16 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
      paidDate:status==='bezahlt'?paidDate:null,proofFileId:status==='bezahlt'?proofFileId:null,duplicateId:status==='doppelt'?duplicate?.id??null:null,duplicateReason:duplicateReason.trim()||null,unclearReason:status==='unklar'?reason.trim():null});
    if(result.code==='DUPLICATE'){setDuplicate(result.duplicate);return;}
    if(result.code!=='OK'){setErrors(result.fields??{});setMessage('Nicht gespeichert · alle Eingaben sind noch da · '+result.message);setRetry(true);return;}
-   const text=confirmStoredIban?INCOMING_INVOICE_COPY.confirmIban:result.invoice.unklar_grund==='Lieferant fehlt'?'Lieferant fehlt · Aufgabe angelegt':mode==='klaeren'?'Rechnung geklärt · '+status:mode==='bezahlt_markieren'?'Als bezahlt markiert':status==='doppelt'?'Als doppelt abgelegt · Eingang erledigt':status==='unklar'?FINANCIAL_ACCESS_COPY.invoiceUnclear:status==='bezahlt'?'Eingangsrechnung erfasst · bezahlt':'Eingangsrechnung erfasst · fällig '+dateLabel(result.invoice.faellig_am??'');
+   if(confirmStoredIban){
+    const ibanGeprueft=result.invoice.iban_geprueft;
+    const vorherigerIbanHinweis=selected?eingangCopy.rechnungIbanNurAmBeleg(view.fields.iban,selected.name):null;
+    setView(current=>({...current,invoice:result.invoice,fields:{...current.fields,ibanGeprueft},
+     conflict:current.conflict===vorherigerIbanHinweis?null:current.conflict}));
+    setFields(current=>({...current,ibanGeprueft}));
+    key.current=crypto.randomUUID();
+    return;
+   }
+   const text=result.invoice.unklar_grund==='Lieferant fehlt'?'Lieferant fehlt · Aufgabe angelegt':mode==='klaeren'?'Rechnung geklärt · '+status:mode==='bezahlt_markieren'?'Als bezahlt markiert':status==='doppelt'?'Als doppelt abgelegt · Eingang erledigt':status==='unklar'?FINANCIAL_ACCESS_COPY.invoiceUnclear:status==='bezahlt'?'Eingangsrechnung erfasst · bezahlt':'Eingangsrechnung erfasst · fällig '+dateLabel(result.invoice.faellig_am??'');
    onMessage(text,result.invoice.aufgabe_id??undefined);onClose();window.dispatchEvent(new Event(INTAKE_CHANGED_EVENT));
   }catch(error){console.error('[INCOMING_INVOICE_SAVE_CLIENT_FAILED]',error);setMessage('Nicht gespeichert · alle Eingaben sind noch da · Fehlercode: INCOMING_INVOICE_SAVE_CLIENT_FAILED.');setRetry(true);}
   finally{working.current=false;setBusy(false);}
@@ -174,5 +183,5 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
    {proofRetry?<Button text="Nachweis erneut sichern" disabled={busy} onClick={()=>void uploadProof()}/>:null}
   </div>:null}
  </div></Dialog>
- {discard?<Rueckfrage felder={[...fieldRows.filter(([field])=>fields[field]!==initial.fields[field]).map(([, ,label])=>label),...(fields.lieferantId!==initial.fields.lieferantId?['Lieferant']:[]),...(fields.ibanGeprueft!==initial.fields.ibanGeprueft?['IBAN']:[]),...(reason?['Grund']:[]),...(duplicateReason?['Grund für die zweite Erfassung']:[]),...(outcome!==' '?['Ergebnis']:[])]} beschaeftigt={busy} onVerwerfen={discardChanges} onWeiter={cancelDiscard}/>:null}</>;
+ {discard?<Rueckfrage felder={[...fieldRows.filter(([field])=>fields[field]!==initial.fields[field]).map(([, ,label])=>label),...(fields.lieferantId!==initial.fields.lieferantId?['Lieferant']:[]),...(fields.ibanGeprueft!==view.fields.ibanGeprueft?['IBAN']:[]),...(reason?['Grund']:[]),...(duplicateReason?['Grund für die zweite Erfassung']:[]),...(outcome!==' '?['Ergebnis']:[])]} beschaeftigt={busy} onVerwerfen={discardChanges} onWeiter={cancelDiscard}/>:null}</>;
 }
