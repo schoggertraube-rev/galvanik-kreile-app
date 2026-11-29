@@ -3,6 +3,19 @@ import { foldSearchText } from "@/lib/domain/searchText";
 
 export type LagerBelegart = "lieferschein" | "lieferantenrechnung";
 
+export type LagerBelegSeiten = Readonly<{ von: number; bis: number }>;
+
+export type LagerBelegBezug = Readonly<{
+  /** intake_item.id des Eingangs. */
+  itemId: string;
+  /** supplier_invoice.id nach dem Speichern einer Lieferantenrechnung. */
+  rechnungId: string | null;
+  /** intake_file.id des führenden Originals. */
+  fileId: string;
+  /** Null bezeichnet die ganze Datei. */
+  seiten: LagerBelegSeiten | null;
+}>;
+
 export type LagerBelegPosition = Readonly<{
   /** ^[A-Za-z0-9_.:-]{1,64}$. Der Eingang vergibt und speichert den Schlüssel am Original. */
   positionKey: string;
@@ -31,6 +44,8 @@ export type LagerBeleg = Readonly<{
   fileId: string;
   dokumentSha256: string;
   belegart: LagerBelegart;
+  /** Null bezeichnet die ganze Datei. */
+  seiten: LagerBelegSeiten | null;
   belegnummer: string | null;
   /** JJJJ-MM-TT. */
   belegdatum: string | null;
