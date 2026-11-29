@@ -161,27 +161,57 @@ function hatRechnungswiderspruch(vorschlaege:readonly {feld:string;sicherheit:st
 function storedPages(invoice:IncomingInvoice|null):InvoicePageRange|null{
  return invoice&&invoice.seite_von!==null&&invoice.seite_bis!==null?{from:invoice.seite_von,to:invoice.seite_bis}:null;
 }
+function validInvoicePages(pages:unknown):pages is InvoicePageRange{
+ return object(pages)&&keys(pages,['from','to'])&&typeof pages.from==='number'&&typeof pages.to==='number'
+  &&Number.isSafeInteger(pages.from)&&Number.isSafeInteger(pages.to)&&pages.from>=1&&pages.to>=pages.from&&pages.to<=2147483647;
+}
+function matchesInvoicePages(invoice:IncomingInvoice,pages:InvoicePageRange|undefined){
+ return !pages||invoice.seite_von===pages.from&&invoice.seite_bis===pages.to;
+}
+function selectIntakeInvoice(invoices:readonly IncomingInvoice[],source:Source,fileId:string|undefined,pages:InvoicePageRange|undefined){
+ if(!fileId){
+  const main=source.vorgang_art==='rechnung'?invoices.find(invoice=>invoice.id===source.vorgang_id):undefined;
+  if(main)return main;
+  if(invoices.length>1)reject('CONFLICT',invalidInvoiceRequest);
+  return invoices[0]??null;
+ }
+ const matching=invoices.filter(invoice=>invoice.file_id===fileId&&matchesInvoicePages(invoice,pages));
+ if(matching.length>1)reject('CONFLICT',invalidInvoiceRequest);
+ return matching[0]??null;
+}
 function taxRates(suggestions:readonly {feld:string;wert:unknown}[],totalTax:string,stored:IncomingInvoice|null){
  const original=suggestions.filter(value=>value.feld==='rechnung.steuersaetze').at(-1);
  return invoiceTaxBreakdown(original?original.wert:stored?.ust_saetze,totalTax);
 }
 export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependencies,caller?:AuthorizationSnapshot):Promise<InvoiceReadResult>{
- if(!object(input)||(!keys(input,['id'])&&!keys(input,['id','fileId']))||!uuid(input.id)||(Object.hasOwn(input,'fileId')&&!uuid(input.fileId)))
+ if(!object(input)||!uuid(input.id)||Object.keys(input).some(key=>!['id','fileId','pages'].includes(key))
+  ||(Object.hasOwn(input,'fileId')&&!uuid(input.fileId))
+  ||(Object.hasOwn(input,'pages')&&(!uuid(input.fileId)||!validInvoicePages(input.pages))))
   return {code:'VALIDATION_ERROR',message:invalidInvoiceRequest};
  const id=input.id,requestedFile=typeof input.fileId==='string'?input.fileId:undefined;
+ const requestedPages=validInvoicePages(input.pages)?input.pages:undefined;
  try{const auth=caller?requireBookkeeping(caller):await authorization();return await withPrivilegedTenantTransaction(auth,async tx=>{
-  const invoice=await findInvoice(tx,auth,id)??await findInvoice(tx,auth,id,true,false,requestedFile);
-  if(requestedFile&&invoice&&invoice.file_id!==requestedFile)reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
-  const row=await source(tx,auth,invoice?.item_id??id);
+  const directInvoice=await findInvoice(tx,auth,id);
+  if(directInvoice&&requestedFile&&(directInvoice.file_id!==requestedFile||!matchesInvoicePages(directInvoice,requestedPages)))
+   reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
+  const row=await source(tx,auth,directInvoice?.item_id??id);
+  const invoices=directInvoice?[]:await tx.execute<IncomingInvoice>(sql`SELECT ${columns} FROM public.supplier_invoice
+   WHERE tenant_id=${auth.tenantId} AND item_id=${row.id}::uuid ORDER BY erfasst_am,id`);
+  const invoice=directInvoice??selectIntakeInvoice(invoices,row,requestedFile,requestedPages);
   const originalSource=await readIntakeInvoiceOriginals(tx,auth,row.id,invoice?.file_id??requestedFile,invoice?.file_id);
   if(originalSource.code==='FORBIDDEN')reject('FORBIDDEN',originalSource.message);
   const originals=originalSource.files;
-  if(requestedFile&&!originals.some(file=>file.id===requestedFile))reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
+  if(requestedFile&&!originals.some(file=>file.id===requestedFile&&(!requestedPages||file.mime==='application/pdf')))
+   reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
+  const visibleFiles=new Set(originals.map(file=>file.id));
+  const rechnungen=!requestedFile&&invoices.length>1?invoices.filter(value=>visibleFiles.has(value.file_id)).map(value=>({
+   id:value.id,nummerIntern:value.nummer_intern,fileId:value.file_id,pages:storedPages(value),brutto:value.brutto,status:value.zahlstatus,
+  })):undefined;
   const primaryFileId=invoice?.file_id??requestedFile??originals[0]?.id??null;
   const supplierId=invoice?invoice.lieferant_id:requestedFile&&row.vorgang_art==='rechnung'?null:row.kunde_id;
   let selected=await supplier(tx,auth,supplierId??'',deps);
   const fields=invoice?fieldsFrom(invoice):{...EMPTY_INVOICE_FIELDS,lieferantId:selected?.id??''};
-  const suggestions=await invoiceSuggestions(tx,auth,row.id,primaryFileId,storedPages(invoice),!requestedFile&&(!invoice||row.vorgang_id===invoice.id));
+  const suggestions=await invoiceSuggestions(tx,auth,row.id,primaryFileId,requestedPages??storedPages(invoice),!requestedFile&&(!invoice||row.vorgang_id===invoice.id));
   if(!invoice)for(const suggestion of suggestions){
    const value=suggestion.wert;
    if(suggestion.feld==='rechnung.betrag'&&object(value))for(const key of ['netto','ust','brutto'] as const){if(typeof value[key]==='number'||typeof value[key]==='string')fields[key]=String(value[key]);}
@@ -212,6 +242,7 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   const actorTrace=(await readIntakeActorTraces(tx,auth,[row.id],invoice?.id)).get(row.id);
   const mailOriginal=invoice&&row.channel==='mail'?await readSecuredIntakeMailOriginal(tx,auth,row.id):null;
   const view:InvoiceView={actorTrace,supplierPrefill,taxRateWarning:taxRates(suggestions,fields.ust,invoice).warning?INCOMING_INVOICE_COPY.taxRateMismatch:null,item:{id:row.id,version:row.version,at:row.at,channel:row.channel,sender:row.sender},invoice,supplier:selected,originals:mailOriginal?[...originals,mailOriginal]:[...originals],fileId:primaryFileId,
+   ...(rechnungen&&{rechnungen}),
    fields,uncertain:invoice?0:suggestions.filter(value=>value.sicherheit!=='sicher'&&!value.verified).length,conflict:supplierConflict,duplicate:await duplicate(tx,auth,fields,invoice?.id)};
   return {code:'OK' as const,view};
  });}catch(error){const result=failure(error);return result.code==='DUPLICATE'?{code:'CONFLICT',message:result.message}:result;}
@@ -222,8 +253,7 @@ function validSave(input:unknown):input is InvoiceSaveInput{
  if(Object.hasOwn(input,'pages')){
   fields.push('pages');
   const pages=input.pages;
-  if(pages!==null&&(!object(pages)||!keys(pages,['from','to'])||typeof pages.from!=='number'||typeof pages.to!=='number'
-   ||!Number.isSafeInteger(pages.from)||!Number.isSafeInteger(pages.to)||pages.from<1||pages.to<pages.from||pages.to>2147483647))return false;
+  if(pages!==null&&!validInvoicePages(pages))return false;
  }
  return keys(input,fields)
   &&uuid(input.itemId)&&uuid(input.fileId)&&uuid(input.clientKey)&&Number.isSafeInteger(input.version)&&Number(input.version)>=1&&invoiceFieldShape(input.fields)

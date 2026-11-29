@@ -187,7 +187,13 @@ it('M03–M05 saves 95 and 55 on separate original files of a twice delivered ma
   expect(await withSession(full, () => getIncomingInvoiceAction({ id: itemId, fileId: mailOriginal.id })))
     .toMatchObject({ code: 'NOT_FOUND' });
   expect((await invoice(itemId, fileIds[1])).invoice?.id).toBe(second.id);
-  expect(await withSession(full, () => getIncomingInvoiceAction({ id: itemId }))).toMatchObject({ code: 'CONFLICT' });
+  expect(await invoice(itemId)).toMatchObject({
+    invoice: { id: first.id },
+    rechnungen: [
+      { id: first.id, nummerIntern: first.nummer_intern, fileId: fileIds[0], pages: null, brutto: '95.00', status: 'offen' },
+      { id: second.id, nummerIntern: second.nummer_intern, fileId: fileIds[1], pages: null, brutto: '55.00', status: 'offen' },
+    ],
+  });
   const mailOnly = await createFixture(['mails']);
   expect(await withSession(mailOnly, () => getIncomingInvoiceAction({ id: first.id }))).toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -206,16 +212,29 @@ it('holds one two-page invoice and two separate page invoices on their respectiv
   });
 
   const split = await deliverTwice([await document('TEST-zwei-Rechnungen.pdf', 2)]);
+  // Isolated TEST fixture for the document recognition boundary.
+  for (const page of [1, 2]) {
+    await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,file_id,feld,wert,sicherheit,fundstelle,status)
+      VALUES(${tenant},${split.itemId}::uuid,${split.fileIds[0]}::uuid,'rechnung.nummer',
+       ${sql.json('TEST-L-P'+page)},'sicher',${sql.json({page})},'offen')`;
+  }
   const start = command(split.itemId, split.fileIds[0], (await invoice(split.itemId)).item.version,
     supplierId, 'TEST-L-P1', '95,00', { from: 1, to: 1 });
   expect(await withSession(full, () => saveIncomingInvoiceAction({ ...start, pages: { from: 1, to: 3 } })))
     .toMatchObject({ code: 'VALIDATION_ERROR' });
   const pageOne = await save(start);
+  const secondPage = { id: split.itemId, fileId: split.fileIds[0], pages: { from: 2, to: 2 } };
+  expect(await withSession(full, () => getIncomingInvoiceAction(secondPage))).toMatchObject({
+    code: 'OK', view: { invoice: null, fileId: split.fileIds[0], fields: { nummer: 'TEST-L-P2' } },
+  });
   const pageTwo = await save(command(split.itemId, split.fileIds[0], (await invoice(pageOne.id)).item.version,
     supplierId, 'TEST-L-P2', '55,00', { from: 2, to: 2 }));
   expect(pageTwo.id).not.toBe(pageOne.id);
   expect((await invoice(pageOne.id)).invoice).toMatchObject({ seite_von: 1, seite_bis: 1, brutto: '95.00' });
   expect((await invoice(pageTwo.id)).invoice).toMatchObject({ seite_von: 2, seite_bis: 2, brutto: '55.00' });
+  expect(await withSession(full, () => getIncomingInvoiceAction(secondPage))).toMatchObject({
+    code: 'OK', view: { invoice: { id: pageTwo.id, seite_von: 2, seite_bis: 2 } },
+  });
   const repeated = command(split.itemId, split.fileIds[0], (await invoice(pageTwo.id)).item.version,
     supplierId, 'TEST-DUPLICATE-PAGE', '55,00', { from: 2, to: 2 });
   expect(await withSession(full, () => saveIncomingInvoiceAction(repeated))).toMatchObject({ code: 'CONFLICT' });

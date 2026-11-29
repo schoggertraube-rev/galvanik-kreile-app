@@ -42,6 +42,7 @@ export type InvoiceView = {
   taxRateWarning?: string | null;
   item: { id: string; version: number; at: string; channel: string; sender: string | null };
   invoice: IncomingInvoice | null; supplier: InvoiceSupplier | null;
+  rechnungen?: { id:string; nummerIntern:string; fileId:string; pages:InvoicePageRange|null; brutto:string|null; status:IncomingInvoiceStatus }[];
   originals: InvoiceOriginal[]; fileId: string | null; fields: InvoiceFields;
   uncertain: number; conflict: string | null; duplicate: InvoiceDuplicate | null;
 };
@@ -67,7 +68,7 @@ export type InvoiceResult = {
   code: 'OK'; invoice: IncomingInvoice; replayed: boolean;
 } | { code: 'DUPLICATE'; message: string; duplicate: InvoiceDuplicate } | InvoiceFailure;
 export type InvoicePorts = {
-  read: (request: { id: string; fileId?: string }) => Promise<InvoiceReadResult>;
+  read: (request: { id: string; fileId?: string; pages?: InvoicePageRange }) => Promise<InvoiceReadResult>;
   save: (input: InvoiceSaveInput) => Promise<InvoiceResult>;
   status: (input: InvoiceChangeInput) => Promise<InvoiceResult>;
   clarify: (input: InvoiceChangeInput) => Promise<InvoiceResult>;
