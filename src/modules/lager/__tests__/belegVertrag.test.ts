@@ -1,22 +1,42 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { belegSchluessel, istLagerBelegSeiten, kennungNormal } from "../belegVertrag";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { belegSchluessel, kennungNormal } from "../belegVertrag";
+import { pruefeLagerBelegSeiten, type LagerBeleg } from "../public";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-describe("Seiten des Lagerbelegs (UC-L1)", () => {
-  it("akzeptiert die ganze Datei, eine einzelne Seite und einen zusammenhängenden Bereich", () => {
-    expect(istLagerBelegSeiten(null)).toBe(true);
-    expect(istLagerBelegSeiten({ von: 2, bis: 2 })).toBe(true);
-    expect(istLagerBelegSeiten({ von: 1, bis: 3 })).toBe(true);
+describe("Seitenbereich (UC-L1)", () => {
+  it("verweist mit null auf die ganze Datei", () => {
+    expect(pruefeLagerBelegSeiten(null)).toBeNull();
   });
 
-  it.each([{ von: 2, bis: 1 }, { von: 0, bis: 2 }, { von: 1.5, bis: 2 }, { von: 1 }, undefined])(
+  it("gibt einen gültigen Bereich unveränderlich zurück", () => {
+    const seiten = pruefeLagerBelegSeiten({ von: 1, bis: 1 });
+    expect(seiten).toEqual({ von: 1, bis: 1 });
+    expect(Object.isFrozen(seiten)).toBe(true);
+    expect(pruefeLagerBelegSeiten({ von: 1, bis: 2147483647 })).toEqual({ von: 1, bis: 2147483647 });
+  });
+
+  it.each([
+    { von: 2, bis: 1 },
+    { von: 0, bis: 1 },
+    { von: 1.5, bis: 2 },
+    { von: 1, bis: 2, x: 1 },
+    { von: 1, bis: 2147483648 },
+    { von: 1 },
+    "1-2",
+    undefined,
+  ])(
     "lehnt einen ungültigen Seitenbereich ab (%j)",
     (seiten) => {
-      expect(istLagerBelegSeiten(seiten)).toBe(false);
+      expect(pruefeLagerBelegSeiten(seiten)).toBe("ungueltig");
     },
   );
+
+  it("verlangt den Seitenbezug im Belegtyp", () => {
+    // @ts-expect-error Ein Lagerbeleg braucht das Pflichtfeld seiten.
+    expectTypeOf<Omit<LagerBeleg, "seiten">>().toMatchTypeOf<LagerBeleg>();
+  });
 });
 
 describe("Kennungen für Lagerbelege (U1)", () => {

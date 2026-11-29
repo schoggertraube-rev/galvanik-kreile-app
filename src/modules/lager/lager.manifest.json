@@ -29,6 +29,7 @@
     "@/modules/lager/public#LagerBelegSeiten",
     "@/modules/lager/public#LagerBelegVorschlag",
     "@/modules/lager/public#LagerBelegZeilenstand",
+    "@/modules/lager/public#pruefeLagerBelegSeiten",
     "@/modules/lager/server-public#getLagerArtikelZumStichtag",
     "@/modules/lager/server-public#getLagerMetallstamm",
     "@/modules/lager/server-public#getLagerMetallkurs",

@@ -16,12 +16,22 @@ export type LagerBelegBezug = Readonly<{
   seiten: LagerBelegSeiten | null;
 }>;
 
-export function istLagerBelegSeiten(wert: unknown): wert is LagerBelegSeiten | null {
-  if (wert === null) return true;
-  if (typeof wert !== "object" || !wert || !("von" in wert) || !("bis" in wert)) return false;
+export function pruefeLagerBelegSeiten(wert: unknown): LagerBelegSeiten | null | "ungueltig" {
+  if (wert === null) return null;
+  if (typeof wert !== "object" || !("von" in wert) || !("bis" in wert)) return "ungueltig";
+  const schluessel = Reflect.ownKeys(wert);
+  if (schluessel.length !== 2 || !schluessel.includes("von") || !schluessel.includes("bis")) {
+    return "ungueltig";
+  }
+
   const { von, bis } = wert;
-  return typeof von === "number" && typeof bis === "number"
-    && Number.isSafeInteger(von) && Number.isSafeInteger(bis) && von >= 1 && von <= bis;
+  if (typeof von !== "number" || typeof bis !== "number"
+    || !Number.isSafeInteger(von) || !Number.isSafeInteger(bis)
+    || von < 1 || von > bis || bis > 2147483647) {
+    return "ungueltig";
+  }
+
+  return Object.freeze({ von, bis });
 }
 
 export type LagerBelegPosition = Readonly<{
@@ -45,10 +55,15 @@ export type LagerBelegPosition = Readonly<{
   sicherheit: number | null;
 }>;
 
-export type LagerBeleg = LagerBelegBezug & Readonly<{
-  /** SHA-256 des führenden Originals. */
+export type LagerBeleg = Readonly<{
+  /** intake_item.id des Eingangs. */
+  itemId: string;
+  /** intake_file.id und SHA-256 des führenden Originals. */
+  fileId: string;
   dokumentSha256: string;
   belegart: LagerBelegart;
+  /** Null bezeichnet die ganze Datei. */
+  seiten: LagerBelegSeiten | null;
   belegnummer: string | null;
   /** JJJJ-MM-TT. */
   belegdatum: string | null;
@@ -58,6 +73,8 @@ export type LagerBeleg = LagerBelegBezug & Readonly<{
   lieferantKandidaten: ReadonlyArray<{ id: string; name: string; grund: string }>;
   /** ISO 4217, null bei unbekannter Währung. */
   waehrung: string | null;
+  /** supplier_invoice.id nach dem Speichern einer Lieferantenrechnung. */
+  rechnungId: string | null;
   bezug: Readonly<{ lieferscheinNummern: readonly string[]; bestellNummer: string | null }>;
   erkennungFertig: boolean;
   /** Falsch bei ungültiger oder doppelter Rechnung oder Eingang ohne Vorgang. */
