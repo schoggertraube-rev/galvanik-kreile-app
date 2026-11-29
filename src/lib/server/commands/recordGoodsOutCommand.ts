@@ -17,7 +17,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { GOODS_OUT_DEBT_COPY } from "@/ui/situationCatalog";
 import { sql,type SQL } from "drizzle-orm";
 import { readEffectiveCustomerAgreement,readEffectiveCustomerAgreements } from "@/lib/server/effectiveCustomerAgreementRead";
-import { ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
+import { assertOrderTransition, ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
 import {
   PAYMENT_CONTRACT_VERSION,
   isOrderPaymentMode,
@@ -1252,6 +1252,7 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
       }
 
       const nextVersion = input.expectedVersion + 1;
+      assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<{ id: string; version: number | string }>(sql`
         UPDATE public.orders
         SET station = ${TARGET_STATION},

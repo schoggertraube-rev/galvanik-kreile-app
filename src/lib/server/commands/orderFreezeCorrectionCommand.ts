@@ -4,6 +4,7 @@ import {appendProductionReversals} from '@/lib/server/productionSnapshotPort';
 import { sql } from "drizzle-orm";
 import { resolveAuthorization } from "@/lib/server/authorization";
 import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
+import { assertOrderTransition } from "@/modules/orders/public";
 import { ORDER_CONTENT_COPY } from "@/ui/ordersCopy";
 import { readOrderInvoiceNumberInTransaction } from "./immutableInvoiceCommand";
 
@@ -342,6 +343,7 @@ export async function reopenFrozenOrder(
       }
 
       const nextVersion = input.expectedVersion + 1;
+      assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<{ id: string; version: number }>(sql`
         UPDATE public.orders
         SET station = ${TARGET_STATION},
