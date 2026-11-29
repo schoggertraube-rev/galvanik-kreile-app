@@ -16,24 +16,6 @@ export type LagerBelegBezug = Readonly<{
   seiten: LagerBelegSeiten | null;
 }>;
 
-export function pruefeLagerBelegSeiten(wert: unknown): LagerBelegSeiten | null | "ungueltig" {
-  if (wert === null) return null;
-  if (typeof wert !== "object" || !("von" in wert) || !("bis" in wert)) return "ungueltig";
-  const schluessel = Reflect.ownKeys(wert);
-  if (schluessel.length !== 2 || !schluessel.includes("von") || !schluessel.includes("bis")) {
-    return "ungueltig";
-  }
-
-  const { von, bis } = wert;
-  if (typeof von !== "number" || typeof bis !== "number"
-    || !Number.isSafeInteger(von) || !Number.isSafeInteger(bis)
-    || von < 1 || von > bis || bis > 2147483647) {
-    return "ungueltig";
-  }
-
-  return Object.freeze({ von, bis });
-}
-
 export type LagerBelegPosition = Readonly<{
   /** ^[A-Za-z0-9_.:-]{1,64}$. Der Eingang vergibt und speichert den Schlüssel am Original. */
   positionKey: string;
