@@ -207,7 +207,7 @@ function ports(overrides: Partial<GlobalCreatePorts> = {}): GlobalCreatePorts {
     openCustomer: vi.fn(),
     openOrder: vi.fn(),
     refresh: vi.fn(),
-    switchProfile: vi.fn().mockResolvedValue(undefined),
+    switchProfile: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -914,12 +914,18 @@ describe("PATH1 V5 globaler Kunde-KV-Auftrag-Fluss", () => {
 
   it("never calls commands for readonly and offers a safe profile switch", async () => {
     const value = ports({ canCreateCustomer: false, canCreateOrder: false, canCreateQuote: false, roleLabel: "Phillip" });
+    vi.mocked(value.switchProfile).mockResolvedValueOnce(false);
     render(<GlobalCreateFlow ports={value} />);
 
     await openIntent("CUSTOMER");
     expect(screen.getByRole("alert")).toHaveTextContent("Eine freigegebene Person ist für diesen Vorgang zuständig");
     fireEvent.click(screen.getByRole("button", { name: "Zum sicheren Profilwechsel" }));
-    await waitFor(() => expect(value.switchProfile).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Abmelden nicht bestätigt – dieses Gerät ist noch angemeldet"));
+    expect(value.switchProfile).toHaveBeenCalledTimes(1);
+    const retry = screen.getByRole("button", { name: "Zum sicheren Profilwechsel" });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(value.switchProfile).toHaveBeenCalledTimes(2));
     expect(value.createCustomer).not.toHaveBeenCalled();
     expect(value.createQuote).not.toHaveBeenCalled();
     expect(value.convertQuote).not.toHaveBeenCalled();

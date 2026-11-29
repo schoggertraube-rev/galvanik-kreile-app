@@ -4,21 +4,26 @@ import {reportProtocolClientError} from '@/modules/logging/public';
 import {logout,type InactivityLogoutResult,type LogoutResult} from '@/app/actions/auth';
 import {clearLoggedOutReadState} from './logoutReadState';
 import {OFFLINE_LOGOUT_COPY} from '@/ui/situationCatalog';
-import {endCacheScopePause,hasCacheScopeMarker,pauseCacheScopeMarker,removeCacheScopeMarker,resumeCacheScopeMarker} from './cacheScopeMarker';
+import {endCacheScopePause,hasCacheScopeMarker,pauseCacheScopeMarker,readCacheScopeMarker,removeCacheScopeMarker,resumeCacheScopeMarker} from './cacheScopeMarker';
 import {syncOriginals} from './syncOriginals';
 import {readServerReachability} from './serverReachability';
+
+export const PENDING_QUOTE_KEY = 'path1.global-create.pending-quote';
+export const PENDING_QUOTE_CONVERSION_KEY = 'path1.global-create.pending-quote-conversion';
+type ManualLogoutResult = LogoutResult | {ok:false;code:'UNCONFIRMED'};
 
 let notice='';
 const listeners=new Set<()=>void>();
 export const subscribeLogoutNotice=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 export const readLogoutNotice=()=>notice;
 /** The existing action ends the session first; local storage is never authority. */
-export async function logoutWithReadCleanup(reason?:'manual'):Promise<LogoutResult>;
+export async function logoutWithReadCleanup(reason?:'manual'):Promise<ManualLogoutResult>;
 export async function logoutWithReadCleanup(reason:'inactivity',sessionScope?:string):Promise<InactivityLogoutResult>;
 export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual',sessionScope?:string){
  const readState=document.documentElement.dataset;
  const scope=readState.offlineScope??null;
  const previousLoginScope=readState.offlineLoginScope;
+ const requestedScope=reason==='manual'?(readCacheScopeMarker()??previousLoginScope):sessionScope;
  // PL11:25/13:29: finish delayed commands with the original session before
  // ending it. Unavailable network/storage must not consume originals or stop logout.
  if(reason==='inactivity'){
@@ -29,15 +34,21 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
  }else if(scope&&readServerReachability())try{await syncOriginals(scope,()=>readState.offlineScope??null,{flushDelayed:true,workshopOnly:true});}
  catch{reportProtocolClientError('OFFLINE_LOGOUT_FLUSH_FAILED');}
  try{
-  if(reason==='manual')removeCacheScopeMarker();
-  else if(sessionScope)pauseCacheScopeMarker(sessionScope);
+  if(reason==='inactivity'&&sessionScope)pauseCacheScopeMarker(sessionScope);
  }catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
  // Start the server action before touching potentially broken local storage.
  let result:InactivityLogoutResult|undefined;
  let failure:unknown;
- try{result=await (reason==='inactivity'?logout({sessionScope}):logout());}catch(error){failure=error;}
- if(reason==='inactivity'&&sessionScope&&hasCacheScopeMarker()&&!hasCacheScopeMarker(sessionScope)){
-  return {ok:false,code:'SESSION_CHANGED'} as const;
+ try{result=await (reason==='inactivity'?logout({sessionScope}):logout());}catch(error){
+  if(reason==='manual'){
+   notice='';
+   for(const listener of listeners)listener();
+   return {ok:false,code:'UNCONFIRMED'} as const;
+  }
+  failure=error;
+ }
+ if(requestedScope&&hasCacheScopeMarker()&&!hasCacheScopeMarker(requestedScope)){
+  return reason==='manual'?{ok:false,code:'UNCONFIRMED'} as const:{ok:false,code:'SESSION_CHANGED'} as const;
  }
  if(result&&!result.ok){
   if(result.code==='ACTIVE'){
@@ -52,6 +63,13 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
  }
  if(reason==='inactivity'&&sessionScope){
   try{endCacheScopePause(sessionScope);}catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
+ }
+ if(result?.ok){
+  if(reason==='manual')try{removeCacheScopeMarker();}catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
+  try{
+   sessionStorage.removeItem(PENDING_QUOTE_KEY);
+   sessionStorage.removeItem(PENDING_QUOTE_CONVERSION_KEY);
+  }catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
  }
  // A lost server response is not a confirmed logout. Still fence local reads
  // and retain originals; do not publish the successful-logout wording.

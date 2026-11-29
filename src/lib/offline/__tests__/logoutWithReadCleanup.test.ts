@@ -3,11 +3,13 @@ const ports=vi.hoisted(()=>({logout:vi.fn(),cleanup:vi.fn(),sync:vi.fn()}));
 vi.mock('../syncOriginals',()=>({syncOriginals:ports.sync}));
 vi.mock('@/app/actions/auth',()=>({logout:ports.logout}));
 vi.mock('../logoutReadState',()=>({clearLoggedOutReadState:ports.cleanup}));
-import {logoutWithReadCleanup,readLogoutNotice} from '../logoutWithReadCleanup';
+import {logoutWithReadCleanup,PENDING_QUOTE_CONVERSION_KEY,PENDING_QUOTE_KEY,readLogoutNotice} from '../logoutWithReadCleanup';
 import {CACHE_SCOPE_COOKIE,readCacheScopeMarker} from '../cacheScopeMarker';
 function setLoginScope(scope:string){document.cookie=`${CACHE_SCOPE_COOKIE}=${scope}; Path=/`;}
 afterEach(()=>{
  vi.clearAllMocks();vi.useRealTimers();
+ sessionStorage.removeItem(PENDING_QUOTE_KEY);
+ sessionStorage.removeItem(PENDING_QUOTE_CONVERSION_KEY);
  delete document.documentElement.dataset.offlineScope;
  delete document.documentElement.dataset.offlineLoginScope;
  for(const cookie of document.cookie.split(';')){
@@ -111,13 +113,42 @@ it('a blocked local store cannot hold the logged-out user indefinitely',async()=
  const logout=logoutWithReadCleanup();await vi.advanceTimersByTimeAsync(1500);await logout;
  expect(readLogoutNotice()).toBe('Du bist abgemeldet. Die gespeicherten Daten auf diesem Gerät werden beim nächsten Start gelöscht.');
 });
-it('still fences local reading state after a lost server response without claiming logout success',async()=>{
- const failure=Error('TEST lost logout response');ports.logout.mockRejectedValue(failure);
- document.documentElement.dataset.offlineScope='a'.repeat(64);
- ports.cleanup.mockResolvedValue({cacheCleared:true,pendingCount:1});
- await expect(logoutWithReadCleanup()).rejects.toBe(failure);
- expect(ports.cleanup).toHaveBeenCalledWith('a'.repeat(64));
- expect(document.documentElement.dataset.authStatus).toBe('error');
- expect(document.documentElement.dataset.offlineScope).toBeUndefined();
+it('retains authenticated reads and quote markers until a manual logout is confirmed',async()=>{
+ const state=document.documentElement.dataset;
+ const scope='a'.repeat(64),loginScope='b'.repeat(64);
+ state.authStatus='authenticated';state.offlineScope=scope;state.offlineLoginScope=loginScope;
+ setLoginScope(loginScope);
+ sessionStorage.setItem(PENDING_QUOTE_KEY,'TEST quote');
+ sessionStorage.setItem(PENDING_QUOTE_CONVERSION_KEY,'TEST conversion');
+ ports.logout.mockRejectedValueOnce(new TypeError('TEST lost logout response'));
+ await expect(logoutWithReadCleanup()).resolves.toEqual({ok:false,code:'UNCONFIRMED'});
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(state.authStatus).toBe('authenticated');
+ expect(state.offlineScope).toBe(scope);
+ expect(readCacheScopeMarker()).toBe(loginScope);
+ expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBe('TEST quote');
+ expect(sessionStorage.getItem(PENDING_QUOTE_CONVERSION_KEY)).toBe('TEST conversion');
  expect(readLogoutNotice()).toBe('');
+ ports.logout.mockResolvedValueOnce({ok:true,remoteSignOut:'success'});
+ ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
+ await expect(logoutWithReadCleanup()).resolves.toMatchObject({ok:true});
+ expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope);
+ expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBeNull();
+ expect(sessionStorage.getItem(PENDING_QUOTE_CONVERSION_KEY)).toBeNull();
+});
+it('keeps the newer login when an older manual logout response arrives',async()=>{
+ const state=document.documentElement.dataset;
+ const oldLogin='a'.repeat(64),newLogin='b'.repeat(64);
+ setLoginScope(oldLogin);
+ ports.logout.mockImplementationOnce(async()=>{
+  setLoginScope(newLogin);
+  state.authStatus='authenticated';
+  state.offlineLoginScope=newLogin;
+  sessionStorage.setItem(PENDING_QUOTE_KEY,'TEST newer quote');
+  return {ok:true,remoteSignOut:'success'};
+ });
+ expect(await logoutWithReadCleanup()).toEqual({ok:false,code:'UNCONFIRMED'});
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(readCacheScopeMarker()).toBe(newLogin);
+ expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBe('TEST newer quote');
 });

@@ -2,7 +2,7 @@
 import {canonicalJson} from '@/lib/domain/canonicalJson';
 import {berlinCalendarDay} from '@/lib/domain/workingDays';
 import {QuotePositionsEditor,type PositionDraft} from "./ui/QuotePositionsEditor";
-import {QUOTE_PREPARATION_COPY,QUOTE_CYCLE_COPY} from "@/ui/situationCatalog";
+import {QUOTE_PREPARATION_COPY,QUOTE_CYCLE_COPY,OFFLINE_LOGOUT_COPY} from "@/ui/situationCatalog";
 
 import {
   Check,
@@ -275,7 +275,7 @@ export type GlobalCreatePorts = {
   openCustomer: (customerId: string,prefill?:Partial<CustomerFormValue>) => void;
   openOrder: (orderId: string) => void;
   refresh: () => void;
-  switchProfile: () => Promise<void>;
+  switchProfile: () => Promise<boolean>;
 };
 
 type Step = "choose" | "customer" | "customer-saved" | "customer-picker" | "quote-list" | "quote" | "quote-saved" | "order-saved" | "direct-intake" | "denied";
@@ -485,6 +485,19 @@ export function GlobalCreateFlow({ ports }: { ports: GlobalCreatePorts }) {
   const [step, setStep] = useState<Step>("choose");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  async function switchProfile() {
+    setBusy(true);
+    try {
+      if (!await ports.switchProfile()) {
+        setFeedback({kind:"denied",message:OFFLINE_LOGOUT_COPY.abmeldenNichtBestaetigt});
+      }
+    } catch {
+      setFeedback({kind:"denied",message:OFFLINE_LOGOUT_COPY.abmeldenNichtBestaetigt});
+    } finally {
+      setBusy(false);
+    }
+  }
   const [statusChecked, setStatusChecked] = useState(false);
   const [retryConfirmed, setRetryConfirmed] = useState(false);
   const [resumeCaptureSource,setResumeCaptureSource]=useState<{id:string;onsite:boolean}|null>(null);
@@ -2705,7 +2718,7 @@ export function GlobalCreateFlow({ ports }: { ports: GlobalCreatePorts }) {
                 <section className={styles.createDenied} role="alert">
                   <h3>Diese Handlung gehört zu einem anderen Profil.</h3>
                   <p>{feedback?.message}</p>
-                  <button type="button" onClick={() => void ports.switchProfile()} disabled={busy} data-autofocus>Zum sicheren Profilwechsel</button>
+                  <button type="button" onClick={() => void switchProfile()} disabled={busy} data-autofocus>Zum sicheren Profilwechsel</button>
                 </section>
               ) : null}
 
