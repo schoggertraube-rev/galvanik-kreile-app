@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CustomerCardView,CustomerAgreementDialog,KundeFormular,EMPTY_CUSTOMER_FORM,type CustomerCardModel } from "../public";
 
@@ -36,7 +36,9 @@ describe("Customer card V2", () => {
 
   it("übernimmt die geänderte Straße und behält die eigene Telefonnummer im Formular", async () => {
     const current={...card,address:"TEST Weg 2",city:"TEST Ort"};
-    const save=vi.fn().mockResolvedValue({ok:false,message:"TEST alter Stand",conflict:{fields:["street"],current}});
+    const response={ok:false as const,message:"TEST alter Stand",conflict:{fields:["street" as const],current}};
+    let finish!:(result:typeof response)=>void;
+    const save=vi.fn(()=>new Promise<typeof response>(resolve=>{finish=resolve}));
     const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
     const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
     const street=container.querySelector('[data-spec-id="kundebearbeiten.strasse"]')!;
@@ -45,9 +47,12 @@ describe("Customer card V2", () => {
     fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
     const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
     if(partial)fireEvent.click(partial);
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
+    await act(async()=>finish(response));
     expect(await screen.findByText(/Straße wurde inzwischen geändert/)).toBeInTheDocument();
     expect(street).toHaveValue(current.address);
-    expect(phone).toHaveValue("+49 711 5550189");
+    expect(phone).toHaveValue("+49 711 5550199");
     expect(container.querySelector('[data-spec-id="kundebearbeiten.ort"]')).toHaveValue(current.city);
   });
 

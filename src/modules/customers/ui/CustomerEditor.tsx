@@ -185,11 +185,15 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
       if(!result.ok){
         if(result.conflict){
           const {fields:conflicts,current}=result.conflict;
-          const latest=initialForm(current),merged={...latest};
-          for(const field of Object.keys(value) as Array<keyof CustomerFormValue>){
-            if(value[field]!==baseline[field]&&!conflicts.includes(field))Object.assign(merged,{[field]:value[field]});
-          }
-          setBaseline(latest);setValue(merged);setAddress(null);
+          const latest=initialForm(current);
+          setValue(active=>{
+            const merged={...latest};
+            for(const field of Object.keys(active) as Array<keyof CustomerFormValue>){
+              if(active[field]!==baseline[field]&&!conflicts.includes(field))Object.assign(merged,{[field]:active[field]});
+            }
+            return merged;
+          });
+          setBaseline(latest);setAddress(null);
           setProposals(current=>Object.fromEntries(Object.entries(current).filter(([field])=>!conflicts.includes(field as keyof CustomerFormValue))));
           if(!agreementsChanged){
             const latestAgreements=initialAgreements(current,canManageMoney);

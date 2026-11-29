@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {type PrivilegedTenantTransaction, withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
+import { readCustomerUpdateReceipt } from "@/lib/server/customerUpdateReceiptRead";
 import { customerDatabaseFields, customerProfileForm, customerWriteDiagnostic, customerWriteObject, normaliseCustomerWrite, parseCustomerFreeTextAgreements, readCustomerProfile } from "./customerWriteContract";
 import type { CustomerCommandContext } from "./types";
 import { readCustomerAddress } from "./customerAddressRead";
@@ -36,14 +37,9 @@ export async function updateCustomerInTransaction(tx:PrivilegedTenantTransaction
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
     's1:customer-update:' || ${context.tenantId} || ':' || ${context.userId}::uuid::text || ':' || ${clientEventId}, 0
   ))`);
-  const [receipt] = await tx.execute<{ customer_id: string; intent_sha: string }>(sql`
-    SELECT payload->>'customerId' AS customer_id, payload->>'intentSha256' AS intent_sha
-    FROM public.events WHERE tenant_id=${context.tenantId} AND user_id=${context.userId}::uuid
-      AND client_event_id=${clientEventId}::uuid AND event_type='CUSTOMER_UPDATED_V1'
-      AND event_schema_version=1 AND status='success'
-  `);
-  if (receipt && receipt.customer_id !== customerId) return intentConflict;
-  const replayed = receipt?.intent_sha === intentSha256;
+  const receipt = await readCustomerUpdateReceipt(tx, { tenantId: context.tenantId, userId: context.userId, clientEventId });
+  if (receipt && receipt.customerId !== customerId) return intentConflict;
+  const replayed = receipt?.intentSha256 === intentSha256;
   if (receipt && expected && !replayed) return intentConflict;
 
   const writable = { ...changes };
@@ -84,7 +80,7 @@ export async function updateCustomerInTransaction(tx:PrivilegedTenantTransaction
       if (fields.payment_preference === "rechnung" && !current.invoiceTermsEnabled) return { code: "VALIDATION_ERROR" as const, message: "Ziel nicht freigeschaltet." };
       if (receipt) {
         // A request stored before NS-3 can still have the previous checksum.
-        if (receipt.intent_sha !== intentHash({ customerId, fields })) return intentConflict;
+        if (receipt.intentSha256 !== intentHash({ customerId, fields })) return intentConflict;
         return { code: "OK" as const, customer: current, replayed: true };
       }
       // The existing RPC can reject a later list entry after updating earlier entries.
