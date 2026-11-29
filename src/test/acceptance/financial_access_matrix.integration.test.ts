@@ -114,7 +114,10 @@ it('KORR-RECHTE intake and customers secure a real supplier delivery PDF and ass
   expect(await withSession(other,()=>getIncomingInvoiceAction({id:itemId}))).toMatchObject({code:'FORBIDDEN'});
   expect(await withSession(other,()=>getAnalyseOverview('monat'))).toMatchObject({data:[],error:expect.stringContaining('Keine Berechtigung')});
  }
- const invoice=await withSession(bookkeeping,()=>getIncomingInvoiceAction({id:itemId}));
+ expect(await withSession(bookkeeping,()=>getIncomingInvoiceAction({id:itemId})))
+  .toEqual({code:'FORBIDDEN',message:'Dafür fehlt dir das Recht Original'});
+ const bookkeepingWithOriginal=await createFixture(['buchhaltung','eingang']);
+ const invoice=await withSession(bookkeepingWithOriginal,()=>getIncomingInvoiceAction({id:itemId}));
  expect(invoice).toMatchObject({code:'OK',view:{originals:expect.arrayContaining([expect.objectContaining({id:fileId,sha256})]),supplier:{id:customerId}}});
  // The existing analysis tiles may report missing sources; that is not fabricated financial data.
  const analysis=await withSession(bookkeeping,()=>getAnalyseOverview('monat'));

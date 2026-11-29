@@ -43,7 +43,9 @@ export function OriginalDialog({fileId,invoiceId,ports,onClose,onAssign,onMessag
   finally{working.current=false;setBusy(false);}
  };
  const suggestions=data?.invoiceSuggestions??capture?.suggestions?.filter(s=>s.fileId===fileId&&s.status==='offen')??[];
- const recognizedText=capture?.files.find(file=>file.id===fileId)?.recognizedText??null;
+ const recognizedText=invoiceId
+  ?data?.invoicePages===null&&!data.invoiceOnly?data.recognizedText:null
+  :capture?.files.find(file=>file.id===fileId)?.recognizedText;
  const note=capture?.text??null;
  const needsCheck=suggestions.some(s=>s.confidence==='unsicher'&&!s.verifiedAt);
  const assigned=Boolean(data?.customerId||data?.orderId);
