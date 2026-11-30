@@ -42,7 +42,8 @@ export async function collectDeviceCustomers(fence:DeviceReadFence,ports:DeviceC
    const read=await ports.read(row.id);
    if(read.code!=='OK'||!read.data.nextActionRule||read.data.id!==row.id)return {code:'SOURCE_INCOMPLETE'};
    const same=identity(fence,read);if(same!=='OK')return {code:same};
-   values.push({port:'customer.u2',portVersion:1,objectId:row.id,serverReadAt:read.serverReadAt!,sourceLoginScope:read.cacheLoginScope!,serverChangedAt:read.data.updatedAt,response:read.data.nextActionRule});
+   const {nextActionRule,...data}=read.data;
+   values.push({port:'customer.u2',portVersion:1,objectId:row.id,serverReadAt:read.serverReadAt!,sourceLoginScope:read.cacheLoginScope!,serverChangedAt:data.updatedAt,response:nextActionRule,data});
   }
  }
  if(ports.currentScope()!==fence.scope)return {code:'STALE'};

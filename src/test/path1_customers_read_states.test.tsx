@@ -2,18 +2,32 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Customer } from "@/lib/types/customer";
 import { CustomersAppAdapter } from "@/app/customers/CustomersAppAdapter";
+import { CustomerCardAppAdapter } from "@/app/customers/CustomerCardAppAdapter";
 
 const ports = vi.hoisted(() => ({
   getCustomersDb: vi.fn(),
+  getCustomerSummary: vi.fn(),
   openCustomer: vi.fn(),
   requestGlobalCreate: vi.fn(),
+  hasArea: vi.fn(),
   canAction: vi.fn(),offline24h:false,offlineScope:null as string|null,readDevice:vi.fn(),retainDevice:vi.fn(),
 }));
 
-vi.mock("@/app/actions/customers.actions", () => ({ getCustomersDb: ports.getCustomersDb }));
+vi.mock("@/app/actions/customers.actions", () => ({
+  getCustomersDb: ports.getCustomersDb, getCustomerSummaryAction: ports.getCustomerSummary,
+  readCustomerAddressAction: vi.fn(), saveCustomerAgreementAction: vi.fn(),
+  revokeCustomerAgreementAction: vi.fn(), updateCustomerAction: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({useRouter: () => ({replace: vi.fn()})}));
+vi.mock("@/components/attachments/DomainAttachmentPanel", () => ({DomainAttachmentPanel: () => null}));
+vi.mock("@/components/communication/CommunicationPanel", () => ({CommunicationPanel: () => null}));
+vi.mock("@/app/actions/complaints.actions", () => ({
+  getComplaints: vi.fn().mockResolvedValue({code:"OK",data:[]}),
+}));
+vi.mock("@/lib/offline/cacheScopeMarker", () => ({readCacheScopeMarker: () => "b".repeat(64)}));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: ports.requestGlobalCreate }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
-  usePermissions: () => ({ canAction: ports.canAction, loading: false,offline24h:ports.offline24h,offlineScope:ports.offlineScope }),
+  usePermissions: () => ({ canAction: ports.canAction, hasArea:ports.hasArea, loading: false,offline24h:ports.offline24h,offlineScope:ports.offlineScope }),
 }));
 vi.mock('@/lib/offline/devicePortRead',()=>({captureDeviceReadFence:vi.fn().mockResolvedValue(null),readDevicePortResponse:ports.readDevice,retainDevicePortResponse:ports.retainDevice}));
 vi.mock("@/lib/overlayStore", () => ({
@@ -33,9 +47,43 @@ const customer = (overrides: Partial<Customer> = {}): Customer => ({
 beforeEach(() => {
   vi.clearAllMocks();
   ports.canAction.mockReturnValue(false);ports.offline24h=false;ports.offlineScope=null;ports.readDevice.mockResolvedValue({code:'EMPTY'});
+  ports.hasArea.mockImplementation(area=>area==="kunden");
 });
 
 afterEach(() => {cleanup();vi.restoreAllMocks();});
+
+describe("CustomerCardAppAdapter",()=>{
+  const cardData=(name:string)=>({
+    ...customer({name}), customerType:"business", companyName:name, city:null, zipCode:null,
+    createdAt:"2026-11-30T13:00:00Z", updatedAt:"2026-11-30T13:00:00Z",
+    orders:[], tags:[], orderCount:0, wareImHausCount:0, country:null,
+  });
+  it.each([false,true])("shows only the retained card allowed by the active login (%s)",async(restricted)=>{
+    ports.offline24h=true;
+    ports.offlineScope="a".repeat(64);
+    vi.spyOn(navigator,"onLine","get").mockReturnValue(true);
+    const cached=cardData("TEST Kundengerätestand");
+    ports.readDevice.mockResolvedValue({code:"OK",value:{
+      port:"customer.u2",data:{...cached,...(restricted?{invoiceOpenCents:2500}:{})},
+      serverReadAt:"2026-11-30T13:00:00Z",sourceLoginScope:"b".repeat(64),
+    }});
+    let finishRead: (()=>void)|undefined;
+    ports.getCustomerSummary.mockReturnValue(new Promise(resolve=>{
+      finishRead=()=>resolve({code:"OK",data:cardData("TEST Kundenserverstand")});
+    }));
+    render(<CustomerCardAppAdapter customerId={cached.id} />);
+    if(restricted){
+      await screen.findByText("Kundenkarte wird geladen.");
+      expect(screen.queryByText(cached.name)).not.toBeInTheDocument();
+    }else{
+      expect(await screen.findByText(cached.name)).toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Bearbeiten"})).toBeDisabled();
+    }
+    finishRead?.();
+    expect(await screen.findByText("TEST Kundenserverstand")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Bearbeiten"})).toBeEnabled();
+  });
+});
 
 describe("CustomersAppAdapter", () => {
   it('finds the same customer online by folded name and marks only the spelling alternative',async()=>{
