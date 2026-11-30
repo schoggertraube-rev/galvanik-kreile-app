@@ -1,4 +1,5 @@
 import dynamic from 'next/dynamic';
+export { Zustand } from "@/ui/kr";
 export type {TaskPorts} from '@/modules/tasks/public';
 export type {IntakeOriginalTakeover} from './captureContract';
 export const IntakeMessages=dynamic(()=>import('./ui/IntakeMessages').then(module=>module.IntakeMessages));
