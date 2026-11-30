@@ -1,4 +1,5 @@
 export { CustomerCardView } from "./ui/CustomerCardView";
+export { Zustand } from "@/ui/kr";
 export type {CustomerHint,CustomerListSignals} from './server/types';
 export { CustomerAgreementDialog } from "./ui/CustomerAgreementDialog";
 export { kundeVollstaendigkeit } from "./orderReadiness";
