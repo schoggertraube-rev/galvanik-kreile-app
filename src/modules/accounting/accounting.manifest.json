@@ -21,7 +21,10 @@
     "@/modules/accounting/public#CustomerCreditPayoutResult",
     "@/modules/accounting/server-public#readCustomerCreditInTransaction",
     "@/modules/accounting/server-public#erfasseBewegungenInTransaction",
-    "@/modules/accounting/server-public#nummeriereAuszugsbewegungen"
+    "@/modules/accounting/server-public#leseCsvAuszug",
+    "@/modules/accounting/server-public#nummeriereAuszugsbewegungen",
+    "@/modules/accounting/server-public#leseZugeordnetFuerLieferantenrechnungInTransaction",
+    "@/modules/accounting/server-public#ordneZuInTransaction"
   ],
   "capabilities": [],
   "migrations": [
