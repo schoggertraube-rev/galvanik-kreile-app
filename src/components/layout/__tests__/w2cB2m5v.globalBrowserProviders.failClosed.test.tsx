@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ const boundary = vi.hoisted(() => ({
   } as ShellPermissionSnapshot,
   parkedCallProvider: vi.fn(),
   pathname: { value: "/start" },
+  prefetch: vi.fn(),
   push: vi.fn(),
   realtimeSyncProvider: vi.fn(),
 }));
@@ -66,7 +67,7 @@ function setPermissionSnapshot(role: string, permissions: string[]) {
 vi.mock("next/navigation", () => ({
   usePathname: () => boundary.pathname.value,
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: boundary.push }),
+  useRouter: () => ({ push: boundary.push, prefetch: boundary.prefetch }),
 }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => boundary.permissions,
@@ -148,6 +149,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("Navigation vorladen", () => {
+  it("lädt sichtbare Ziele erst im Leerlauf und je Ziel einmal vor", () => {
+    setPermissionSnapshot("buero", ["perm_view_leitstand", "perm_sys_users"]);
+    boundary.permissions.hasArea = area => area === "mails";
+    const idle = vi.fn<(run: () => void) => number>(() => 1);
+    vi.stubGlobal("requestIdleCallback", idle);
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+    boundary.prefetch.mockImplementationOnce(() => { throw Error("TEST_PREFETCH"); });
+
+    const view = renderShell("/");
+    expect(boundary.prefetch).not.toHaveBeenCalled();
+    act(() => idle.mock.calls[0][0]());
+    const routes = boundary.prefetch.mock.calls.map(([route]) => route);
+    expect(routes).toContain("/orders");
+    expect(routes).not.toContain("/customers");
+    expect(routes).not.toContain("/settings");
+    expect(routes).not.toContain("/nachrichten");
+    expect(new Set(routes).size).toBe(routes.length);
+
+    view.rerender(<KreileAppShell><div /></KreileAppShell>);
+    expect(idle).toHaveBeenCalledTimes(1);
+    expect(boundary.prefetch).toHaveBeenCalledTimes(routes.length);
+  });
+
+  it("plant ohne Anmeldung keinen Vorabruf ein", () => {
+    boundary.permissions.status = "unauthenticated";
+    const idle = vi.fn();
+    vi.stubGlobal("requestIdleCallback", idle);
+
+    renderShell("/");
+    expect(idle).not.toHaveBeenCalled();
+    expect(boundary.prefetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("W2C-B2M5V global browser provider containment", () => {
