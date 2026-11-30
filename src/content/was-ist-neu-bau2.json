@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-30",
+    "pr": 432,
+    "seite": "kunden",
+    "ziel": "/customers",
+    "punkte": [
+      "Eine bereits geladene Kundenkarte öffnet mit dem Stand auf deinem Gerät. Sobald die Verbindung wieder da ist, lädt die offene Karte den aktuellen Stand und gibt die Aktionen frei."
+    ]
+  },
+  {
+    "datum": "2026-11-30",
     "pr": 428,
     "seite": "auftraege",
     "ziel": "/orders",
