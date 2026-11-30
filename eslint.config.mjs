@@ -52,7 +52,6 @@ const h16SilentErrorBaselineFiles = [
 const h16AlertBaselineFiles = [
   "src/app/marketing/MarketingStudioClient.tsx", // H16c Bestand: alert.
   "src/components/buchhaltung/MassenzuordnungModal.tsx", // H16c Bestand: alert.
-  "src/components/entities/OrderFocusView.tsx", // H16c Bestand: alert.
   "src/components/kommunikation/ContextAnalysisOverlay.tsx", // H16c Bestand: alert.
   "src/components/warenausgang/WarenausgangQueue.tsx", // H16c Bestand: alert.
 ];
