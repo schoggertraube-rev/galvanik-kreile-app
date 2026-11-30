@@ -1,6 +1,6 @@
 "use client";
 import {captureDeviceReadFence,readDevicePortResponse,retainDevicePortResponse} from '@/lib/offline/devicePortRead';
-import {readDeviceFirst} from '@/lib/offline/serverReachability';
+import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {useCallback,useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {
@@ -46,7 +46,7 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
       !offline24h||loaded.cached.cacheLoginScope!==readCacheScopeMarker()||!canUseDevice(loaded.cached.data)
     )
   )?{kind:"loading"}:loaded;
-  const load=useCallback(async(preserveCard=false,initial=false,active:()=>boolean=()=>true):Promise<CustomerCardModel|null>=>{
+  const load=useCallback(async(preserveCard=false,allowDevice=false,active:()=>boolean=()=>true,onServerResponse?:()=>void):Promise<CustomerCardModel|null>=>{
     const readFence=offlineScope?captureDeviceReadFence(offlineScope,offline24h):Promise.resolve(null);
     const online=async()=>{
       await readFence;
@@ -65,7 +65,7 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
       setLoaded({kind:"data",card:toCard(data),standVom:serverReadAt,cached:{code:"OK",data,serverReadAt,cacheLoginScope}});
     };
     const {value:result,source}=await readDeviceFirst<CustomerRead|CachedCustomerRead|null>(
-      online,device,initial&&Boolean(offline24h&&offlineScope),showDevice,
+      online,device,allowDevice&&Boolean(offline24h&&offlineScope),showDevice,
     );
     if(!active())return null;
     if(!result){
@@ -76,6 +76,7 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
       showDevice(result);
       return result.code==="OK"?toCard(result.data):null;
     }
+    onServerResponse?.();
     if(result.code!=="OK"){
       const kind=result.code==="FORBIDDEN"||result.code==="UNAUTHENTICATED"?"denied":result.code==="NOT_FOUND"?"not-found":result.code==="VALIDATION_ERROR"?"conflict":"error";
       if(!preserveCard)setLoaded({kind,message:result.message});
@@ -95,11 +96,25 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
   },[resolvedId,offlineScope,offline24h,canUseDevice]);
   useEffect(()=>{
     let active=true;
-    const timer=window.setTimeout(()=>void load(false,true,()=>active).catch(error=>{
-      console.error("[CUSTOMER_CARD_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
-      if(active)setLoaded({kind:"error",message:customerCardRequestFailed});
-    }),0);
-    return()=>{active=false;window.clearTimeout(timer)};
+    let reachable=readServerReachability();
+    let waitingForServer=true;
+    let revision=0;
+    const refresh=()=>{
+      const current=++revision;
+      const isCurrent=()=>active&&current===revision;
+      void load(false,true,isCurrent,()=>{waitingForServer=false;}).catch(error=>{
+        if(!isCurrent())return;
+        console.error("[CUSTOMER_CARD_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
+        setLoaded({kind:"error",message:customerCardRequestFailed});
+      });
+    };
+    const unsubscribe=subscribeServerReachability(()=>{
+      const wasReachable=reachable;
+      reachable=readServerReachability();
+      if(!wasReachable&&reachable&&waitingForServer)refresh();
+    });
+    const timer=window.setTimeout(()=>{if(revision===0)refresh();},0);
+    return()=>{active=false;unsubscribe();window.clearTimeout(timer);};
   },[load]);
   const save=async(input:UpdateCustomerInput)=>{
     const result=await updateCustomerAction(input);
