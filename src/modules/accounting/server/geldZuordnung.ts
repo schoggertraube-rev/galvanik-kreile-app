@@ -220,13 +220,15 @@ export async function verbindeTransferInTransaction(
     return passt ? { code: 'OK', vorgangId: clientEventId, zuordnungen: quittung.map(ausQuittung), replayed: true } : { code: 'CONFLICT' };
   }
 
-  const quellenPassen = (abgang.quellenArt === 'karte' && abgang.art === 'anbieterauszahlung' && zugang.quellenArt === 'bank')
+  const kartenauszahlung = abgang.quellenArt === 'karte' && abgang.art === 'anbieterauszahlung' && zugang.quellenArt === 'bank';
+  const quellenPassen = kartenauszahlung
     || (abgang.quellenArt === 'bank' && ['bank', 'kasse'].includes(zugang.quellenArt));
   const abgangBetrag = Number(abgang.betrag);
   const zugangBetrag = Number(zugang.betrag);
   if (![abgangBetrag, zugangBetrag].every(Number.isSafeInteger)) return { code: 'UNAVAILABLE' };
   if (!quellenPassen || abgang.quelleId === zugang.quelleId || abgang.waehrung !== zugang.waehrung
     || abgang.isTest !== zugang.isTest || abgangBetrag >= 0 || zugangBetrag <= 0) return { code: 'VALIDATION_ERROR' };
+  if (kartenauszahlung && Math.abs(abgangBetrag) !== zugangBetrag) return { code: 'VALIDATION_ERROR' };
   const abgangRest = await leseBewegungsrest(tx, mandant, abgangBewegungId, abgangBetrag);
   const zugangRest = await leseBewegungsrest(tx, mandant, zugangBewegungId, zugangBetrag);
   const restCents = Math.min(abgangRest, zugangRest);

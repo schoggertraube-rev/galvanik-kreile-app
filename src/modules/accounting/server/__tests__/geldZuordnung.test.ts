@@ -41,6 +41,21 @@ it.each([[8000, 'teilzahlung'], [9500, 'zahlung']] as const)('leitet bei %s Cent
   expect(new PgDialect().sqlToQuery(execute.mock.calls[6][0]).params).toContain(art);
 });
 
+it.each(['11699', '11701'])('weist eine Kartenauszahlung von 11700 Cent bei einem Bankeingang von %s Cent ohne Buchung zurück', async (bankbetrag) => {
+  const execute = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      ...bewegung('-11700'), quelleId: 'TEST-Karte', quellenArt: 'karte', art: 'anbieterauszahlung',
+    }])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      ...bewegung(bankbetrag), quelleId: 'TEST-Bank', quellenArt: 'bank', art: 'eingang',
+    }]);
+
+  await expect(verbindeTransferInTransaction({ execute } as unknown as PrivilegedTenantTransaction, auth, {
+    clientEventId, abgangBewegungId: bewegungId, zugangBewegungId: rechnungId, betragCents: 11699,
+  })).resolves.toEqual({ code: 'VALIDATION_ERROR' });
+  expect(execute).toHaveBeenCalledTimes(6);
+});
+
 it('findet dieselbe Umbuchung bei großgeschriebenen Kennungen wieder', async () => {
   const zeilen = [bewegungId, rechnungId].map((id, index) => ({
     id, bewegungId: id, vorgangId: clientEventId, position: index + 1, betragCents: '11700',
