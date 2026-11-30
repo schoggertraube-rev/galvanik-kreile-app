@@ -6,7 +6,7 @@ import { Chip } from './Chip';
 import { MitZustand } from './Zustand';
 import { Wischbar } from './Wischbar';
 import { cx, type Geraet, type HandlungsArt, type DatenZustand, type ZustandTexte } from './typen';
-export interface HandlungsAktion { text: string; /** Kurzlabel fürs Handy */ kurz?: string; icon?: IconName; art?: ButtonArt; specId?: string; onClick: () => void;
+export interface HandlungsAktion { text: string; /** Kurzlabel fürs Handy */ kurz?: string; icon?: IconName; art?: ButtonArt; specId?: string; disabled?: boolean; onClick: () => void;
   /** V1.1: markiert „Später“ (öffnet Zeitwahl V8 S1) – für Fokuseintrag, Taste s und Wischen links */ spaeter?: boolean; }
 export interface HandlungsEintragProps {
   art: HandlungsArt; id?: string; titel: string; titelKurz?: string; meta?: string; metaKurz?: string;
@@ -15,7 +15,7 @@ export interface HandlungsEintragProps {
   /** Erste Aktion = Primäraktion (1 Tipp). Handy: nur erste + Menü „Weitere“. */
   aktionen?: HandlungsAktion[];
   /** Nach Aktion: Statuszeile statt Knöpfen (z. B. „bei Werkstatt · Frist 11:30“) */
-  status?: { text: string; ton?: 'laedt' | 'rot' | 'info'; icon?: IconName; aktion?: { text: string; specId?: string; onClick: () => void } };
+  status?: { text: string; ton?: 'laedt' | 'rot' | 'info'; icon?: IconName; aktion?: { text: string; specId?: string; disabled?: boolean; onClick: () => void } };
   geraet: Geraet; onOeffnen?: () => void; onWeitere?: () => void;
   /** V1.1 B1: dringendster Punkt oben, etwas größer; genau eine Hauptaktion + „Später“ + weitere */
   fokus?: boolean;
@@ -35,6 +35,7 @@ export function HandlungsEintrag(p: HandlungsEintragProps) {
   const [lbl, ton] = LABEL[p.art];
   const aktionen = p.aktionen ?? [];
   const spaeter = aktionen.find(a => a.spaeter);
+  const weitereGesperrt = aktionen.slice(1).every(a => a.disabled);
   const andere = aktionen.slice(1).filter(a => a !== spaeter);
   const eintrag = (
     <div className={cx('kr-hb-eintrag', 'kr-hb-eintrag--' + p.art, p.fokus && 'kr-fokus', p.gewaehlt && 'kr-hb-eintrag--gewaehlt', p.gedimmt && 'kr-hb-eintrag--gedimmt')} onClick={e => { if (!(e.target as HTMLElement).closest('button')) p.onOeffnen?.(); }}>
@@ -51,29 +52,29 @@ export function HandlungsEintrag(p: HandlungsEintragProps) {
               {p.status.ton === 'laedt' ? <span className="kr-drehen" /> : <Icon name={p.status.icon ?? 'clock'} />}{p.status.text}
             </span>
             {p.status.aktion ? p.status.aktion.specId === 'hbmehr.zuruckholen'
-              ? <Button data-spec-id="hbmehr.zuruckholen" art="leise" icon="back" text={p.status.aktion.text} onClick={p.status.aktion.onClick} />
-              : <Button data-spec-id={p.status.aktion.specId} art="leise" icon="back" text={p.status.aktion.text} onClick={p.status.aktion.onClick} />
+              ? <Button data-spec-id="hbmehr.zuruckholen" art="leise" icon="back" text={p.status.aktion.text} disabled={p.status.aktion.disabled} aria-busy={p.status.aktion.disabled || undefined} onClick={p.status.aktion.onClick} />
+              : <Button data-spec-id={p.status.aktion.specId} art="leise" icon="back" text={p.status.aktion.text} disabled={p.status.aktion.disabled} aria-busy={p.status.aktion.disabled || undefined} onClick={p.status.aktion.onClick} />
               : null}
           </>
         ) : p.fokus && aktionen[0] ? (<>
           {aktionen[0].specId === 'hbmehr.auftrag-offnen'
-            ? <Button data-spec-id="hbmehr.auftrag-offnen" art={aktionen[0].art ?? 'erledigen'} icon={aktionen[0].icon} text={handy ? aktionen[0].kurz ?? aktionen[0].text : aktionen[0].text} onClick={aktionen[0].onClick} />
-            : <Button data-spec-id={aktionen[0].specId} art={aktionen[0].art ?? 'erledigen'} icon={aktionen[0].icon} text={handy ? aktionen[0].kurz ?? aktionen[0].text : aktionen[0].text} onClick={aktionen[0].onClick} />}
-          {spaeter && <Button art="leise" icon={spaeter.icon} text={spaeter.text} onClick={spaeter.onClick} />}
+            ? <Button data-spec-id="hbmehr.auftrag-offnen" art={aktionen[0].art ?? 'erledigen'} icon={aktionen[0].icon} text={handy ? aktionen[0].kurz ?? aktionen[0].text : aktionen[0].text} disabled={aktionen[0].disabled} aria-busy={aktionen[0].disabled || undefined} onClick={aktionen[0].onClick} />
+            : <Button data-spec-id={aktionen[0].specId} art={aktionen[0].art ?? 'erledigen'} icon={aktionen[0].icon} text={handy ? aktionen[0].kurz ?? aktionen[0].text : aktionen[0].text} disabled={aktionen[0].disabled} aria-busy={aktionen[0].disabled || undefined} onClick={aktionen[0].onClick} />}
+          {spaeter && <Button art="leise" icon={spaeter.icon} text={spaeter.text} disabled={spaeter.disabled} aria-busy={spaeter.disabled || undefined} onClick={spaeter.onClick} />}
           {/* Owner 2026-09-27: keine Auswahl im Fokus – weitere Aktionen hinter „Weitere“ (onWeitere öffnet Menü) */}
-          {andere.length > 0 && <Button art="leise" icon="more" text="Weitere Aktionen" onClick={p.onWeitere} />}
+          {andere.length > 0 && <Button art="leise" icon="more" text="Weitere Aktionen" disabled={weitereGesperrt} aria-busy={weitereGesperrt || undefined} onClick={p.onWeitere} />}
         </>) : (<>
           {(handy ? aktionen.slice(0, 1) : aktionen).map((a, n) => (
             a.specId === 'hbmehr.auftrag-offnen'
-              ? <Button key={a.text} data-spec-id="hbmehr.auftrag-offnen" art={a.art ?? (n === 0 ? 'erledigen' : 'leise')} icon={a.icon} text={handy ? a.kurz ?? a.text : a.text} onClick={a.onClick} />
-              : <Button key={a.text} data-spec-id={a.specId} art={a.art ?? (n === 0 ? 'erledigen' : 'leise')} icon={a.icon} text={handy ? a.kurz ?? a.text : a.text} onClick={a.onClick} />
+              ? <Button key={a.text} data-spec-id="hbmehr.auftrag-offnen" art={a.art ?? (n === 0 ? 'erledigen' : 'leise')} icon={a.icon} text={handy ? a.kurz ?? a.text : a.text} disabled={a.disabled} aria-busy={a.disabled || undefined} onClick={a.onClick} />
+              : <Button key={a.text} data-spec-id={a.specId} art={a.art ?? (n === 0 ? 'erledigen' : 'leise')} icon={a.icon} text={handy ? a.kurz ?? a.text : a.text} disabled={a.disabled} aria-busy={a.disabled || undefined} onClick={a.onClick} />
           ))}
-          {handy && aktionen.length > 1 && <Button art="leise" icon="more" label="Weitere Aktionen" onClick={p.onWeitere} />}
+          {handy && aktionen.length > 1 && <Button art="leise" icon="more" label="Weitere Aktionen" disabled={weitereGesperrt} aria-busy={weitereGesperrt || undefined} onClick={p.onWeitere} />}
         </>)}
       </div>
     </div>
   );
-  if (!p.wischbar || p.status || !aktionen[0] || !spaeter || p.geraet === 'desktop') return eintrag;
+  if (!p.wischbar || p.status || !aktionen[0] || aktionen[0].disabled || !spaeter || spaeter.disabled || p.geraet === 'desktop') return eintrag;
   return <Wischbar rechtsText={aktionen[0].text} onRechts={aktionen[0].onClick} onLinks={spaeter.onClick}>{eintrag}</Wischbar>;
 }
 export interface HandlungsListeProps {
