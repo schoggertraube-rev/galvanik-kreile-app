@@ -52,6 +52,23 @@ describe("CustomersAppAdapter", () => {
     fireEvent.change(input,{target:{value:'Xyzq'}});
     expect(screen.queryByText('TEST Müller')).not.toBeInTheDocument();
   });
+  it('shows retained customers first and replaces them with the server list', async () => {
+    ports.offline24h = true;
+    ports.offlineScope = 'a'.repeat(64);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    let finishRead: (() => void) | undefined;
+    ports.getCustomersDb.mockReturnValue(new Promise(resolve => {
+      finishRead = () => resolve({ ok: true, data: [customer({ name: 'TEST Serverstand' })] });
+    }));
+    ports.readDevice.mockResolvedValue({ code: 'OK', value: { port: 'customers.list',
+      response: { result: { ok: true, data: [customer({ name: 'TEST Gerätestand' })] }, datenluecken: [] },
+    } });
+    render(<CustomersAppAdapter />);
+    await screen.findByText('TEST Gerätestand');
+    finishRead?.();
+    await screen.findByText('TEST Serverstand');
+    expect(screen.queryByText('TEST Gerätestand')).not.toBeInTheDocument();
+  });
   // Explicit synthetic component boundaries; native Auth/DB/IDB proof remains separate.
   it('reads the retained list offline and uses the canonical name alternative',async()=>{
     ports.offline24h=true;ports.offlineScope='a'.repeat(64);vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
