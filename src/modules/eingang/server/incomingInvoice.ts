@@ -233,14 +233,15 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   if(requestedFile&&!originals.some(file=>file.id===requestedFile&&(!requestedPages||file.mime==='application/pdf')))
    reject('NOT_FOUND','Gesichertes Original dieser Rechnung fehlt.');
   const visibleFiles=new Set(originals.map(file=>file.id));
-  const rechnungen=!directInvoice&&!requestedFile&&invoices.length>1?invoices.filter(value=>visibleFiles.has(value.file_id)).map(value=>({
+  const rechnungen=invoices.length>1?invoices.filter(value=>visibleFiles.has(value.file_id)).map(value=>({
    id:value.id,nummerIntern:value.nummer_intern,fileId:value.file_id,pages:storedPages(value),brutto:value.brutto,status:value.zahlstatus,
   })):undefined;
   const primaryFileId=invoice?.file_id??requestedFile??originals[0]?.id??null;
   const supplierId=invoice?invoice.lieferant_id:requestedFile&&row.vorgang_art==='rechnung'?null:row.kunde_id;
   let selected=await supplier(tx,auth,supplierId??'',deps);
   const fields=invoice?fieldsFrom(invoice):{...EMPTY_INVOICE_FIELDS,lieferantId:selected?.id??''};
-  const suggestions=await invoiceSuggestions(tx,auth,row.id,primaryFileId,requestedPages??storedPages(invoice),!requestedFile&&(!invoice||row.vorgang_id===invoice.id));
+  const pages=requestedPages??storedPages(invoice);
+  const suggestions=await invoiceSuggestions(tx,auth,row.id,primaryFileId,pages,!requestedFile&&(!invoice||row.vorgang_id===invoice.id));
   if(!invoice)for(const suggestion of suggestions){
    const value=suggestion.wert;
    if(suggestion.feld==='rechnung.betrag'&&object(value))for(const key of ['netto','ust','brutto'] as const){if(typeof value[key]==='number'||typeof value[key]==='string')fields[key]=String(value[key]);}
@@ -273,7 +274,7 @@ export async function readIncomingInvoice(input:unknown,deps:InvoiceReadDependen
   const mailOriginal=invoice&&row.channel==='mail'?await readSecuredIntakeMailOriginal(tx,auth,row.id):null;
   const describedOriginals=await liesRechnungsbereiche(tx,auth.tenantId,row.id,originals,invoices,originalSource.countPdfPages);
   const view:InvoiceView={actorTrace,supplierPrefill,taxRateWarning:taxRates(suggestions,fields.ust,invoice).warning?INCOMING_INVOICE_COPY.taxRateMismatch:null,item:{id:row.id,version:row.version,at:row.at,channel:row.channel,sender:row.sender},invoice,supplier:selected,originals:mailOriginal?[...describedOriginals,mailOriginal]:describedOriginals,fileId:primaryFileId,
-   ...(rechnungen&&{rechnungen}),
+   ...(pages&&{pages}),...(rechnungen&&{rechnungen}),
    fields,uncertain:invoice?0:suggestions.filter(value=>value.sicherheit!=='sicher'&&!value.verified).length,conflict:supplierConflict,duplicate:await duplicate(tx,auth,fields,invoice?.id)};
   return {code:'OK' as const,view};
  });}catch(error){const result=failure(error);return result.code==='DUPLICATE'?{code:'CONFLICT',message:result.message}:result;}
@@ -368,7 +369,8 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
   const existingInvoice=mailInvoice?.item_id===row.id?mailInvoice:null;
   if(row.aussortiert||(row.einsatz!=='offen'&&!(existingInvoice&&row.einsatz==='erledigt')))reject('CONFLICT','Eingang ist nicht mehr offen.');
   if(row.vorgang_id&&!existingInvoice)reject('CONFLICT','Eingang ist bereits einem anderen Vorgang zugeordnet.');
-  if(pages&&(original.mime!=='application/pdf'||pages.to>await original.countPages()))
+  const pageCount=pages&&original.file.mime==='application/pdf'?await original.countPages():null;
+  if(pages&&(pageCount===null||pages.to>pageCount))
    reject('VALIDATION_ERROR','Rechnungsangaben oder Eingangsstand sind ungültig.');
   const [belegt]=await tx.execute<{nummer_intern:string;seite_von:number|null;seite_bis:number|null}>(sql`
    SELECT nummer_intern,seite_von,seite_bis FROM public.supplier_invoice
@@ -376,8 +378,14 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
      AND int4range(coalesce(seite_von,1),seite_bis,'[]') && int4range(${pages?.from??1}::integer,${pages?.to??null}::integer,'[]')
    ORDER BY seite_von NULLS FIRST,nummer_intern LIMIT 1`);
   if(belegt)reject('CONFLICT',belegt.seite_von===null||belegt.seite_bis===null
-   ?eingangCopy.rechnungDateiBelegt(original.dateiname,belegt.nummer_intern)
-   :eingangCopy.rechnungSeitenBelegt(belegt.seite_von,belegt.seite_bis,original.dateiname,belegt.nummer_intern));
+   ?eingangCopy.rechnungDateiBelegt(original.file.name,belegt.nummer_intern)
+   :eingangCopy.rechnungSeitenBelegt(belegt.seite_von,belegt.seite_bis,original.file.name,belegt.nummer_intern));
+  if(original.file.mime==='application/pdf'){
+   const [file]=await liesRechnungsbereiche(tx,auth.tenantId,row.id,[original.file],[],async()=>pageCount??original.countPages());
+   if(!file.bereiche)throw Error('INTAKE_INVOICE_PAGE_AREAS_UNAVAILABLE');
+   if(file.bereiche.length&&(!pages||!file.bereiche.some(bereich=>bereich.von===pages.from&&bereich.bis===pages.to)))
+    reject('VALIDATION_ERROR',invalidInvoiceRequest);
+  }
   const vorschlaege=await invoiceSuggestions(tx,auth,row.id,input.fileId,pages,existingInvoice===null);
   const widerspruch=hatRechnungswiderspruch(vorschlaege);
   const missingSupplier=input.status==='offen'&&!input.fields.lieferantId;
