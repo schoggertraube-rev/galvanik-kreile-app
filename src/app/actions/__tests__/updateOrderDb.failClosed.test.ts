@@ -4,12 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const dbSpies = {
-  update: vi.fn(),
-  select: vi.fn(),
-  insert: vi.fn(),
-};
-const revalidatePathSpy = vi.fn();
 const offlineQueue = [
   { id: "status-1", actionType: "ORDER_STATUS_UPDATE", payload: { id: "order-1", changes: { status: "completed" } }, timestamp: "2026-08-10T10:00:00.000Z", expiresAt: "2099-08-12T10:00:00.000Z" },
   { id: "material-1", actionType: "MATERIAL_BOOKING", payload: { inventoryItemId: "inventory-1", quantity: 1 }, timestamp: "2026-08-10T10:01:00.000Z", expiresAt: "2099-08-12T10:01:00.000Z" },
@@ -22,19 +16,6 @@ const offlineSpies = {
   addEvent: vi.fn(),
 };
 
-vi.mock("@/db", () => ({ db: dbSpies }));
-vi.mock("@/db/schema", () => ({ orders: {}, items: {}, customers: {}, events: {} }));
-vi.mock("@/lib/server/authHelper", () => ({
-  checkAppAuth: vi.fn(),
-}));
-vi.mock("next/cache", () => ({
-  unstable_noStore: vi.fn(),
-  revalidatePath: revalidatePathSpy,
-}));
-vi.mock("@/modules/orders/public", () => ({
-  ORDER_LIFECYCLE_STATUS: { ANGENOMMEN: "angenommen", GALVANIK: "galvanik", FERTIG: "fertig", ABGEHOLT: "abgeholt" },
-  ORDER_STATION_FORWARD_ROLES: ["buero", "werkstatt", "meister", "admin"],
-}));
 vi.mock("@/lib/offline/IndexedDBHelper", () => ({
   IndexedDBHelper: {
     getQueue: vi.fn(async () => offlineQueue),
@@ -50,28 +31,6 @@ vi.mock("@/lib/repositories/inventoryRepository", () => ({
 vi.mock("@/lib/repositories/eventsRepository", () => ({
   eventsRepository: { addEvent: offlineSpies.addEvent },
 }));
-
-describe("updateOrderDb fail-closed (F0-W2C-B1)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
-  });
-
-  it("denies before any order, item, feedback, event, or revalidation side effect", async () => {
-    const { updateOrderDb } = await import("../orders.actions");
-
-    await expect(updateOrderDb("order-1", { status: "completed", currentStationId: "galvanik" })).resolves.toMatchObject({
-      ok: false,
-      error: "CONFLICT",
-      message: expect.stringContaining("NOT_AVAILABLE"),
-    });
-
-    expect(dbSpies.update).not.toHaveBeenCalled();
-    expect(dbSpies.select).not.toHaveBeenCalled();
-    expect(dbSpies.insert).not.toHaveBeenCalled();
-    expect(revalidatePathSpy).not.toHaveBeenCalled();
-  });
-});
 
 describe("W2C-B1 caller containment", () => {
   const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");

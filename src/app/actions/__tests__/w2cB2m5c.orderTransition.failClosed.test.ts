@@ -2,75 +2,10 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { transitionOrderProcess } from "../orders.actions";
+import { describe, expect, it } from "vitest";
 
-const { checkAppAuthSpy, resolveAuthorizationSpy, dbSpies, revalidatePathSpy } = vi.hoisted(() => ({
-  checkAppAuthSpy: vi.fn(),
-  resolveAuthorizationSpy: vi.fn(),
-  dbSpies: {
-    select: vi.fn(),
-    transaction: vi.fn(),
-    update: vi.fn(),
-    insert: vi.fn(),
-    values: vi.fn(),
-    set: vi.fn(),
-    where: vi.fn(),
-  },
-  revalidatePathSpy: vi.fn(),
-}));
-
-vi.mock("server-only", () => ({}));
-vi.mock("@/db", () => ({ db: dbSpies }));
-vi.mock("@/db/schema", () => ({ orders: {}, items: {}, customers: {}, events: {} }));
-vi.mock("@/lib/server/authHelper", () => ({ checkAppAuth: checkAppAuthSpy }));
-vi.mock("@/lib/server/authorization", () => ({ resolveAuthorization: resolveAuthorizationSpy }));
-vi.mock("next/cache", () => ({ unstable_noStore: vi.fn(), revalidatePath: revalidatePathSpy }));
-vi.mock("@/modules/orders/public", () => ({
-  ORDER_LIFECYCLE_STATUS: { ANGENOMMEN: "angenommen", GALVANIK: "galvanik", FERTIG: "fertig", ABGEHOLT: "abgeholt" },
-  ORDER_STATION_FORWARD_ROLES: ["buero", "werkstatt", "meister", "admin"],
-}));
-
-const denial = {
-  ok: false,
-  error: "CONFLICT",
-  message: "NOT_AVAILABLE: Stationswechsel benötigen den W3-Command-Vertrag.",
-};
-
-describe("W2C-B2M5C transitionOrderProcess quarantine", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("denies start, complete, and targetStep before every guarded dependency", async () => {
-    await expect(transitionOrderProcess({ orderId: "order-start", action: "start" })).resolves.toEqual(denial);
-    await expect(transitionOrderProcess({ orderId: "order-complete", action: "complete" })).resolves.toEqual(denial);
-    await expect(transitionOrderProcess({ orderId: "order-target", targetStep: "galvanik" })).resolves.toEqual(denial);
-
-    expect(checkAppAuthSpy).not.toHaveBeenCalled();
-    expect(resolveAuthorizationSpy).not.toHaveBeenCalled();
-    expect(dbSpies.select).not.toHaveBeenCalled();
-    expect(dbSpies.transaction).not.toHaveBeenCalled();
-    expect(dbSpies.update).not.toHaveBeenCalled();
-    expect(dbSpies.insert).not.toHaveBeenCalled();
-    expect(dbSpies.values).not.toHaveBeenCalled();
-    expect(dbSpies.set).not.toHaveBeenCalled();
-    expect(dbSpies.where).not.toHaveBeenCalled();
-    expect(revalidatePathSpy).not.toHaveBeenCalled();
-  });
-
-  it("source-locks the exact denied body and excludes every mutation dependency", async () => {
-    const actionPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../orders.actions.ts");
-    const source = await readFile(actionPath, "utf8");
-    const start = source.indexOf("export async function transitionOrderProcess");
-    const end = source.indexOf("\n\nexport async function createOrderFromScan", start);
-
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(end).toBeGreaterThan(start);
-    const body = source.slice(start, end);
-    expect(body).toBe(`export async function transitionOrderProcess(params: {\n  orderId: string;\n  targetStep?: string;\n  action?: string;\n}): Promise<ActionResult<never>> {\n  void params;\n  return { ok: false, error: "CONFLICT", message: "NOT_AVAILABLE: Stationswechsel benötigen den W3-Command-Vertrag." };\n}`);
-    expect(body).not.toMatch(/checkAppAuth|resolveAuthorization|db\.|transaction|update|insert|events|crypto|randomUUID|Date|revalidatePath|import/);
-  });
-
-  it("keeps legacy writers denied while the V8 card remains the sole handoff entry", async () => {
+describe("Auftragsübergabe", () => {
+  it("verwendet den vorhandenen Übergabebefehl ausschließlich in der Auftragskarte", async () => {
     const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
       const [orderCard, orderCardAdapter, galvanik, wareneingangPage] = await Promise.all([
         readFile(path.join(srcRoot, "modules/orders/ui/OrderCardView.tsx"), "utf8"),

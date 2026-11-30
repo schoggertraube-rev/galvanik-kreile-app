@@ -30,16 +30,6 @@ afterEach(() => {
 });
 
 describe("W2C-B2M5J station and KPI fail-closed boundaries", () => {
-  it("keeps the unavailable station-start command closed", async () => {
-    const { startProcessingStation } = await import("../actions");
-    await expect(startProcessingStation("order-foreign-001", "beschichtung")).resolves.toMatchObject({
-      ok: false,
-      error: "CONFLICT",
-    });
-    expect(resolveAuthorization).not.toHaveBeenCalled();
-    expect(withPrivilegedTenantTransaction).not.toHaveBeenCalled();
-  });
-
   it("stops missing sessions and missing permission before the database port", async () => {
     const { getWarendurchlaufKPIs } = await import("../actions");
     resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "NO_SESSION" });

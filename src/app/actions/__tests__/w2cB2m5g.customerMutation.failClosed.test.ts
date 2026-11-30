@@ -14,6 +14,12 @@ vi.mock("@/db", () => ({ db }));
 vi.mock("@/db/schema", () => ({ customers: {} }));
 vi.mock("drizzle-orm", () => ({ and: vi.fn(), eq: vi.fn(), ilike: vi.fn(), or: vi.fn(), sql: vi.fn() }));
 vi.mock("@/lib/server/authHelper", () => ({ checkAppAuth }));
+vi.mock("@/lib/server/authBootstrap", () => ({ readCacheLoginScope: vi.fn(async () => undefined) }));
+vi.mock("@/lib/server/customerSummaryRead", () => ({
+  readCustomerListSignals: vi.fn(),
+  readCustomerSummary: vi.fn(),
+}));
+vi.mock("@/modules/eingang/server-public", () => ({ openIntakePredicate: vi.fn() }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization,
   hasAuthorizationArea,
@@ -62,14 +68,12 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
-  it("denies actions and repository writers before every bridge", async () => {
-    const [{ createCustomerDb, updateCustomerDb }, { customersRepository }] = await Promise.all([
+  it("sperrt die Kundenerstellung und die alten Repository-Schreibwege ohne Datenbankzugriff", async () => {
+    const [{ createCustomerDb }, { customersRepository }] = await Promise.all([
       import("@/app/actions/customers.actions"),
       import("@/lib/repositories/customersRepository"),
     ]);
-
     await expect(createCustomerDb({ name: "Max Mustermann", email: "max@example.test" })).resolves.toEqual(createDenial);
-    await expect(updateCustomerDb("customer-1", { name: "Erika Musterfrau" })).resolves.toEqual(updateDenial);
     await expect(customersRepository.create({ name: "Max Mustermann", type: "business" })).rejects.toThrow(createDenial.message);
     await expect(customersRepository.updateCustomer("customer-2", { name: "Erika Musterfrau" })).rejects.toThrow(updateDenial.message);
 
@@ -78,16 +82,15 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
     }
   });
 
-  it("locks mutation bodies and inert UI save controls", async () => {
+  it("hält den verbleibenden Kundenbefehl gesperrt und prüft die entfernten Wege", async () => {
     const [actions, repository] = await Promise.all([
       readFile("src/app/actions/customers.actions.ts", "utf8"),
       readFile("src/lib/repositories/customersRepository.ts", "utf8"),
     ]);
-    const actionBodies = actions.match(/export async function (?:createCustomerDb|updateCustomerDb)[\s\S]*?(?=\nexport async function)/g) ?? [];
-    expect(actionBodies).toHaveLength(2);
-    for (const body of actionBodies) {
-      expect(body).not.toMatch(/db|checkAppAuth|resolveAuthorization|Date|Math|import|revalidate|console/);
-    }
+    expect(actions).not.toMatch(/export async function updateCustomerDb\b/);
+    const [createBody] = actions.match(/export async function createCustomerDb[\s\S]*?(?=\nexport async function)/g) ?? [];
+    expect(createBody).toBeDefined();
+    expect(createBody).not.toMatch(/db|checkAppAuth|resolveAuthorization|Date|Math|import|revalidate|console/);
     expect(repository).toContain("getCustomersDb");
     expect(repository).toContain("getCustomerByIdDb");
     expect(repository).toContain("searchCustomersDb");

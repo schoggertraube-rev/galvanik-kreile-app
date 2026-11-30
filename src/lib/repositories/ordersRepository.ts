@@ -1,4 +1,4 @@
-import { getOrdersDb, updateOrderDb } from "@/app/actions/orders.actions";
+import { getOrdersDb } from "@/app/actions/orders.actions";
 
 export type Order = {
   id: string;
@@ -27,8 +27,6 @@ export type Order = {
   attachmentUrl?: string;
 }
 
-const isSupabase = process.env.NEXT_PUBLIC_DATA_PROVIDER === 'supabase';
-
 export const ordersRepository = {
   async getAll(): Promise<Order[]> {
     const result = await getOrdersDb();
@@ -42,20 +40,4 @@ export const ordersRepository = {
     void data;
     throw new Error("NOT_AVAILABLE: Auftragserstellung benötigt den W3-Command-Vertrag.");
   },
-
-  async updateOrder(idOrNumber: string, changes: Partial<Order>): Promise<Order | null> {
-    if (isSupabase) {
-      const result = await updateOrderDb(idOrNumber, changes);
-      if (!result.ok) {
-        if (result.error === "UNAUTHORIZED" || result.error === "FORBIDDEN") {
-          throw new Error(`AUTH_ERROR: ${result.message}`);
-        }
-        throw new Error("Update failed: " + result.message);
-      }
-      const all = await this.getAll();
-      const updatedOrder = all.find(o => o.id === idOrNumber || o.orderNumber === idOrNumber);
-      return updatedOrder || null;
-    }
-    throw new Error("Supabase is not enabled.");
-  }
 };

@@ -251,12 +251,6 @@ export async function createCustomerDb(data: Record<string, unknown>): Promise<A
   return { ok: false, error: "CONFLICT", message: "NOT_AVAILABLE: Kundenerstellung benötigt den W3-Command-Vertrag." };
 }
 
-export async function updateCustomerDb(id: string, changes: Partial<Customer>): Promise<ActionResult<Customer | null>> {
-  void id;
-  void changes;
-  return { ok: false, error: "CONFLICT", message: "NOT_AVAILABLE: Kundenänderungen benötigen den W3-Command-Vertrag." };
-}
-
 export async function searchCustomersDb(query: string): Promise<ActionResult<Customer[]>> {
   noStore();
   const authRes = await resolveAuthorization();
