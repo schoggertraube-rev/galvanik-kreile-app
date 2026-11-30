@@ -75,17 +75,18 @@ test("Die Freigabe braucht einen Betrag und eindeutige Zeitpositionen mit Versio
   expect(leseMehrarbeitsfreigabe({ ...kundenfreigabe, confirmationText: " " })).toBeNull();
 });
 
-test("Teilfreigaben werden je Position höchstens einmal und nur für die belegte Version angerechnet", () => {
+test("Teilfreigaben werden je Position höchstens einmal und anhand der belegten Buchung angerechnet", () => {
   const zweite = { lineId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", lineVersion: 1 };
   const alte = { lineId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", lineVersion: 1 };
-  const ergebnis = verteileMehrarbeit([
-    { id: zweite.lineId, buchungsId: zweite.lineId, version: 1, gebuchtAm: frueh, minuten: 3, stundensatzCent: 6000 },
-    { id: freigegebeneZeitposition.lineId, buchungsId: freigegebeneZeitposition.lineId, version: 2, gebuchtAm: frueh, minuten: 2, stundensatzCent: 6031 },
-    { id: alte.lineId, buchungsId: alte.lineId, version: 2, gebuchtAm: spaet, minuten: 2, stundensatzCent: 5940 },
-  ], 50_000, 100, 130, [
-    { ...kundenfreigabe, eventId: "zusage-1", approvedNetAmountCents: 302, positions: [zweite, freigegebeneZeitposition] },
-    { ...kundenfreigabe, eventId: "zusage-2", approvedNetAmountCents: 250, positions: [zweite] },
-    { ...kundenfreigabe, eventId: "zusage-alt", approvedNetAmountCents: 500, positions: [alte] },
+  const b = { id: zweite.lineId, buchungsId: zweite.lineId, version: 1, gebuchtAm: frueh, minuten: 3, stundensatzCent: 6000 };
+  const a = { id: freigegebeneZeitposition.lineId, buchungsId: freigegebeneZeitposition.lineId, version: 2, gebuchtAm: frueh, minuten: 2, stundensatzCent: 6031 };
+  const c = { id: alte.lineId, buchungsId: alte.lineId, version: 2, gebuchtAm: spaet, minuten: 2, stundensatzCent: 5940 };
+  const aBelegt = { ...a, verbliebeneMinuten: a.minuten };
+  const bBelegt = { ...b, verbliebeneMinuten: b.minuten };
+  const ergebnis = verteileMehrarbeit([b, a, c], 50_000, 100, 130, [
+    { ...kundenfreigabe, eventId: "zusage-1", approvedNetAmountCents: 302, positions: [zweite, freigegebeneZeitposition], buchungsstand: [bBelegt, aBelegt] },
+    { ...kundenfreigabe, eventId: "zusage-2", approvedNetAmountCents: 250, positions: [zweite], buchungsstand: [bBelegt] },
+    { ...kundenfreigabe, eventId: "zusage-alt", approvedNetAmountCents: 500, positions: [alte], buchungsstand: [{ ...c, version: 1, verbliebeneMinuten: 0 }] },
   ]);
 
   expect(ergebnis.positionen).toMatchObject([
@@ -96,15 +97,31 @@ test("Teilfreigaben werden je Position höchstens einmal und nur für die belegt
 });
 
 test("Eine Freigabe oberhalb des Spielraums reicht nur für ganze Minuten der belegten Position", () => {
+  const position = { id: freigegebeneZeitposition.lineId, buchungsId: freigegebeneZeitposition.lineId, version: 2, gebuchtAm: frueh, minuten: 2, stundensatzCent: 6031 };
   const ergebnis = verteileMehrarbeit([
-    { id: freigegebeneZeitposition.lineId, buchungsId: freigegebeneZeitposition.lineId, version: 2, gebuchtAm: frueh, minuten: 2, stundensatzCent: 6031 },
-    { id: "neu", buchungsId: "neu", version: 1, gebuchtAm: spaet, minuten: 1, stundensatzCent: 6000 },
+    position, { id: "neu", buchungsId: "neu", version: 1, gebuchtAm: spaet, minuten: 1, stundensatzCent: 6000 },
   ], 8_000, 100, 130, [
-    { ...kundenfreigabe, eventId: "zusage", approvedNetAmountCents: 100 },
+    { ...kundenfreigabe, eventId: "zusage", approvedNetAmountCents: 100, buchungsstand: [{ ...position, verbliebeneMinuten: 2 }] },
   ]);
 
   expect(ergebnis.positionen).toMatchObject([
     { zusageEventId: "zusage", bestaetigteMinuten: 1, bestaetigterBetragCent: 100, betragCent: 100, nachkalkulationCent: 100 },
     { bestaetigteMinuten: 0, abrechenbareMinuten: 0, betragCent: 0, nachkalkulationCent: 100 },
   ]);
+});
+
+test("Eine Rücknahme lässt den frei gewordenen Teil der Sammelzusage verfallen", () => {
+  const a = { id: freigegebeneZeitposition.lineId, buchungsId: "a", version: 2, gebuchtAm: frueh, minuten: 30, stundensatzCent: 6000 };
+  const b = { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", buchungsId: "b", version: 1, gebuchtAm: spaet, minuten: 30, stundensatzCent: 6000 };
+  const zusage = {
+    ...kundenfreigabe, eventId: "sammelzusage", approvedNetAmountCents: 4000,
+    positions: [freigegebeneZeitposition, { lineId: b.id, lineVersion: b.version }],
+    buchungsstand: [{ ...a, verbliebeneMinuten: 10 }, { ...b, verbliebeneMinuten: 30 }],
+  };
+  for (const minuten of [10, 45]) {
+    const ergebnis = verteileMehrarbeit([{ ...a, minuten, version: 4 }, b], 100_000, 0, 100, [zusage]);
+    expect(ergebnis.positionen.map(position => position.abrechenbareMinuten)).toEqual([10, 10]);
+  }
+  const ganzEntfernt = { ...zusage, buchungsstand: [{ ...a, verbliebeneMinuten: 0 }, zusage.buchungsstand[1]] };
+  expect(verteileMehrarbeit([b], 100_000, 0, 100, [ganzEntfernt]).positionen[0].abrechenbareMinuten).toBe(10);
 });

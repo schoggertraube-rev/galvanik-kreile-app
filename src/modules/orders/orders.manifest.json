@@ -92,6 +92,8 @@
     "private.invoice_is_overdue_v1",
     "private.v_order_extra_work_live_v1",
     "private.v_order_item_extra_work_receipts_v1",
+    "private.v_order_freeze_state_v1",
+    "private.v_extra_work_rate_receipts_v1",
     "private.order_release_allowed_v1",
     "private.lock_shipping_customer_v1"
   ],
