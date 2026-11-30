@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {foldedIncludes,foldSearchText,nameSearchAlternative} from '@/lib/domain/searchText';
 import {ORDER_STATION_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
 import { getOrdersBaseDb, getOrdersDb, type OrderResponse } from "@/app/actions/orders.actions";
-import {readWithDeviceFallback,subscribeServerReachability} from '@/lib/offline/serverReachability';
+import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import {captureDeviceReadFence,retainDevicePortResponse,readDevicePortResponse} from '@/lib/offline/devicePortRead';
@@ -213,16 +213,15 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
         if(delay!==undefined)retryTimer=setTimeout(()=>{if(active)void load(true);},delay);
       };
       try {
-        let device=false;
         const readDevice=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
           if(!offlineScope)throw Error('OFFLINE_ORDER_SCOPE_REQUIRED');
-          device=true;
           const stored=await readDevicePortResponse(offlineScope,true,{port:'orders.list',objectId:'orders'});
           if(stored.code!=='OK'||stored.value.port!=='orders.list')throw Error('OFFLINE_ORDER_LIST_SOURCE_INCOMPLETE');
           return {...stored.value.response.result,serverReadAt:stored.value.serverReadAt};
         };
-        const readFence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
+        let readFence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
         const readOnline=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
+          if (offlineScope) readFence = await captureDeviceReadFence(offlineScope, offline24h);
           const base=await getOrdersBaseDb();
           if(!active||revision!==loadRevision)throw Error('ORDER_READ_SUPERSEDED');
           if(!base.ok&&(base.error==='FORBIDDEN'||base.error==='UNAUTHORIZED'))return base;
@@ -232,9 +231,20 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           }
           return getOrdersDb();
         };
-        const result = await readWithDeviceFallback(readOnline,readDevice,!!(offline24h&&offlineScope));
+        const { value: result, source } = await readDeviceFirst(readOnline, readDevice, !!(offline24h&&offlineScope), saved => {
+          if (!active || revision !== loadRevision || baseReady || !saved.ok) return;
+          setState({
+            kind: "data", source: "device", qualification: "unknown",
+            orders: saved.data.map(toOrderListRow), loadedAt: saved.serverReadAt ?? new Date().toISOString(),
+          });
+        });
         if (!active||revision!==loadRevision) return;
-        if(!device&&offline24h&&offlineScope&&result.serverReadAt&&result.cacheLoginScope&&(result.ok||result.error==='FORBIDDEN'||result.error==='UNAUTHORIZED'))await retainDevicePortResponse(offlineScope,true,{port:'orders.list',portVersion:1,objectId:'orders',serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:{result:result.ok?{ok:true,data:result.data}:{ok:false,error:result.error,message:result.message},datenluecken:[]}},readFence);
+        if(source==='device'&&baseReady){
+          setState(previous=>previous.kind==='data'?{...previous,qualification:'unknown'}:previous);
+          scheduleRetry();
+          return;
+        }
+        if(source==='online'&&offline24h&&offlineScope&&result.serverReadAt&&result.cacheLoginScope&&(result.ok||result.error==='FORBIDDEN'||result.error==='UNAUTHORIZED'))await retainDevicePortResponse(offlineScope,true,{port:'orders.list',portVersion:1,objectId:'orders',serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:{result:result.ok?{ok:true,data:result.data}:{ok:false,error:result.error,message:result.message},datenluecken:[]}},readFence);
         if(!active||revision!==loadRevision)return;
         if (!result.ok) {
           if(baseReady&&result.error!=='FORBIDDEN'&&result.error!=='UNAUTHORIZED'){
@@ -249,7 +259,14 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           if(result.error!=="UNAUTHORIZED"&&result.error!=="FORBIDDEN")scheduleRetry();
           return;
         }
-        if(active&&revision===loadRevision){retryAttempt=0;setState({ kind: "data", orders: result.data.map(toOrderListRow), loadedAt: result.serverReadAt??new Date().toISOString(),source:device?'device':"online",qualification:'ready' });}
+        if (active && revision === loadRevision) {
+          retryAttempt = 0;
+          const qualification = source === "online" || !readServerReachability() ? "ready" : "unknown";
+          setState({
+            kind: "data", orders: result.data.map(toOrderListRow),
+            loadedAt: result.serverReadAt ?? new Date().toISOString(), source, qualification,
+          });
+        }
       } catch (error) {
         console.error('[ORDERS_READ_FAILED]',error instanceof Error?error.name:'UnknownError');
         if (active&&revision===loadRevision){

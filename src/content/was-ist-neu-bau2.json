@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-11-30",
+    "pr": 428,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Beim Öffnen siehst du Aufträge und Kunden zuerst mit dem Stand auf deinem Gerät. Sobald der aktuelle Stand vorliegt, aktualisiert sich die Liste."
+    ]
+  },
+  {
+    "datum": "2026-11-30",
     "pr": 424,
     "seite": "kunden",
     "ziel": "/customers",
