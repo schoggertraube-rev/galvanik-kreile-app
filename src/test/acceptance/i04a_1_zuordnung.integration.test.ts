@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 
-const tenant = vi.hoisted(() => 'TEST-ablauf-i04a-lieferant-' + globalThis.crypto.randomUUID());
+const tenant = vi.hoisted(() => 'TEST-ablauf-i-' + globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 
 import { createFixture, sql, withSession } from '../../../e2e/ablauf/replayHarness';
@@ -53,8 +53,12 @@ it('ordnet einen von zwei gleichzeitigen Abgängen zu und weist eine doppelte Re
   const [b4] = auszug.zeilen.filter(zeile => zeile.transaktionsRef === 'TEST-B4');
   const bankzeile = { art: 'umsatz', buchungstag: b4.buchungstag, valuta: b4.valuta,
     betragCents: b4.betragCents, waehrung: b4.waehrung, referenz: b4.transaktionsRef } as const;
-  const zeilen = nummeriereAuszugsbewegungen([bankzeile, { ...bankzeile, referenz: 'TEST-B4-PARALLEL' }]);
-  const { neu: [bank, zweiterBankabgang] } = await withPrivilegedTenantTransaction(auth,
+  const zeilen = nummeriereAuszugsbewegungen([
+    bankzeile,
+    { ...bankzeile, referenz: 'TEST-B4-PARALLEL' },
+    { ...bankzeile, referenz: 'TEST-B4-CHF', waehrung: 'CHF' },
+  ]);
+  const { neu: [bank, zweiterBankabgang, fremdwaehrungsabgang] } = await withPrivilegedTenantTransaction(auth,
     tx => erfasseBewegungenInTransaction(tx, auth, { ...quelle, zeilen }));
   const lesen = (id = rechnung, kontext = auth) => withPrivilegedTenantTransaction(kontext,
     tx => leseZugeordnetFuerLieferantenrechnungInTransaction(tx, kontext, id));
@@ -62,6 +66,10 @@ it('ordnet einen von zwei gleichzeitigen Abgängen zu und weist eine doppelte Re
     teile: [{ zielTyp: 'lieferantenrechnung', zielId, art: 'teilzahlung', betragCents: 8000,
       expectedVersion: 1, expectedOpenAmountCents: 9500 }] } as const);
   const buchen = (auftrag: Parameters<typeof ordneZuInTransaction>[2]) => withPrivilegedTenantTransaction(auth, tx => ordneZuInTransaction(tx, auth, auftrag, sperreLieferantenrechnungFuerGeldInTransaction));
+
+  expect(await buchen(eingabe(rechnung, fremdwaehrungsabgang))).toEqual({ code: 'VALIDATION_ERROR' });
+  expect(await lesen()).toEqual({ cents: 0, anzahl: 0 });
+
   const versuche = [eingabe(rechnung), eingabe(rechnung, zweiterBankabgang)];
   const parallel = await Promise.all(versuche.map(buchen));
   expect(parallel.map(versuch => versuch.code).sort()).toEqual(['CONFLICT', 'OK']);

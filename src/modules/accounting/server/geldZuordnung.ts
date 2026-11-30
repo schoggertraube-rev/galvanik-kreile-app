@@ -117,7 +117,8 @@ export async function ordneZuInTransaction(
   if (bewegung.empfaengerkreis !== 'buchhaltung') return { code: 'FORBIDDEN' };
   const betrag = Number(bewegung.betrag);
   if (!Number.isSafeInteger(betrag)) return { code: 'UNAVAILABLE' };
-  if (betrag >= 0) return { code: 'VALIDATION_ERROR' };
+  // Der Eingang führt Lieferantenrechnungen in EUR.
+  if (betrag >= 0 || bewegung.waehrung !== 'EUR') return { code: 'VALIDATION_ERROR' };
   const rest = -betrag - (await aktiveZuordnungen(tx, mandant, sql`z.von_typ = 'bewegung' AND z.von_id = ${von.id}`)).cents;
   if (quittung.length) return { code: 'OK', vorgangId: clientEventId, zuordnungen: quittung.map(ausQuittung), restCents: rest, zahlungsquittungen: [], replayed: true };
   if (!Number.isSafeInteger(von.expectedRestCents) || von.expectedRestCents < 0) return { code: 'VALIDATION_ERROR' };
