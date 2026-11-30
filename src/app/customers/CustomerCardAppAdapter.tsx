@@ -1,5 +1,6 @@
 "use client";
-import {captureDeviceReadFence,retainDevicePortResponse} from '@/lib/offline/devicePortRead';
+import {captureDeviceReadFence,readDevicePortResponse,retainDevicePortResponse} from '@/lib/offline/devicePortRead';
+import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {useCallback,useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {
@@ -17,8 +18,11 @@ import {DomainAttachmentPanel} from "@/components/attachments/DomainAttachmentPa
 import {CommunicationPanel} from "@/components/communication/CommunicationPanel";
 import {ComplaintPanel} from '@/modules/customers/public';
 import {getComplaints} from '@/app/actions/complaints.actions';
+import {readCacheScopeMarker} from '@/lib/offline/cacheScopeMarker';
 
-type Summary=Extract<Awaited<ReturnType<typeof getCustomerSummaryAction>>,{code:"OK"}>["data"];
+type CustomerRead=Awaited<ReturnType<typeof getCustomerSummaryAction>>;
+type Summary=Omit<Extract<CustomerRead,{code:"OK"}>["data"],"nextActionRule">;
+type CachedCustomerRead={code:"OK";data:Summary;serverReadAt:string;cacheLoginScope:string};
 function toCard(c:Summary):CustomerCardModel {
   return {...c,type:c.customerType,contactPerson:c.contactPerson,address:c.street,notes:c.notes};
 }
@@ -30,27 +34,87 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
   const storeClose=useOverlayStore(state=>state.pop);
   const {hasArea,offlineScope,offline24h}=usePermissions();
   const [resolvedId,mode]=customerId.split("#");
-  const [state,setState]=useState<CustomerCardState>({kind:"loading"});
-  const load=useCallback(async(preserveCard=false):Promise<CustomerCardModel|null>=>{
-    const readFence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
-    const result=await getCustomerSummaryAction({customerId:resolvedId});
-    if(result.code!=="OK"){
-      const kind=result.code==="FORBIDDEN"||result.code==="UNAUTHENTICATED"?"denied":result.code==="NOT_FOUND"?"not-found":result.code==="VALIDATION_ERROR"?"conflict":"error";
-      if(!preserveCard)setState({kind,message:result.message});
+  const canReadCustomer=hasArea("kunden");
+  const canReadMoney=hasArea("zahlungen");
+  const canReadPrices=hasArea("preise");
+  const canUseDevice=useCallback((data:Summary)=>canReadCustomer
+    && (canReadMoney||data.invoiceRevenueCents===undefined&&data.invoiceOpenCents===undefined)
+    && (canReadPrices||data.invoiceUnsentCount===undefined),[canReadCustomer,canReadMoney,canReadPrices]);
+  const [loaded,setLoaded]=useState<CustomerCardState & {standVom?:string;cached?:CachedCustomerRead}>({kind:"loading"});
+  const state:typeof loaded=loaded.kind==="data"&&(
+    loaded.card.id!==resolvedId||loaded.cached&&(
+      !offline24h||loaded.cached.cacheLoginScope!==readCacheScopeMarker()||!canUseDevice(loaded.cached.data)
+    )
+  )?{kind:"loading"}:loaded;
+  const load=useCallback(async(preserveCard=false,allowDevice=false,active:()=>boolean=()=>true,onServerResponse?:()=>void):Promise<CustomerCardModel|null>=>{
+    const readFence=offlineScope?captureDeviceReadFence(offlineScope,offline24h):Promise.resolve(null);
+    const online=async()=>{
+      await readFence;
+      return getCustomerSummaryAction({customerId:resolvedId});
+    };
+    const device=async():Promise<CachedCustomerRead|null>=>{
+      if(!offlineScope)return null;
+      const found=await readDevicePortResponse(offlineScope,offline24h,{port:'customer.u2',objectId:resolvedId});
+      if(found.code!=='OK'||found.value.port!=='customer.u2'||!found.value.data||!canUseDevice(found.value.data))return null;
+      const {data,serverReadAt,sourceLoginScope}=found.value;
+      return {code:"OK",data,serverReadAt,cacheLoginScope:sourceLoginScope};
+    };
+    const showDevice=(saved:CustomerRead|CachedCustomerRead|null)=>{
+      if(saved?.code!=="OK"||!saved.cacheLoginScope||!active())return;
+      const {data,serverReadAt,cacheLoginScope}=saved;
+      setLoaded({kind:"data",card:toCard(data),standVom:serverReadAt,cached:{code:"OK",data,serverReadAt,cacheLoginScope}});
+    };
+    const {value:result,source}=await readDeviceFirst<CustomerRead|CachedCustomerRead|null>(
+      online,device,allowDevice&&Boolean(offline24h&&offlineScope),showDevice,
+    );
+    if(!active())return null;
+    if(!result){
+      setLoaded({kind:"error",message:customerCardRequestFailed});
       return null;
     }
-    if(offline24h&&offlineScope){if(result.data.nextActionRule&&result.cacheLoginScope)await retainDevicePortResponse(offlineScope,true,{port:'customer.u2',portVersion:1,objectId:resolvedId,serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:result.data.nextActionRule},readFence);else console.error('[OFFLINE_CUSTOMER_U2_SOURCE_INCOMPLETE]');}
+    if(source==='device'){
+      showDevice(result);
+      return result.code==="OK"?toCard(result.data):null;
+    }
+    onServerResponse?.();
+    if(result.code!=="OK"){
+      const kind=result.code==="FORBIDDEN"||result.code==="UNAUTHENTICATED"?"denied":result.code==="NOT_FOUND"?"not-found":result.code==="VALIDATION_ERROR"?"conflict":"error";
+      if(!preserveCard)setLoaded({kind,message:result.message});
+      return null;
+    }
     const card=toCard(result.data);
-    setState({kind:"data",card});
+    setLoaded({kind:"data",card});
+    if(offline24h&&offlineScope&&"nextActionRule" in result.data){
+      const {nextActionRule,...data}=result.data;
+      if(nextActionRule&&result.cacheLoginScope)await retainDevicePortResponse(offlineScope,true,{
+        port:'customer.u2',portVersion:1,objectId:resolvedId,serverReadAt:result.serverReadAt,
+        sourceLoginScope:result.cacheLoginScope,response:nextActionRule,data,
+      },await readFence);
+      else console.error('[OFFLINE_CUSTOMER_U2_SOURCE_INCOMPLETE]');
+    }
     return card;
-  },[resolvedId,offlineScope,offline24h]);
+  },[resolvedId,offlineScope,offline24h,canUseDevice]);
   useEffect(()=>{
     let active=true;
-    const timer=window.setTimeout(()=>void load().catch(error=>{
-      console.error("[CUSTOMER_CARD_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
-      if(active)setState({kind:"error",message:customerCardRequestFailed});
-    }),0);
-    return()=>{active=false;window.clearTimeout(timer)};
+    let reachable=readServerReachability();
+    let waitingForServer=true;
+    let revision=0;
+    const refresh=()=>{
+      const current=++revision;
+      const isCurrent=()=>active&&current===revision;
+      void load(false,true,isCurrent,()=>{waitingForServer=false;}).catch(error=>{
+        if(!isCurrent())return;
+        console.error("[CUSTOMER_CARD_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
+        setLoaded({kind:"error",message:customerCardRequestFailed});
+      });
+    };
+    const unsubscribe=subscribeServerReachability(()=>{
+      const wasReachable=reachable;
+      reachable=readServerReachability();
+      if(!wasReachable&&reachable&&waitingForServer)refresh();
+    });
+    const timer=window.setTimeout(()=>{if(revision===0)refresh();},0);
+    return()=>{active=false;unsubscribe();window.clearTimeout(timer);};
   },[load]);
   const save=async(input:UpdateCustomerInput)=>{
     const result=await updateCustomerAction(input);
@@ -70,13 +134,16 @@ export function CustomerCardAppAdapter({customerId,takeover,onOpenOrder,onClose,
   },[load]);
   const reloadCustomer=useCallback(()=>load(true),[load]);
   const close=onClose??(fallbackHref?()=>router.replace(fallbackHref):storeClose);
-  return <CustomerCardView key={customerId} state={state} onOpenOrder={onOpenOrder??storeOrder} onClose={close}
-    complaintsPanel={state.kind==='data'?<ComplaintPanel filter={{customerId:resolvedId}} read={getComplaints} mayRecord={hasArea('auftraege')}/>:null}
+  return <CustomerCardView key={customerId} state={state} standVom={state.standVom} onOpenOrder={onOpenOrder??storeOrder} onClose={close}
+    complaintsPanel={state.kind==='data'&&!state.standVom?<ComplaintPanel filter={{customerId:resolvedId}} read={getComplaints} mayRecord={hasArea('auftraege')}/>:null}
     onSaveCustomer={hasArea("kunden")?save:undefined} onReloadCustomer={reloadCustomer} canManageMoney={hasArea("zahlungen")} canManageSupplierBank={hasArea("buchhaltung")} canDecide={hasArea("entscheiden")}
     takeover={takeover} initialEdit={mode==="fehlend"||mode==="uebernahme"||mode==="bearbeiten"} missingFirst={mode==="fehlend"} checkAddress={readCustomerAddressAction}
     onSaveAgreement={hasArea("zahlungen")?saveCustomerAgreementAction:undefined}
     onRevokeAgreement={hasArea("zahlungen")?revokeCustomerAgreementAction:undefined}
     onReload={hasArea("zahlungen")?reloadAgreement:undefined}
     onNewOrder={hasArea("eingang")?()=>{close();requestGlobalCreate({intent:"DIRECT_INTAKE",prefill:{customerId:resolvedId}})}:undefined}
-    documentsPanel={state.kind==="data"?<><DomainAttachmentPanel targetType="CUSTOMER" targetId={state.card.id}/><CommunicationPanel targetType="CUSTOMER" targetId={state.card.id}/></>:null}/>;
+    documentsPanel={state.kind==="data"?<>
+      <DomainAttachmentPanel targetType="CUSTOMER" targetId={state.card.id} serverBusy={Boolean(state.standVom)}/>
+      {!state.standVom?<CommunicationPanel targetType="CUSTOMER" targetId={state.card.id}/>:null}
+    </>:null}/>;
 }
