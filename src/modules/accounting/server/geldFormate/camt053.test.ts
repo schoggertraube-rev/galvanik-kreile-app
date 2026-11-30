@@ -52,6 +52,15 @@ describe('camt.053 Kontoauszug',()=>{
     ]);
   });
 
+  it.each([
+    ['Transaktionsdetails','</TxDtls>','<TxDtls><RmtInf><Ustrd>TEST Zusatz</Ustrd></RmtInf></TxDtls>'],
+    ['Detailblöcken','</NtryDtls>','<NtryDtls><TxDtls/></NtryDtls>'],
+  ])('meldet eine Buchung mit mehreren %s als ungültig',(_name,ende,zusatz)=>{
+    const auszug=lese(original.replace(ende,ende+zusatz));
+    expect(auszug.zeilen.map(zeile=>zeile.zeile)).toEqual([2,3,4]);
+    expect(auszug.fehler).toEqual([{zeile:1,feld:'satzart',code:'WERT_UNGUELTIG'}]);
+  });
+
   it('übernimmt keinen Verwendungszweck aus einem fremden Namensraum',()=>{
     const mitFremdemElement=original.replace('<Ustrd>TEST-R-A</Ustrd>',
       '<Ustrd xmlns="urn:example:fremd">TEST Fremddaten</Ustrd>');

@@ -138,7 +138,10 @@ export function leseCamt053(bytes:Uint8Array):CamtAuszug{
     if(!code){wertefehler('waehrung',zeile);return;}
     if(!buchungstag){wertefehler('buchungstag',zeile);return;}
     if(valutaKnoten&&!valuta){wertefehler('valuta',zeile);return;}
-    const tx=lese(eintrag,'NtryDtls','TxDtls');
+    const details=elemente(eintrag,uri,'NtryDtls');
+    const transaktionen=elemente(details[0],uri,'TxDtls');
+    if(details.length>1||transaktionen.length>1){wertefehler('satzart',zeile);return;}
+    const tx=transaktionen[0];
     const transaktionsRef=text(lese(eintrag,'AcctSvcrRef'))??text(lese(tx,'Refs','AcctSvcrRef'))??text(lese(eintrag,'NtryRef'));
     const zweck=elemente(lese(tx,'RmtInf')??lese(eintrag,'RmtInf'),uri,'Ustrd').flatMap(teil=>text(teil)??[]).join(' ');
     const beteiligte=lese(tx,'RltdPties')??lese(eintrag,'RltdPties');
