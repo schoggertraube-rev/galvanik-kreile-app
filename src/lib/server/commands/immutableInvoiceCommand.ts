@@ -342,8 +342,8 @@ class InvoiceScrapError extends Error {
   }
 }
 class InvoiceMaterialPriceError extends Error {
-  constructor(readonly artikel: string[]) {
-    super(artikel.map(LAGER_MATERIAL_COPY.preisFehlt).join(' · '));
+  constructor(readonly artikel: string[], readonly lagerAn = true) {
+    super(artikel.map(lagerAn ? LAGER_MATERIAL_COPY.preisFehlt : LAGER_MATERIAL_COPY.preisFehltLagerAus).join(' · '));
   }
   result(): Extract<CreateInvoiceResult, { code: 'MATERIAL_PREIS_FEHLT' }> {
     return { code: 'MATERIAL_PREIS_FEHLT', message: this.message, artikel: this.artikel };
@@ -898,13 +898,13 @@ async function applyInvoiceScrapWithinTransaction(
 }
 
 async function readInvoiceMaterial(tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, auftragIds: readonly string[], readMaterial?: InvoiceMaterialReader) {
-  if (auth.packageSwitches?.p4_lager !== true) return [];
+  const lagerAn = auth.packageSwitches?.p4_lager === true;
   if (!readMaterial) throw Error('INVOICE_MATERIAL_PORT_MISSING');
   const positionen = await readMaterial(tx, auftragIds);
   const requested = new Set(auftragIds);
   if (positionen.some(position => !requested.has(position.auftragId))) throw Error('INVOICE_MATERIAL_ORDER_INVALID');
   const ohnePreis = [...new Set(positionen.filter(position => position.preisFehlt).map(position => position.artikel))];
-  if (ohnePreis.length > 0) throw new InvoiceMaterialPriceError(ohnePreis);
+  if (ohnePreis.length > 0) throw new InvoiceMaterialPriceError(ohnePreis, lagerAn);
   return positionen;
 }
 
