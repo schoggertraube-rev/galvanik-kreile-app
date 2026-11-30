@@ -124,6 +124,27 @@ describe("OrdersAppAdapter V1.1", () => {
       expect(ports.getOrdersDb).toHaveBeenCalledTimes(5);
     }finally{vi.useRealTimers();}
   });
+  it('shows the retained orders before the server and replaces them with the qualified list', async () => {
+    ports.offline24h = true;
+    ports.offlineScope = 'a'.repeat(64);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const liveOrder = { ...order, orderNumber: 'A-2026-0002' };
+    let finishBase: (() => void) | undefined;
+    ports.getOrdersBaseDb.mockReturnValue(new Promise(resolve => {
+      finishBase = () => resolve({ ok: true, data: [liveOrder] });
+    }));
+    ports.getOrdersDb.mockResolvedValue({ ok: true, data: [liveOrder] });
+    ports.readDevice.mockResolvedValue({ code: 'OK', value: { port: 'orders.list',
+      serverReadAt: '2026-11-13T10:00:00.000Z', response: { result: { ok: true, data: [order] }, datenluecken: [] },
+    } });
+    render(<OrdersAppAdapter />);
+    await screen.findByText(order.orderNumber);
+    expect(ports.getOrdersDb).not.toHaveBeenCalled();
+    await act(async () => { finishBase?.(); });
+    await screen.findByText(liveOrder.orderNumber);
+    expect(ports.getOrdersDb).toHaveBeenCalledOnce();
+    expect(screen.queryByText(order.orderNumber)).not.toBeInTheDocument();
+  });
   it('renders the same retained list offline without a server request',async()=>{
     ports.offline24h=true;ports.offlineScope='a'.repeat(64);
     vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
