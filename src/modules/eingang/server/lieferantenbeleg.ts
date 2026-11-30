@@ -5,7 +5,7 @@ import {sql} from 'drizzle-orm';
 import {hasAuthorizationArea,hasLagerCapability} from '@/lib/auth/authorizationContract';
 import type {AuthorizationSnapshot} from '@/lib/server/authorization';
 import {withTenantSavepoint,type PrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
-import type {LagerBeleg,LagerBelegPosition} from '@/modules/lager/public';
+import type {LagerBeleg,LagerBelegPosition,LagerBelegSeiten} from '@/modules/lager/public';
 import {invoiceDate} from '../invoiceContract';
 import {gespeichertesBelegoriginal,invoicePageFilter} from './intakeOriginal';
 import {readIntakePositionValues} from './intakeRecognitionPositions';
@@ -13,7 +13,7 @@ import {readStoredIntakePositionPages} from './intakeRecognitionStorage';
 import {assignInTransaction,readLockedAssignmentSource} from './intakeAssignment';
 import {readInvoiceForSupplierChange,writeInvoiceSupplierInTransaction,type InvoiceDependencies} from './incomingInvoice';
 
-type Belegdatei = { id: string; sha256: string; status: string };
+type Belegdatei = { id: string; sha256: string; lieferschein: boolean };
 type Eingang = {
  id: string;
  anliegen: string[];
@@ -26,6 +26,8 @@ type Eingang = {
 type Hinweis = { feld: string; wert: unknown; sicherheit: string | null };
 type Rechnung = { id: string; fileId: string; nummer: string | null; datum: string | null; zahlstatus: string;
  lieferantId: string | null; seiteVon: number | null; seiteBis: number | null };
+type Fachbeleg = { original: Belegdatei; belegart: LagerBeleg['belegart']; rechnung?: Rechnung };
+type Belegauswahl = { rechnungId: string } | { fileId: string; seiten: LagerBelegSeiten | null };
 
 function text(wert: unknown): string | null {
  return typeof wert === 'string' ? wert.trim() || null : null;
@@ -48,30 +50,47 @@ function lesePositionen(hinweise: readonly Hinweis[]): LagerBelegPosition[] {
  return [...positionen.values()];
 }
 
-async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, itemId: string, rechnungId?:string): Promise<LagerBeleg | null> {
+async function leseFachbelege(tx: PrivilegedTenantTransaction, tenantId: string, itemId: string) {
  const [eingang] = await tx.execute<Eingang>(sql`
   SELECT item.id::text,item.anliegen,item.kunde_id AS "kundeId",item.zuordnung,item.einsatz_aktion AS "einsatzAktion",
-    coalesce((SELECT jsonb_agg(jsonb_build_object('id',file.id,'sha256',file.sha256,'status',file.erkennung_status)
-      ORDER BY (file.erkennung_status='fertig') DESC,file.reihenfolge,file.id)
+    coalesce((SELECT jsonb_agg(jsonb_build_object('id',file.id,'sha256',file.sha256,'lieferschein',EXISTS (
+      SELECT 1 FROM public.intake_suggestion s
+      WHERE s.tenant_id=file.tenant_id AND s.item_id=file.item_id AND s.file_id=file.id
+       AND s.status IN ('offen','uebernommen') AND s.feld IN ('beleg.nummer','lieferscheinnummer')))
+      ORDER BY file.reihenfolge,file.id)
      FROM public.intake_file file WHERE file.tenant_id=item.tenant_id AND file.item_id=item.id
       AND ${gespeichertesBelegoriginal}),'[]'::jsonb) AS dateien,
     NOT EXISTS(SELECT 1 FROM public.intake_file datei WHERE datei.tenant_id=item.tenant_id AND datei.item_id=item.id
       AND datei.erkennung_status NOT IN ('fertig','fehler')) AS "erkennungFertig"
   FROM public.intake_item item WHERE item.tenant_id=${tenantId} AND item.id=${itemId}::uuid`);
- if (!eingang || !eingang.dateien[0]) return null;
- const lieferschein=eingang.anliegen.includes('lieferschein');
- const rechnungen=rechnungId||!lieferschein&&eingang.anliegen.includes('rechnung')?await tx.execute<Rechnung>(sql`
+ if (!eingang || !eingang.dateien.length) return null;
+ const rechnungen=await tx.execute<Rechnung>(sql`
   SELECT id::text,file_id::text AS "fileId",nummer,datum::text,zahlstatus,lieferant_id AS "lieferantId",
     seite_von AS "seiteVon",seite_bis AS "seiteBis"
   FROM public.supplier_invoice WHERE tenant_id=${tenantId} AND item_id=${itemId}::uuid
-    ${rechnungId?sql`AND id=${rechnungId}::uuid`:sql``} LIMIT 2`):[];
- if(rechnungen.length>1)throw Error('CONFLICT');
- const rechnung=rechnungen[0];
- if(rechnungId&&!rechnung)return null;
- const belegart:LagerBeleg['belegart']|null=rechnung?'lieferantenrechnung':lieferschein?'lieferschein':eingang.anliegen.includes('rechnung')?'lieferantenrechnung':null;
- if(!belegart)return null;
- const original=rechnung?eingang.dateien.find(datei=>datei.id===rechnung.fileId):eingang.dateien[0];
- if(!original)throw Error('EINGANG_BELEG_ORIGINAL_FEHLT');
+  ORDER BY file_id,seite_von,id`);
+ const dateien = new Map(eingang.dateien.map(datei=>[datei.id,datei]));
+ const rechnungsdateien = new Set(rechnungen.map(rechnung=>rechnung.fileId));
+ const belege: Fachbeleg[] = rechnungen.map(rechnung=>{
+  const original=dateien.get(rechnung.fileId);
+  if(!original)throw Error('EINGANG_BELEG_ORIGINAL_FEHLT');
+  return {original,belegart:'lieferantenrechnung',rechnung};
+ });
+ if(eingang.anliegen.includes('lieferschein')){
+  for(const original of eingang.dateien){
+   if(original.lieferschein&&!rechnungsdateien.has(original.id))belege.push({original,belegart:'lieferschein'});
+  }
+ }
+ // Die bisherige H6a-Vorschau liefert bei einer einzelnen erkannten Rechnung auch vor dem Speichern den Originalbeleg.
+ if(!belege.length&&eingang.dateien.length===1&&eingang.anliegen.includes('rechnung')){
+  belege.push({original:eingang.dateien[0],belegart:'lieferantenrechnung'});
+ }
+ return {eingang,belege};
+}
+
+async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, eingang: Eingang,
+ {original,belegart,rechnung}: Fachbeleg): Promise<LagerBeleg> {
+ const itemId=eingang.id;
  const seiten=rechnung&&rechnung.seiteVon!==null&&rechnung.seiteBis!==null
   ?{from:rechnung.seiteVon,to:rechnung.seiteBis}:null;
  const lieferantId=rechnung?rechnung.lieferantId:eingang.kundeId;
@@ -84,8 +103,8 @@ async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, item
     ON file.tenant_id=s.tenant_id AND file.id=s.file_id AND file.item_id=s.item_id
   WHERE s.tenant_id=${tenantId} AND s.item_id=${itemId}::uuid AND s.status IN ('offen','uebernommen')
     AND s.feld IN ('beleg.nummer','beleg.datum','rechnung.nummer','rechnung.datum','waehrung','bestellnummer','lieferscheinnummer','position')
-    AND (s.file_id IS NULL AND s.feld<>'position' OR ${gespeichertesBelegoriginal})
-    ${belegart==='lieferantenrechnung'?sql`AND s.file_id=${original.id}::uuid`:sql``}
+    AND s.file_id=${original.id}::uuid
+    AND ${gespeichertesBelegoriginal}
     ${seiten?sql`AND (${invoicePageFilter(seiten)} OR s.feld='position' AND NOT (s.fundstelle ? 'page')
       AND s.modell ~ '^[A-Za-z0-9_-]{1,128}$' AND jsonb_typeof(s.fundstelle->'tableIndex')='number'
       AND jsonb_typeof(s.fundstelle->'rowIndex')='number' AND EXISTS(SELECT 1 FROM public.intake_event erkannt
@@ -145,17 +164,55 @@ async function leseBeleg(tx: PrivilegedTenantTransaction, tenantId: string, item
 type OriginalAuswahl = { modus: 'original'; fileId?: string };
 type Belegoriginal = Pick<LagerBeleg, 'fileId' | 'dokumentSha256'>;
 
-export function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
- auth: AuthorizationSnapshot, itemId: string, auswahl: OriginalAuswahl): Promise<Belegoriginal | null>;
-export function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
- auth: AuthorizationSnapshot, itemId: string, rechnungId?: string): Promise<LagerBeleg | null>;
-export async function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
- auth: AuthorizationSnapshot, itemId: string, auswahl?: string | OriginalAuswahl): Promise<LagerBeleg | Belegoriginal | null> {
+async function mitBeleglesefrist<T>(tx: PrivilegedTenantTransaction,
+ lesen: (nested: PrivilegedTenantTransaction)=>Promise<T>): Promise<T> {
  try {
   return await withTenantSavepoint(tx,async nested=>{
    await nested.execute(sql`SET LOCAL statement_timeout='2000ms'`);
-   if (typeof auswahl !== 'object') return leseBeleg(nested, auth.tenantId, itemId, auswahl);
-   if (!auswahl || auswahl.modus !== 'original' || !hasLagerCapability(auth, 'lager.buchen')) return null;
+   return lesen(nested);
+  });
+ } catch(error) {
+  const ursache = error instanceof Error && error.cause ? error.cause : error;
+  if (typeof ursache === 'object' && ursache !== null && 'code' in ursache && ursache.code === '57014')
+   throw Error('EINGANG_BELEG_LESEN_FRIST',{cause:error});
+  throw error;
+ }
+}
+
+export async function leseLieferantenbelegeFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
+ auth: AuthorizationSnapshot, itemId: string): Promise<LagerBeleg[]> {
+ return mitBeleglesefrist(tx,async nested=>{
+  const fachbelege=await leseFachbelege(nested,auth.tenantId,itemId);
+  if(!fachbelege)return [];
+  const belege: LagerBeleg[]=[];
+  for(const beleg of fachbelege.belege){
+   belege.push(await leseBeleg(nested,auth.tenantId,fachbelege.eingang,beleg));
+  }
+  return belege;
+ });
+}
+
+export function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
+ auth: AuthorizationSnapshot, itemId: string, auswahl: OriginalAuswahl): Promise<Belegoriginal | null>;
+export function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
+ auth: AuthorizationSnapshot, itemId: string, bezug?: Belegauswahl): Promise<LagerBeleg | null>;
+export async function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedTenantTransaction,
+ auth: AuthorizationSnapshot, itemId: string, auswahl?: Belegauswahl | OriginalAuswahl): Promise<LagerBeleg | Belegoriginal | null> {
+ return mitBeleglesefrist(tx,async nested=>{
+   if (!auswahl||!('modus' in auswahl)){
+    const fachbelege=await leseFachbelege(nested,auth.tenantId,itemId);
+    if(!fachbelege)return null;
+    const {eingang,belege}=fachbelege;
+    const passende=auswahl?belege.filter(kandidat=>'rechnungId' in auswahl
+      ? kandidat.rechnung?.id===auswahl.rechnungId
+      : kandidat.original.id===auswahl.fileId &&
+        (kandidat.rechnung?.seiteVon??null)===(auswahl.seiten?.von??null) &&
+        (kandidat.rechnung?.seiteBis??null)===(auswahl.seiten?.bis??null)):belege;
+    if(passende.length>1)throw Error('EINGANG_BELEG_MEHRDEUTIG');
+    const [beleg]=passende;
+    return beleg?leseBeleg(nested,auth.tenantId,eingang,beleg):null;
+   }
+   if (!hasLagerCapability(auth, 'lager.buchen')) return null;
    const rows = await nested.execute<Belegoriginal>(sql`
      SELECT file.id::text AS "fileId", file.sha256 AS "dokumentSha256"
      FROM public.intake_file file JOIN public.intake_item item
@@ -168,13 +225,7 @@ export async function leseLieferantenbelegFuerLagerInTransaction(tx: PrivilegedT
        ${auswahl.fileId===undefined?sql``:sql`AND file.id=${auswahl.fileId}::uuid`}
      LIMIT 2`);
    return rows.length===1?rows[0]:null;
-  });
- } catch(error) {
-  const ursache = error instanceof Error && error.cause ? error.cause : error;
-  if (typeof ursache === 'object' && ursache !== null && 'code' in ursache && ursache.code === '57014')
-   throw Error('EINGANG_BELEG_LESEN_FRIST',{cause:error});
-  throw error;
- }
+ });
 }
 
 export async function setzeLieferantAmEingangInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,
