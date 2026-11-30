@@ -52,9 +52,7 @@ const h16SilentErrorBaselineFiles = [
 const h16AlertBaselineFiles = [
   "src/app/marketing/MarketingStudioClient.tsx", // H16c Bestand: alert.
   "src/components/buchhaltung/MassenzuordnungModal.tsx", // H16c Bestand: alert.
-  "src/components/entities/OrderFocusView.tsx", // H16c Bestand: alert.
   "src/components/kommunikation/ContextAnalysisOverlay.tsx", // H16c Bestand: alert.
-  "src/components/warenausgang/WarenausgangQueue.tsx", // H16c Bestand: alert.
 ];
 
 const h16PlaceholderTextBaselineFiles = [
@@ -68,7 +66,6 @@ const h16PlaceholderTextBaselineFiles = [
   "src/components/admin/DataImportCenter.tsx", // H16c Bestand: Demo-Text.
   "src/components/buchhaltung/BelegUploadOverlay.tsx", // H16c Bestand: Demo-Text.
   "src/components/kommunikation/ContextAnalysisOverlay.tsx", // H16c Bestand: Mock-/Demo-Text.
-  "src/components/warenausgang/WarenausgangQueue.tsx", // H16c Bestand: Demo-Text.
   "src/lib/buchhaltung/stufe2/mocks.ts", // H16c Bestand: Mock-Text.
   "src/lib/demoDataGenerator.ts", // H16c Bestand: Demo-Text.
   "src/lib/server/orderIntakeRead.ts", // H16c Bestand: Demo-Datenquellenname.
