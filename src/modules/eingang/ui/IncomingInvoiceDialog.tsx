@@ -27,6 +27,7 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
  const pendingProof=useRef<{file:File;id:string;sha256:string}|null>(null);
  const [message,setMessage]=useState<string|null>(null),[retry,setRetry]=useState(false),[saving,setBusy]=useState(false),[discard,setDiscard]=useState(false),[uncertain,setUncertain]=useState(initial.uncertain);
  const busy=saving||selectingOriginal;
+ const originalBereichFehlt=!view.invoice&&!view.pages&&view.originals.some(file=>file.id===view.fileId&&file.bereiche?.length);
  const [pendingOriginal,setPendingOriginal]=useState<OriginalSelection|null>(null);
  const working=useRef(false),key=useRef(crypto.randomUUID()),root=useRef<HTMLDivElement>(null);
  const changed=JSON.stringify(fields)!==JSON.stringify({...initial.fields,ibanGeprueft:view.fields.ibanGeprueft})||proofRetry||proofFileId!==(initial.invoice?.nachweis_file_id??null)||paidDate!==initialPaidDate||reason!==''||duplicateReason!==''||mode==='bezahlt'||correct||outcome!==' ';
@@ -93,7 +94,7 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   finally{working.current=false;setBusy(false);setUploading(false);}
  };
  const save=async(status:Outcome|'unklar',confirmStoredIban=false)=>{
-  if(working.current||selectingOriginal)return;
+  if(working.current||selectingOriginal||originalBereichFehlt)return;
   const validation:Record<string,string>=confirmStoredIban?{}:invoiceFieldErrors(fields,status==='unklar'||status==='ungueltig');
   if(!view.invoice&&status==='offen'&&!fields.lieferantId)delete validation.lieferantId;
   if(status==='unklar'&&(reason.trim().length<3||reason.length>200))validation.reason='Grund fehlt · 3 bis 200 Zeichen';
@@ -133,7 +134,7 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   finally{working.current=false;setBusy(false);}
  };
  const missingSupplier=!!view.invoice&&!view.invoice.lieferant_id&&view.invoice.unklar_grund==='Lieferant fehlt';
- const readOnly=mode==='ansicht'||mode==='bezahlt_markieren'||mode==='klaeren'&&!correct&&!missingSupplier;
+ const readOnly=originalBereichFehlt||mode==='ansicht'||mode==='bezahlt_markieren'||mode==='klaeren'&&!correct&&!missingSupplier;
  const storedStatus=view.invoice?.zahlstatus;
  const canConfirmIban=!!selected&&!selected.iban&&!!fields.iban.trim()&&!fields.ibanGeprueft&&!invoiceFieldErrors(fields,true).iban
   &&(!view.invoice||mode==='klaeren'&&correct||storedStatus==='offen'||storedStatus==='bezahlt');
@@ -149,9 +150,9 @@ export function IncomingInvoiceDialog({initial,ports,onClose,onMessage,onSelectO
   unterzeile={mode==='klaeren'?'Rechnung klären':mode==='bezahlt_markieren'?'Eingangsrechnung · als bezahlt markieren':undefined}
   meldung={message?{text:message,ton:'fehler'}:null}
   fuss={<><Button data-spec-id={mode==='klaeren'?'rechnungein.klaeren-abbrechen':'rechnungein.abbrechen'} text={mode==='ansicht'?'Schließen':'Abbrechen'} onClick={close} disabled={busy}/>
-   {mode==='pruefen'&&!duplicate?<><Button data-spec-id="rechnungein.unklar" icon="alert" text="Unklar – klären" disabled={selectingOriginal} onClick={()=>setMode('unklar')}/><Button data-spec-id="rechnungein.ist-bezahlt" icon="check" text="Ist schon bezahlt" disabled={selectingOriginal} onClick={()=>setMode('bezahlt')}/></>:null}
+   {mode==='pruefen'&&!duplicate?<><Button data-spec-id="rechnungein.unklar" icon="alert" text="Unklar – klären" disabled={selectingOriginal||originalBereichFehlt} onClick={()=>setMode('unklar')}/><Button data-spec-id="rechnungein.ist-bezahlt" icon="check" text="Ist schon bezahlt" disabled={selectingOriginal||originalBereichFehlt} onClick={()=>setMode('bezahlt')}/></>:null}
    {(mode==='unklar'||mode==='bezahlt')&&!duplicate?<Button data-spec-id="rechnungein.zurueck-daten" text="Zurück" disabled={selectingOriginal} onClick={()=>setMode('pruefen')}/>:null}
-   {duplicate?<><Button data-spec-id="rechnungein.doppelt-ablegen" text="Als doppelt ablegen" art="erledigen" disabled={busy} onClick={()=>void save('doppelt')}/>{!duplicate.exact?<Button data-spec-id="rechnungein.trotzdem" text="Trotzdem erfassen" disabled={busy} onClick={()=>{if(duplicateReason.trim().length<3||duplicateReason.length>200){setErrors({duplicateReason:'Grund fehlt · 3 bis 200 Zeichen'});return;}setDuplicate(null);}}/>:null}</>:mode!=='ansicht'?<Button data-spec-id={'rechnungein.'+primaryId} art="erledigen" icon="check" text={primaryLabel} disabled={busy} onClick={primary}/>:null}
+   {duplicate?<><Button data-spec-id="rechnungein.doppelt-ablegen" text="Als doppelt ablegen" art="erledigen" disabled={busy||originalBereichFehlt} onClick={()=>void save('doppelt')}/>{!duplicate.exact?<Button data-spec-id="rechnungein.trotzdem" text="Trotzdem erfassen" disabled={busy||originalBereichFehlt} onClick={()=>{if(duplicateReason.trim().length<3||duplicateReason.length>200){setErrors({duplicateReason:'Grund fehlt · 3 bis 200 Zeichen'});return;}setDuplicate(null);}}/>:null}</>:mode!=='ansicht'?<Button data-spec-id={'rechnungein.'+primaryId} art="erledigen" icon="check" text={primaryLabel} disabled={busy||originalBereichFehlt} onClick={primary}/>:null}
   </>}>
  <div ref={root} data-spec-id="rechnungein" aria-busy={busy} inert={selectingOriginal} className="kr-stapel">
   {view.actorTrace?<section data-spec-id="rechnungein.akteure">{view.actorTrace.createdBy?<p>{(view.invoice?ACTOR_COPY.created:ACTOR_COPY.received)(view.actorTrace.createdBy.name??ACTOR_COPY.unknownLogin,new Date(view.actorTrace.createdBy.at).toLocaleString('de-DE'))}</p>:<p>{ACTOR_COPY.missingCase}</p>}{view.actorTrace.lastActor?<p>{ACTOR_COPY.last(view.actorTrace.lastActor.name??ACTOR_COPY.unknownLogin,ACTOR_COPY.action(view.actorTrace.lastActor.action))}</p>:null}</section>:null}

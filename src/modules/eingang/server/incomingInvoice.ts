@@ -369,7 +369,8 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
   const existingInvoice=mailInvoice?.item_id===row.id?mailInvoice:null;
   if(row.aussortiert||(row.einsatz!=='offen'&&!(existingInvoice&&row.einsatz==='erledigt')))reject('CONFLICT','Eingang ist nicht mehr offen.');
   if(row.vorgang_id&&!existingInvoice)reject('CONFLICT','Eingang ist bereits einem anderen Vorgang zugeordnet.');
-  if(pages&&(original.mime!=='application/pdf'||pages.to>await original.countPages()))
+  const pageCount=pages&&original.file.mime==='application/pdf'?await original.countPages():null;
+  if(pages&&(pageCount===null||pages.to>pageCount))
    reject('VALIDATION_ERROR','Rechnungsangaben oder Eingangsstand sind ungültig.');
   const [belegt]=await tx.execute<{nummer_intern:string;seite_von:number|null;seite_bis:number|null}>(sql`
    SELECT nummer_intern,seite_von,seite_bis FROM public.supplier_invoice
@@ -377,8 +378,14 @@ export async function saveIncomingInvoice(input:unknown,deps:InvoiceDependencies
      AND int4range(coalesce(seite_von,1),seite_bis,'[]') && int4range(${pages?.from??1}::integer,${pages?.to??null}::integer,'[]')
    ORDER BY seite_von NULLS FIRST,nummer_intern LIMIT 1`);
   if(belegt)reject('CONFLICT',belegt.seite_von===null||belegt.seite_bis===null
-   ?eingangCopy.rechnungDateiBelegt(original.dateiname,belegt.nummer_intern)
-   :eingangCopy.rechnungSeitenBelegt(belegt.seite_von,belegt.seite_bis,original.dateiname,belegt.nummer_intern));
+   ?eingangCopy.rechnungDateiBelegt(original.file.name,belegt.nummer_intern)
+   :eingangCopy.rechnungSeitenBelegt(belegt.seite_von,belegt.seite_bis,original.file.name,belegt.nummer_intern));
+  if(original.file.mime==='application/pdf'){
+   const [file]=await liesRechnungsbereiche(tx,auth.tenantId,row.id,[original.file],[],async()=>pageCount??original.countPages());
+   if(!file.bereiche)throw Error('INTAKE_INVOICE_PAGE_AREAS_UNAVAILABLE');
+   if(file.bereiche.length&&(!pages||!file.bereiche.some(bereich=>bereich.von===pages.from&&bereich.bis===pages.to)))
+    reject('VALIDATION_ERROR',invalidInvoiceRequest);
+  }
   const vorschlaege=await invoiceSuggestions(tx,auth,row.id,input.fileId,pages,existingInvoice===null);
   const widerspruch=hatRechnungswiderspruch(vorschlaege);
   const missingSupplier=input.status==='offen'&&!input.fields.lieferantId;

@@ -59,18 +59,31 @@ it.each([
       { von: 1, bis: 1, nummer: 'TEST-L-A', erfasstAls: null },
       { von: 2, bis: 2, nummer: 'TEST-L-B', erfasstAls: null },
     ],
+    capture: { code: 'VALIDATION_ERROR' },
   },
   {
     name: 'eine Rechnung mit unnummerierter Folgeseite',
     pages: ['Rechnungsnummer: TEST-L-A', 'TEST Anlage zur ersten Seite'],
     expected: [],
+    capture: { code: 'OK', invoice: { seite_von: null, seite_bis: null, zahlstatus: 'unklar' } },
   },
-])('liest $name aus dem gesicherten Original', async ({ pages, expected }) => {
+])('liest $name und prüft die Erfassung der ganzen Datei', async ({ pages, expected, capture }) => {
   const { itemId, fileId } = await receivePdf(pages);
   const read = await withSession(full, () => getIncomingInvoiceAction({ id: itemId }));
   expect(read).toMatchObject({
     code: 'OK', view: { originals: [{ id: fileId, bereiche: expected }] },
   });
+  if (read.code !== 'OK') throw Error('TEST_RECHNUNGSBEREICHE_LESEN_FEHLGESCHLAGEN');
+  const input = {
+    itemId, fileId, version: read.view.item.version, clientKey: randomUUID(), fields: read.view.fields,
+    status: 'unklar', unclearReason: 'TEST Rechnung am Original vergleichen',
+    paidDate: null, proofFileId: null, duplicateId: null, duplicateReason: null,
+  };
+  expect(await withSession(full, () => saveIncomingInvoiceAction(input))).toMatchObject(capture);
+  if (expected.length > 0) {
+    expect(await withSession(full, () => saveIncomingInvoiceAction({ ...input, pages: { from: 1, to: pages.length } })))
+      .toMatchObject({ code: 'VALIDATION_ERROR' });
+  }
 }, 60_000);
 
 
@@ -179,6 +192,9 @@ it('öffnet Seite 2 mit zwei Klicks und erfasst beide Bereiche über den echten 
     });
     await page.getByRole('button', { name: 'Rechnung prüfen' }).click();
     const area = page.getByRole('button', { name: 'Rechnung TEST-L-B · Seite 2–2' });
+    const erfassen = page.getByRole('button', { name: /^Erfassen/ });
+    await area.waitFor();
+    expect(await erfassen.isDisabled()).toBe(true);
     await area.click();
     await expect.poll(() => area.getAttribute('aria-current')).toBe('true');
     const number = page.locator('[data-invoice-field="nummer"]');
@@ -187,10 +203,10 @@ it('öffnet Seite 2 mit zwei Klicks und erfasst beide Bereiche über den echten 
     expect(await gross.inputValue()).toBe('55,00');
     expect(await page.locator('[data-invoice-field="lieferantId"]').inputValue()).toBe(supplierName);
     expect(await page.locator('html').getAttribute('data-test-klicks')).toBe('2');
-    await page.getByRole('button', { name: /^Erfassen/ }).click();
+    await erfassen.click();
     await expect.poll(() => page.getByRole('button', { name: 'Rechnung TEST-L-A · Seite 1–1' }).getAttribute('aria-current')).toBe('true');
     expect(await number.inputValue()).toBe('TEST-L-A');
-    await page.getByRole('button', { name: /^Erfassen/ }).click();
+    await erfassen.click();
     await expect.poll(async () => await sql`SELECT nummer,brutto::text,seite_von,seite_bis,zahlstatus FROM public.supplier_invoice
       WHERE tenant_id=${tenant} AND item_id=${itemId}::uuid AND file_id=${fileId}::uuid ORDER BY seite_von`).toEqual([
       { nummer: 'TEST-L-A', brutto: '95.00', seite_von: 1, seite_bis: 1, zahlstatus: 'offen' },

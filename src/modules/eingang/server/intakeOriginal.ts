@@ -171,7 +171,7 @@ export async function readIntakeInvoicePageSource(tx:PrivilegedTenantTransaction
  const file=await readOriginalFileInTransaction(tx,auth,fileId,{savedReceiptOnly:true});
  if(!file||file.item_id!==itemId)return {code:'INVALID_FILE' as const};
  if(!canAccessInvoiceOriginal(auth,file))return {code:'FORBIDDEN' as const,message:INCOMING_INVOICE_COPY.originalAccessMissing};
- return {code:'OK' as const,mime:file.mime,dateiname:file.dateiname,countPages:()=>countInvoiceOriginalPages(auth.tenantId,file)};
+ return {code:'OK' as const,file:{id:file.id,name:file.dateiname,mime:file.mime,sha256:file.sha256},countPages:()=>countInvoiceOriginalPages(auth.tenantId,file)};
 }
 
 /** Classify the exact stored MIME without opening, signing or changing the file. */
