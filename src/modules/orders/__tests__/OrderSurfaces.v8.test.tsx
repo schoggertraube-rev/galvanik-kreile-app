@@ -47,6 +47,28 @@ const card: OrderCardModel = {
 };
 
 describe("Orders V1.1 one-surface truth", () => {
+  it.each(["invoice", "payment"] as const)("holds %s while the order is from the device and keeps customer navigation active", (action) => {
+    const openCustomer = vi.fn();
+    const props = {
+      state: { kind: "data" as const, card },
+      actions: { ...actions, [action]: { visible: true, enabled: true, reason: null } },
+      onClose: vi.fn(),
+      onOpenCustomer: openCustomer,
+    };
+    const name = action === "invoice" ? "Rechnung" : "Zahlung";
+    const view = render(<OrderCardView {...props} standVom="2026-11-30T16:00:00Z" />);
+    for (const button of screen.getAllByRole("button", { name })) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-busy", "true");
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Kundenakte/ }));
+    expect(openCustomer).toHaveBeenCalledExactlyOnceWith(card.customerId);
+    view.rerender(<OrderCardView {...props} />);
+    for (const button of screen.getAllByRole("button", { name })) {
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute("aria-busy");
+    }
+  });
   it("shows the secured intake photo only on its linked part", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}

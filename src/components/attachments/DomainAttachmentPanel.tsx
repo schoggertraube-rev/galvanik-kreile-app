@@ -40,7 +40,7 @@ export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,
   }catch{return pending;}
 }
 
-export function DomainAttachmentPanel({ targetType, targetId }: { targetType: "CUSTOMER" | "ORDER"; targetId: string }) {
+export function DomainAttachmentPanel({ targetType, targetId, serverBusy = false }: { targetType: "CUSTOMER" | "ORDER"; targetId: string; serverBusy?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const { offlineScope, hasPermission, hasArea } = usePermissions();
   const [items, setItems] = useState<Attachment[]>([]);
@@ -64,7 +64,7 @@ export function DomainAttachmentPanel({ targetType, targetId }: { targetType: "C
   }, [load]);
 
   const choose = async (file: File | undefined) => {
-    if (!file||!mayUpload) return;
+    if (!file||!mayUpload||serverBusy) return;
     if (!ACCEPTED.has(file.type) || file.size < 1 || file.size > MAX_BYTES) {
       setState("error"); setMessage("Erlaubt sind PDF, JPG, PNG und WebP bis 20 MB."); return;
     }
@@ -99,7 +99,7 @@ export function DomainAttachmentPanel({ targetType, targetId }: { targetType: "C
   };
 
   return <section className={styles.panel} aria-label="Fotos und Dokumente" data-domain-uploading={state==='uploading'?'true':undefined}>
-    <header><div><p>Privater Ablageort</p><h3>Fotos & Dokumente</h3></div><button type="button" onClick={() => input.current?.click()} disabled={state === "uploading"||!mayUpload}><Paperclip />Hinzufügen</button></header>
+    <header><div><p>Privater Ablageort</p><h3>Fotos & Dokumente</h3></div><button type="button" onClick={() => input.current?.click()} disabled={state === "uploading"||!mayUpload||serverBusy} aria-busy={serverBusy||undefined}><Paperclip />Hinzufügen</button></header>
     <input ref={input} className={styles.file} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => void choose(event.target.files?.[0])} />
     {state === "loading" || state === "uploading" ? <p className={styles.status} role="status"><Loader2 />{message || "Dokumente werden geladen …"}</p> : null}
     {state === "error" || (message && state === "ready") ? <p className={styles.error} role="alert">{message}</p> : null}
