@@ -21,9 +21,9 @@ type Eingabe = Readonly<{
   teile: readonly Teil[];
   wirksamAm?: string;
 }>;
-type Zuordnung = { id: string; vorgangId: string; position: number; betragCents: string; art: Teil['art'] };
+type Zuordnung = { id: string; vorgangId: string; position: number; betragCents: string; art: Teil['art'] | 'umbuchung' };
 type GespeicherteZuordnung = Zuordnung & {
-  bewegungId: string; zielTyp: Teil['zielTyp']; zielId: string; wirksamAm: string;
+  bewegungId: string; zielTyp: Teil['zielTyp'] | 'transfer'; zielId: string; wirksamAm: string;
   buchungstag: string | null; grund: string | null; nachweisOriginalId: string | null; stornoVon: string | null;
 };
 type Fehler = { code: 'VALIDATION_ERROR' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' | 'UNAVAILABLE'; restCents?: number; grund?: string };
@@ -43,9 +43,12 @@ function ausQuittung({ id, vorgangId, position, betragCents, art }: Zuordnung): 
 
 async function sperreBewegung(tx: PrivilegedTenantTransaction, mandant: string, id: string) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('geld:bewegung:' || ${mandant} || ':' || ${id}, 0))`);
-  const [bewegung] = await tx.execute<{ betrag: string; waehrung: string; tag: string; isTest: boolean; empfaengerkreis: string }>(sql`
-    SELECT b.betrag_cents::text AS betrag, b.waehrung, b.buchungstag::text AS tag,
-      b.is_test AS "isTest", q.empfaengerkreis
+  const [bewegung] = await tx.execute<{
+    betrag: string; waehrung: string; tag: string; isTest: boolean;
+    art: string; empfaengerkreis: string; quelleId: string; quellenArt: string;
+  }>(sql`
+    SELECT b.betrag_cents::text AS betrag, b.waehrung, b.buchungstag::text AS tag, b.art,
+      b.is_test AS "isTest", q.empfaengerkreis, q.id AS "quelleId", q.art AS "quellenArt"
     FROM public.geld_bewegung b JOIN public.quellen_register q ON q.tenant_id = b.tenant_id AND q.id = b.quelle_id
     WHERE b.tenant_id = ${mandant} AND b.id = ${id}::uuid FOR UPDATE OF b
   `);
@@ -63,6 +66,11 @@ async function aktiveZuordnungen(tx: PrivilegedTenantTransaction, mandant: strin
   const anzahl = Number(zeile.anzahl);
   if (!Number.isSafeInteger(cents) || !Number.isSafeInteger(anzahl)) throw Error('GELD_ZUORDNUNG_SUMME_UNGUELTIG');
   return { cents, anzahl };
+}
+
+async function leseBewegungsrest(tx: PrivilegedTenantTransaction, mandant: string, id: string, betrag: number) {
+  const { cents } = await aktiveZuordnungen(tx, mandant, sql`z.von_typ = 'bewegung' AND z.von_id = ${id}`);
+  return Math.abs(betrag) - cents;
 }
 
 export async function leseZugeordnetFuerLieferantenrechnungInTransaction(
@@ -83,6 +91,18 @@ function istGueltigerTeil(teil: Teil) {
     && (teil.nachweisOriginalId === undefined || uuid.test(teil.nachweisOriginalId));
 }
 
+async function sperreUndLeseQuittung(tx: PrivilegedTenantTransaction, mandant: string, clientEventId: string) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('geld:zuordnung:' || ${mandant} || ':' || ${clientEventId}, 0))`);
+  return tx.execute<GespeicherteZuordnung>(sql`
+    SELECT z.id::text, z.vorgang_id::text AS "vorgangId", z.position, z.betrag_cents::text AS "betragCents", z.art,
+      z.von_id AS "bewegungId", z.ziel_typ AS "zielTyp", z.ziel_id AS "zielId", z.wirksam_am::text AS "wirksamAm",
+      b.buchungstag::text AS buchungstag, z.grund, z.nachweis_original_id::text AS "nachweisOriginalId", z.storno_von::text AS "stornoVon"
+    FROM public.geld_zuordnung z
+    LEFT JOIN public.geld_bewegung b ON z.tenant_id = b.tenant_id AND z.von_id = b.id::text AND z.von_typ = 'bewegung'
+    WHERE z.tenant_id = ${mandant} AND z.client_event_id = ${clientEventId}::uuid ORDER BY z.position
+  `);
+}
+
 export async function ordneZuInTransaction(
   tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, eingabe: Eingabe,
   sperreLieferantenrechnung: SperreLieferantenrechnung,
@@ -96,15 +116,7 @@ export async function ordneZuInTransaction(
   const datum = wirksamAm === undefined ? undefined : new Date(`${wirksamAm}T00:00:00Z`);
   if (datum && (!Number.isFinite(datum.getTime()) || datum.toISOString().slice(0, 10) !== wirksamAm)) return { code: 'VALIDATION_ERROR' };
   const mandant = auth.tenantId;
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('geld:zuordnung:' || ${mandant} || ':' || ${clientEventId}, 0))`);
-  const quittung = await tx.execute<GespeicherteZuordnung>(sql`
-    SELECT z.id::text, z.vorgang_id::text AS "vorgangId", z.position, z.betrag_cents::text AS "betragCents", z.art,
-      z.von_id AS "bewegungId", z.ziel_typ AS "zielTyp", z.ziel_id AS "zielId", z.wirksam_am::text AS "wirksamAm",
-      b.buchungstag::text AS buchungstag, z.grund, z.nachweis_original_id::text AS "nachweisOriginalId", z.storno_von::text AS "stornoVon"
-    FROM public.geld_zuordnung z
-    LEFT JOIN public.geld_bewegung b ON z.tenant_id = b.tenant_id AND z.von_id = b.id::text AND z.von_typ = 'bewegung'
-    WHERE z.tenant_id = ${mandant} AND z.client_event_id = ${clientEventId}::uuid ORDER BY z.position
-  `);
+  const quittung = await sperreUndLeseQuittung(tx, mandant, clientEventId);
   if (quittung.length && (quittung.length !== teile.length || quittung.some((zeile, index) => {
     const teil = teile[index];
     return zeile.vorgangId !== clientEventId || zeile.position !== index + 1 || zeile.bewegungId !== von.id
@@ -119,7 +131,7 @@ export async function ordneZuInTransaction(
   if (!Number.isSafeInteger(betrag)) return { code: 'UNAVAILABLE' };
   // Der Eingang führt Lieferantenrechnungen in EUR.
   if (betrag >= 0 || bewegung.waehrung !== 'EUR') return { code: 'VALIDATION_ERROR' };
-  const rest = -betrag - (await aktiveZuordnungen(tx, mandant, sql`z.von_typ = 'bewegung' AND z.von_id = ${von.id}`)).cents;
+  const rest = await leseBewegungsrest(tx, mandant, von.id, betrag);
   if (quittung.length) return { code: 'OK', vorgangId: clientEventId, zuordnungen: quittung.map(ausQuittung), restCents: rest, zahlungsquittungen: [], replayed: true };
   if (!Number.isSafeInteger(von.expectedRestCents) || von.expectedRestCents < 0) return { code: 'VALIDATION_ERROR' };
   if (rest !== von.expectedRestCents) return { code: 'CONFLICT', restCents: rest };
@@ -166,6 +178,77 @@ export async function ordneZuInTransaction(
     return { code: 'OK', vorgangId: clientEventId, zuordnungen, restCents: rest - summe, zahlungsquittungen: [], replayed: false };
   } catch (error) {
     if (error === bereitsGeschrieben) return ordneZuInTransaction(tx, auth, eingabe, sperreLieferantenrechnung);
+    throw error;
+  }
+}
+
+type TransferEingabe = Readonly<{
+  clientEventId: string;
+  abgangBewegungId: string;
+  zugangBewegungId: string;
+  betragCents: number;
+}>;
+
+export async function verbindeTransferInTransaction(
+  tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, eingabe: TransferEingabe,
+): Promise<Fehler | { code: 'OK'; vorgangId: string; zuordnungen: Zuordnung[]; replayed: boolean }> {
+  if (!auth.active || auth.packageSwitches?.p4_geld !== true || !hasAuthorizationArea(auth, 'zahlungen')) return { code: 'FORBIDDEN' };
+  const { betragCents } = eingabe;
+  if (![eingabe.clientEventId, eingabe.abgangBewegungId, eingabe.zugangBewegungId].every(id => uuid.test(id))
+    || !Number.isSafeInteger(betragCents) || betragCents <= 0) return { code: 'VALIDATION_ERROR' };
+  const clientEventId = eingabe.clientEventId.toLowerCase();
+  const abgangBewegungId = eingabe.abgangBewegungId.toLowerCase();
+  const zugangBewegungId = eingabe.zugangBewegungId.toLowerCase();
+  if (abgangBewegungId === zugangBewegungId) return { code: 'VALIDATION_ERROR' };
+
+  const mandant = auth.tenantId;
+  const bewegungsIds = [abgangBewegungId, zugangBewegungId];
+  const quittung = await sperreUndLeseQuittung(tx, mandant, clientEventId);
+  const [ersteId, zweiteId] = [...bewegungsIds].sort();
+  const erste = await sperreBewegung(tx, mandant, ersteId);
+  const zweite = await sperreBewegung(tx, mandant, zweiteId);
+  if (!erste || !zweite) return { code: 'NOT_FOUND' };
+  const [abgang, zugang] = ersteId === abgangBewegungId ? [erste, zweite] : [zweite, erste];
+  if ([abgang, zugang].some(bewegung => bewegung.empfaengerkreis !== 'buchhaltung')) return { code: 'FORBIDDEN' };
+  if (quittung.length) {
+    const passt = quittung.length === 2 && quittung.every((zeile, index) => (
+      zeile.vorgangId === clientEventId && zeile.position === index + 1 && zeile.bewegungId === bewegungsIds[index]
+      && zeile.zielTyp === 'transfer' && zeile.zielId === clientEventId && zeile.art === 'umbuchung'
+      && zeile.betragCents === String(betragCents) && zeile.wirksamAm === zeile.buchungstag && zeile.stornoVon === null
+    ));
+    return passt ? { code: 'OK', vorgangId: clientEventId, zuordnungen: quittung.map(ausQuittung), replayed: true } : { code: 'CONFLICT' };
+  }
+
+  const quellenPassen = (abgang.quellenArt === 'karte' && abgang.art === 'anbieterauszahlung' && zugang.quellenArt === 'bank')
+    || (abgang.quellenArt === 'bank' && ['bank', 'kasse'].includes(zugang.quellenArt));
+  const abgangBetrag = Number(abgang.betrag);
+  const zugangBetrag = Number(zugang.betrag);
+  if (![abgangBetrag, zugangBetrag].every(Number.isSafeInteger)) return { code: 'UNAVAILABLE' };
+  if (!quellenPassen || abgang.quelleId === zugang.quelleId || abgang.waehrung !== zugang.waehrung
+    || abgang.isTest !== zugang.isTest || abgangBetrag >= 0 || zugangBetrag <= 0) return { code: 'VALIDATION_ERROR' };
+  const abgangRest = await leseBewegungsrest(tx, mandant, abgangBewegungId, abgangBetrag);
+  const zugangRest = await leseBewegungsrest(tx, mandant, zugangBewegungId, zugangBetrag);
+  const restCents = Math.min(abgangRest, zugangRest);
+  if (betragCents > restCents) return { code: 'VALIDATION_ERROR', grund: 'ueberOffen', restCents };
+
+  try {
+    const zuordnungen = await withTenantSavepoint(tx, async nested => {
+      const zeilen = await nested.execute<Zuordnung>(sql`
+        INSERT INTO public.geld_zuordnung (tenant_id, vorgang_id, client_event_id, position, von_typ, von_id,
+          ziel_typ, ziel_id, art, betrag_cents, waehrung, wirksam_am, erfasst_von, is_test)
+        SELECT b.tenant_id, ${clientEventId}::uuid, ${clientEventId}::uuid, v.position, 'bewegung', b.id::text,
+          'transfer', ${clientEventId}::text, 'umbuchung', ${betragCents}::bigint, b.waehrung, b.buchungstag, ${auth.userId}::uuid, b.is_test
+        FROM (VALUES (1, ${abgangBewegungId}::uuid), (2, ${zugangBewegungId}::uuid)) v(position, id)
+        JOIN public.geld_bewegung b ON b.tenant_id = ${mandant} AND b.id = v.id
+        ON CONFLICT (tenant_id, client_event_id, position) DO NOTHING
+        RETURNING id::text, vorgang_id::text AS "vorgangId", position, betrag_cents::text AS "betragCents", art
+      `);
+      if (zeilen.length !== 2) throw bereitsGeschrieben;
+      return zeilen.sort((links, rechts) => links.position - rechts.position);
+    });
+    return { code: 'OK', vorgangId: clientEventId, zuordnungen, replayed: false };
+  } catch (error) {
+    if (error === bereitsGeschrieben) return verbindeTransferInTransaction(tx, auth, eingabe);
     throw error;
   }
 }
