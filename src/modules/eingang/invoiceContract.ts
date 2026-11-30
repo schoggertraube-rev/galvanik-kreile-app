@@ -31,7 +31,13 @@ export type IncomingInvoice = {
   aufgabe_id: string | null; ungueltig_grund: string | null;
   erfasst_von: string; erfasst_am: string; version: number;
 };
-export type InvoiceOriginal = { id: string; name: string; mime: string; sha256: string };
+export type Rechnungsbereich = {
+  von: number;
+  bis: number;
+  nummer: string;
+  erfasstAls: { id: string; nummerIntern: string } | null;
+};
+export type InvoiceOriginal = { id: string; name: string; mime: string; sha256: string; bereiche?: Rechnungsbereich[] };
 export type InvoiceDuplicate = {
   id: string; number: string | null; internalNumber: string;
   date: string | null; gross: string | null; exact: boolean;
