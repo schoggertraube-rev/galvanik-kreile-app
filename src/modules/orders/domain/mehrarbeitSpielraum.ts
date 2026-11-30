@@ -9,7 +9,10 @@ type Zeitposition = Readonly<{
   stundensatzCent: number;
 }>;
 
-type Mehrarbeitszusage = Mehrarbeitsfreigabe & { eventId: string };
+type Mehrarbeitszusage = Mehrarbeitsfreigabe & {
+  eventId: string;
+  buchungsstand: readonly (Zeitposition & { verbliebeneMinuten: number })[];
+};
 export type Auftragsmehrarbeit = Readonly<{
   positionen: readonly (Zeitposition & { itemId: string; catalogPositionId: string })[];
   zusagen: readonly Mehrarbeitszusage[];
@@ -38,19 +41,30 @@ function minutenImBudget(budgetCent: bigint, stundensatzCent: bigint, minuten: n
   return Math.min(minuten, Number(((budgetCent + BigInt(1)) * minutenProStunde - BigInt(1)) / stundensatzCent));
 }
 
+function inBuchungsreihenfolge<T extends Zeitposition>(positionen: readonly T[]): T[] {
+  return [...positionen].sort((links, rechts) =>
+    links.gebuchtAm.localeCompare(rechts.gebuchtAm) || links.buchungsId.localeCompare(rechts.buchungsId)
+  );
+}
+
 function bestaetigteMinuten(
   buchungsfolge: readonly Zeitposition[],
   freigaben: readonly Mehrarbeitszusage[],
 ) {
+  const aktivePositionen = new Map(buchungsfolge.map(position => [position.id, position]));
   const minutenJePosition = new Map<string, { minuten: number; eventId: string }>();
   for (const freigabe of freigaben) {
     let budgetCent = BigInt(freigabe.approvedNetAmountCents);
-    const versionJePosition = new Map(freigabe.positions.map(position => [position.lineId, position.lineVersion]));
-    for (const position of buchungsfolge) {
-      if (versionJePosition.get(position.id) !== position.version) continue;
-      const rate = BigInt(position.stundensatzCent);
-      const minuten = minutenImBudget(budgetCent, rate, position.minuten);
-      budgetCent -= abgerundeterBetrag(minuten, rate);
+    for (const buchung of inBuchungsreihenfolge(freigabe.buchungsstand)) {
+      const alterSatz = BigInt(buchung.stundensatzCent);
+      const zugesagteMinuten = minutenImBudget(budgetCent, alterSatz, buchung.minuten);
+      budgetCent -= abgerundeterBetrag(zugesagteMinuten, alterSatz);
+
+      const position = aktivePositionen.get(buchung.id);
+      if (!position || position.version < buchung.version) continue;
+      const verblieben = Math.min(zugesagteMinuten, buchung.verbliebeneMinuten, position.minuten);
+      const verbleibendeCent = abgerundeterBetrag(verblieben, alterSatz);
+      const minuten = minutenImBudget(verbleibendeCent, BigInt(position.stundensatzCent), verblieben);
       if (minuten > (minutenJePosition.get(position.id)?.minuten ?? 0)) {
         minutenJePosition.set(position.id, { minuten, eventId: freigabe.eventId });
       }
@@ -71,10 +85,7 @@ export function verteileMehrarbeit<T extends Zeitposition>(
   const spielraumCent = preisgrundlage * BigInt(spielraumBasispunkte) / basispunkteProEinheit;
   const stoppCent = preisgrundlage * BigInt(stoppBasispunkte) / basispunkteProEinheit;
   let gebuchterBetragCent = BigInt(0);
-  const buchungsfolge = [...positionen].sort((links, rechts) =>
-    links.gebuchtAm.localeCompare(rechts.gebuchtAm)
-      || links.buchungsId.localeCompare(rechts.buchungsId)
-  );
+  const buchungsfolge = inBuchungsreihenfolge(positionen);
   const freigabeMinuten = bestaetigteMinuten(buchungsfolge, freigaben);
   const bestaetigterBetrag = buchungsfolge.reduce((summe, position) =>
     summe + abgerundeterBetrag(freigabeMinuten.get(position.id)?.minuten ?? 0, BigInt(position.stundensatzCent)),

@@ -251,7 +251,7 @@ test("Die Rechnung belegt die telefonische Zusage, der Ausgang liest den verblei
     WHERE tenant_id = ${mandant}`;
   const {
     changeOrderItemExtraWorkAction, configureExtraWorkCatalogPositionAction, recordPhoneExtraWorkApprovalAction,
-    getExtraWorkMasterDataAction, getOrdersDb, reopenFrozenOrderAction, setExtraWorkHourlyRateAction,
+    freezeOrderAction, getExtraWorkMasterDataAction, getOrdersDb, reopenFrozenOrderAction, setExtraWorkHourlyRateAction,
   } = await import("@/app/actions/orders.actions");
   const { issueInvoiceAction } = await import("@/app/actions/invoices.actions");
   try {
@@ -336,6 +336,11 @@ test("Die Rechnung belegt die telefonische Zusage, der Ausgang liest den verblei
       await setzeSpielraum(0);
     });
 
+    await expect(withSession(full, () => changeOrderItemExtraWorkAction({
+      orderId: auftrag.orderId, itemId: auftrag.items[0].id, catalogPositionId, lineId, minutes: 3,
+      active: false, expectedLineVersion: 1, expectedOrderVersion: auftrag.version, clientEventId: randomUUID(),
+    }))).resolves.toEqual({ code: "VALIDATION_ERROR", message: ORDER_CONTENT_COPY.mehrarbeitNachFertig });
+
     const rechnung = await withSession(full, () => issueInvoiceAction({
       orderId: auftrag.orderId, expectedVersion: auftrag.version, clientEventId: randomUUID(),
     }));
@@ -392,11 +397,121 @@ test("Die Rechnung belegt die telefonische Zusage, der Ausgang liest den verblei
       reason: "TEST Genehmigte Mehrarbeit zurücknehmen", clientEventId: randomUUID(),
     }));
     if (wiederOffen.code !== "OK") throw Error("TEST_RUECKNAHME_AUFTRAG_GESPERRT: " + wiederOffen.code);
-    await expect(withSession(werkstatt, () => changeOrderItemExtraWorkAction({
+    const kuerzung = await withSession(werkstatt, () => changeOrderItemExtraWorkAction({
       orderId: vorRechnung.orderId, itemId: vorRechnung.items[0].id, catalogPositionId, lineId: andereZeile,
-      minutes: 3, active: false, expectedLineVersion: 1, expectedOrderVersion: wiederOffen.receipt.aggregateVersion,
+      minutes: 1, active: true, expectedLineVersion: 1, expectedOrderVersion: wiederOffen.receipt.aggregateVersion,
       clientEventId: randomUUID(),
-    }))).resolves.toMatchObject({ code: "OK", receipt: { lineId: andereZeile, active: false, lineVersion: 2 } });
+    }));
+    if (kuerzung.code !== "OK") throw Error("TEST_MEHRARBEIT_KUERZUNG_FEHLT: " + kuerzung.code);
+    await setzeSpielraum(0);
+    await withSession(full, async () => {
+      const login = await resolveAuthorization();
+      if (!login.ok) throw Error("TEST_MEHRARBEIT_ANMELDUNG_FEHLT");
+      const stand = await withPrivilegedTenantTransaction(login.data, tx => mehrarbeitStand(
+        tx, login.data, new Map([[vorRechnung.orderId, 10000]]), readWerkstattMehrarbeitInTransaction,
+      ));
+      expect(stand?.get(vorRechnung.orderId)).toMatchObject({ spielraumCent: 0, ueberSpielraum: false });
+    });
+    const ruecknahme = { orderId: vorRechnung.orderId, itemId: vorRechnung.items[0].id, catalogPositionId, lineId: andereZeile,
+      minutes: 1, active: false, expectedLineVersion: 2, expectedOrderVersion: kuerzung.receipt.aggregateVersion,
+      clientEventId: randomUUID() };
+    const entfernt = await withSession(werkstatt, () => changeOrderItemExtraWorkAction(ruecknahme));
+    expect(entfernt).toMatchObject({ code: "OK", receipt: { lineId: andereZeile, active: false, lineVersion: 3 } });
+    await expect(withSession(werkstatt, () => changeOrderItemExtraWorkAction(ruecknahme)))
+      .resolves.toEqual({ ...entfernt, replayed: true });
+    const { leseMehrarbeitBuchungenInTransaction, leseAusschuss } = await import("@/modules/orders/server-public");
+    await withSession(full, async () => {
+      const login = await resolveAuthorization();
+      if (!login.ok) throw Error("TEST_MEHRARBEIT_ANMELDUNG_FEHLT");
+      const stand = await withPrivilegedTenantTransaction(login.data, tx =>
+        leseMehrarbeitBuchungenInTransaction(tx, mandant, [vorRechnung.orderId]));
+      const mehrarbeit = stand.get(vorRechnung.orderId);
+      expect(mehrarbeit?.positionen.some(position => position.id === andereZeile)).toBe(false);
+      expect(mehrarbeit?.zusagen).toContainEqual(expect.objectContaining({
+        positions: expect.arrayContaining([{ lineId: andereZeile, lineVersion: 1 }]),
+      }));
+    });
+
+    const fuerAbrechnung: { orderId: string; expectedVersion: number; zusageId: string | null; minuten: number; betragCent: number }[] = [];
+    for (const { minuten, betragCent } of [
+      { minuten: 0, betragCent: 0 },
+      { minuten: 60, betragCent: 6031 },
+      { minuten: 10, betragCent: 1005 },
+    ]) {
+      const abrechnungsZeile = randomUUID();
+      const urspruenglicheMinuten = minuten === 10 ? 30 : 60;
+      const vorgang = await readyOrderForInvoice("TEST Mehrarbeit bei ausgeschaltetem Werkstattmodul", "pickup", undefined, 10000, 1,
+        async ({ orderId, itemId, version }) => {
+          const eintrag = await withSession(werkstatt, () => changeOrderItemExtraWorkAction({
+            orderId, itemId, catalogPositionId, lineId: abrechnungsZeile, minutes: urspruenglicheMinuten, active: true,
+            expectedLineVersion: 0, expectedOrderVersion: version, clientEventId: randomUUID(),
+          }));
+          if (eintrag.code !== "OK") throw Error("TEST_ABRECHNUNGSZEILE_FEHLT: " + eintrag.code);
+          return eintrag.receipt.aggregateVersion;
+        });
+      let zusageId: string | null = null;
+      if (minuten > 0) {
+        const zusageCent = minuten === 10 ? 3015 : 6031;
+        const zusage = await withSession(full, () => recordPhoneExtraWorkApprovalAction({
+          ...input, orderId: vorgang.orderId, positions: [{ lineId: abrechnungsZeile, lineVersion: 1 }],
+          approvedNetAmountCents: zusageCent, confirmationText: `TEST: Ich bestätige ${(zusageCent / 100).toLocaleString("de-DE")} € netto.`,
+          clientEventId: randomUUID(),
+        }));
+        if (zusage.code !== "OK") throw Error("TEST_ABRECHNUNGSZUSAGE_FEHLT: " + zusage.code);
+        zusageId = zusage.eventId;
+      }
+      let expectedVersion = vorgang.version;
+      if (minuten === 10) {
+        const geoeffnet = await withSession(werkstatt, () => reopenFrozenOrderAction({
+          orderId: vorgang.orderId, expectedVersion, reason: "TEST Mehrarbeit auf 10 Minuten kürzen", clientEventId: randomUUID(),
+        }));
+        if (geoeffnet.code !== "OK") throw Error("TEST_KUERZUNG_AUFTRAG_GESPERRT: " + geoeffnet.code);
+        const gekuerzt = await withSession(werkstatt, () => changeOrderItemExtraWorkAction({
+          orderId: vorgang.orderId, itemId: vorgang.items[0].id, catalogPositionId, lineId: abrechnungsZeile,
+          minutes: minuten, active: true, expectedLineVersion: 1, expectedOrderVersion: geoeffnet.receipt.aggregateVersion,
+          clientEventId: randomUUID(),
+        }));
+        if (gekuerzt.code !== "OK") throw Error("TEST_ABRECHNUNG_KUERZUNG_FEHLT: " + gekuerzt.code);
+        const fertig = await withSession(full, () => freezeOrderAction({
+          orderId: vorgang.orderId, freezeId: randomUUID(), expectedVersion: gekuerzt.receipt.aggregateVersion,
+          clientEventId: randomUUID(),
+        }));
+        if (fertig.code !== "OK") throw Error("TEST_ABRECHNUNG_FERTIGMELDUNG_FEHLT: " + fertig.code);
+        expectedVersion = fertig.receipt.aggregateVersion;
+      }
+      fuerAbrechnung.push({ orderId: vorgang.orderId, expectedVersion, zusageId, minuten, betragCent });
+    }
+
+    const { createInvoice } = await import("@/lib/server/commands/immutableInvoiceCommand");
+    const { readInvoiceVat } = await import("@/modules/accounting/server-public");
+    const { readCustomerInvoiceTerms } = await import("@/modules/customers/server-public");
+    const { readAusschussBerechnenInTransaction } = await import("@/modules/fundament/server-public");
+    const nummernstand = () => sql`SELECT last_number FROM private.invoice_number_sequences
+      WHERE tenant_id = ${mandant} ORDER BY last_number`;
+    await sql`UPDATE public.feature_flags SET enabled = false WHERE id = 'p3_werkstatt'`;
+    for (const { orderId, expectedVersion, zusageId, minuten, betragCent } of fuerAbrechnung) {
+      const eingabe = { orderId, expectedVersion, clientEventId: randomUUID() };
+      if (zusageId === null) {
+        const vorherigeNummern = await nummernstand();
+        const fehlenderSpielraum = await withSession(full, () => createInvoice(
+          eingabe, undefined, readInvoiceVat, undefined, undefined, readCustomerInvoiceTerms, undefined,
+          { readWork: leseMehrarbeitBuchungenInTransaction, readWorkSettings: async () => null,
+            readReports: leseAusschuss, readChargeMode: readAusschussBerechnenInTransaction },
+        ));
+        expect(fehlenderSpielraum).toMatchObject({
+          code: "VALIDATION_ERROR", message: "Mehrarbeit-Einstellungen fehlen – Rechnung nicht erstellt",
+          source: { kind: "settings", field: "mehrarbeit" },
+        });
+        expect(await nummernstand()).toEqual(vorherigeNummern);
+      }
+      const ausgestellt = await withSession(full, () => issueInvoiceAction(eingabe));
+      if (ausgestellt.code !== "OK") throw Error("TEST_ABRECHNUNG_FEHLT: " + ausgestellt.code);
+      const [original] = await sql<{ lines: { type: string }[] }[]>`SELECT snapshot->'lines' AS lines FROM public.invoices
+        WHERE tenant_id = ${mandant} AND invoice_number = ${ausgestellt.receipt.invoiceNumber}`;
+      expect(original?.lines.filter(line => line.type === "EXTRA_WORK")).toEqual(zusageId === null ? [] : [
+        expect.objectContaining({ catalogPositionId, minutes: minuten, amountCents: betragCent, approvalEventIds: [zusageId] }),
+      ]);
+    }
   } finally {
     await setzeSpielraum(firma.spielraum);
     await sql`UPDATE public.feature_flags SET enabled = ${schalter[0].enabled} WHERE id = 'p3_werkstatt'`;
