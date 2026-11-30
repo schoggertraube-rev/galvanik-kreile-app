@@ -206,7 +206,7 @@ export async function retainPendingDeviceRead(scope:string,loginScope:string,gen
   tx.onabort=()=>{connection.close();if(revoked)resolve({code:'STALE'});else reject(Error('OFFLINE_DEVICE_WRITE_ABORTED'));};
  });
 }
-export async function readPendingDeviceRead(scope:string,loginScope:string,generation:number,target:Pick<PendingDeviceRead,'port'|'objectId'>):Promise<{code:'EMPTY'|'STALE'|'SOURCE_INCOMPLETE'}|{code:'OK';value:PendingDeviceRead}>{
+export async function readPendingDeviceRead(scope:string,loginScope:string,generation:number,target:Pick<PendingDeviceRead,'port'|'objectId'>):Promise<{code:'EMPTY'|'STALE'}|{code:'SOURCE_INCOMPLETE';reason?:'PORT_VERSION'}|{code:'OK';value:PendingDeviceRead}>{
  if(readCacheScopeMarker()!==loginScope)return {code:'STALE'};
  const metadataKey=shellKey(loginScope),connection=await database(scope);
  return new Promise((resolve,reject)=>{
@@ -215,6 +215,9 @@ export async function readPendingDeviceRead(scope:string,loginScope:string,gener
    connection.close();
    if(readCacheScopeMarker()!==loginScope||!shellMetadata(state.result,loginScope)||state.result.scope!==loginScope||state.result.cacheGeneration!==generation){resolve({code:'STALE'});return;}
    if(read.result===undefined){resolve({code:'EMPTY'});return;}
+   if(read.result?.sourceLoginScope===loginScope&&read.result.port===target.port&&read.result.objectId===target.objectId&&read.result.portVersion!==1){
+    resolve({code:'SOURCE_INCOMPLETE',reason:'PORT_VERSION'});return;
+   }
    resolve(isDeviceRead(read.result)&&read.result.sourceLoginScope===loginScope&&read.result.port===target.port&&read.result.objectId===target.objectId?{code:'OK',value:read.result}:{code:'SOURCE_INCOMPLETE'});
   };
   tx.onabort=()=>{connection.close();reject(Error('OFFLINE_DEVICE_READ_ABORTED'));};

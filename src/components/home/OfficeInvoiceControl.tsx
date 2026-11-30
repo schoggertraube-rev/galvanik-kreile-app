@@ -13,6 +13,7 @@ type Props={
  sheet:NonNullable<TodayDashboard['invoiceSheet']>;
  money:NonNullable<TodayDashboard['invoiceMoney']>;
  today:string;
+ deviceStand?:boolean;
  onReload:()=>void;
  onOpenInvoice:(invoiceId:string)=>void;
 };
@@ -25,7 +26,7 @@ function invoiceDue(row:TodayInvoiceSheetRow,today:string){
  return TODAY_INVOICE_COPY.daysOverdue(days);
 }
 
-export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice}:Props){
+export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,deviceStand}:Props){
  const [opener,setOpener]=useState<HTMLButtonElement|null>(null);
  const openCustomer=useOverlayStore(state=>state.openCustomer);
  const openOrder=useOverlayStore(state=>state.openOrder);
@@ -41,7 +42,7 @@ export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice}:
   {opener&&<Dialog titel={TODAY_INVOICE_COPY.title} unterzeile={knownTotal?TODAY_INVOICE_COPY.count(money.openCount):undefined}
     icon="euro" groesse="breit" dataSpecId="rechnungen" oeffner={opener} onSchliessen={()=>setOpener(null)}>
    <div className={styles.sheet}>
-    {incomplete&&<Hinweis ton="warn">{PAGE_READ_COPY.sourceIncomplete}<Button art="leise" text={PAGE_READ_COPY.reload} onClick={onReload}/></Hinweis>}
+    {incomplete&&<Hinweis ton="warn">{PAGE_READ_COPY.sourceIncomplete}<Button art="leise" disabled={deviceStand} aria-busy={deviceStand || undefined} text={PAGE_READ_COPY.reload} onClick={onReload}/></Hinweis>}
     {knownTotal&&money.openCount===0&&<Zustand art="leer" text={V45_TEXT.out$no_payments}/>}
     {knownTotal&&money.openCount>0&&<section className={styles.totals} aria-label={TODAY_INVOICE_COPY.receivables}>
      <div>{TODAY_INVOICE_COPY.openTotal}<strong>{formatEuro(money.openCents)}</strong></div>
