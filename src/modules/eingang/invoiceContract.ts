@@ -49,7 +49,7 @@ export type InvoiceView = {
   item: { id: string; version: number; at: string; channel: string; sender: string | null };
   invoice: IncomingInvoice | null; supplier: InvoiceSupplier | null;
   rechnungen?: { id:string; nummerIntern:string; fileId:string; pages:InvoicePageRange|null; brutto:string|null; status:IncomingInvoiceStatus }[];
-  originals: InvoiceOriginal[]; fileId: string | null; fields: InvoiceFields;
+  originals: InvoiceOriginal[]; fileId: string | null; pages?: InvoicePageRange; fields: InvoiceFields;
   uncertain: number; conflict: string | null; duplicate: InvoiceDuplicate | null;
 };
 export type InvoiceFailure = {
@@ -80,7 +80,7 @@ export type InvoicePorts = {
   clarify: (input: InvoiceChangeInput) => Promise<InvoiceResult>;
   searchSuppliers: (query: string) => Promise<{ code: 'OK'; suppliers: InvoiceSupplier[] } | InvoiceFailure>;
   openOriginal: (itemId: string, fileId: string, invoiceId?: string) => void;
-  createSupplier: (request: { id: string; fileId?: string }) => Promise<{ code: 'OK' } | InvoiceFailure>;
+  createSupplier: (request: { id: string; fileId?: string; pages?: InvoicePageRange }) => Promise<{ code: 'OK' } | InvoiceFailure>;
   prepareFile: (input:IntakeFileInput) => Promise<IntakeFileGrant>;
   finishFile: (fileId:string) => Promise<IntakeCaptureResult>;
   openTask: (taskId: string) => void;

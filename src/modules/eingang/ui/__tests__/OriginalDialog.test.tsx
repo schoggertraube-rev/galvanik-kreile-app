@@ -44,6 +44,31 @@ describe('Original: O07 metadata without Mails',()=>{
   await waitFor(()=>expect(ports.save).toHaveBeenCalledWith(expect.objectContaining({itemId,fileId:second.id,
    fields:expect.objectContaining({nummer:'TEST-L-B',brutto:'55,00'})})));
  });
+ it('öffnet eine erfasste Seite mit dem Belegbezug aus derselben Kachel',async()=>{
+  const itemId='22222222-2222-4222-8222-222222222222',fileId='11111111-1111-4111-8111-111111111111';
+  const receiptId='33333333-3333-4333-8333-333333333333';
+  const pages={from:2,to:2};
+  const source:InvoiceView={item:{id:itemId,version:1,at:'2026-11-18T08:00:00Z',channel:'mail',sender:null},
+   invoice:null,supplier:null,fileId,fields:{...EMPTY_INVOICE_FIELDS},uncertain:0,conflict:null,duplicate:null,
+   originals:[{id:fileId,name:'TEST Sammelbeleg.pdf',mime:'application/pdf',sha256:'a'.repeat(64),bereiche:[
+    {von:1,bis:1,nummer:'TEST-L-A',erfasstAls:null},
+    {von:2,bis:2,nummer:'TEST-L-B',erfasstAls:{id:receiptId,nummerIntern:'TEST-ER-2'}},
+   ]}]};
+  const saved:NonNullable<InvoiceView['invoice']>={id:receiptId,item_id:itemId,file_id:fileId,seite_von:2,seite_bis:2,
+   nummer_intern:'TEST-ER-2',lieferant_id:null,nummer:'TEST-L-B',datum:null,netto:null,ust:null,brutto:null,ust_saetze:null,
+   faellig_am:null,iban:null,iban_geprueft:false,zahlstatus:'bezahlt',bezahlt_am:null,nachweis_file_id:null,verweis_id:null,
+   dublette_grund:null,unklar_grund:null,aufgabe_id:null,ungueltig_grund:null,erfasst_von:receiptId,erfasst_am:source.item.at,version:1};
+  const ports:InvoicePorts={read:vi.fn<InvoicePorts['read']>(async input=>({code:'OK',view:input.pages
+    ? {...source,pages,invoice:saved,fields:{...source.fields,nummer:'TEST-L-B'}}:source})),
+   save:vi.fn(),status:vi.fn(),clarify:vi.fn(),searchSuppliers:vi.fn(),createSupplier:vi.fn(),
+   prepareFile:vi.fn(),finishFile:vi.fn(),openTask:vi.fn(),openOriginal:vi.fn()};
+  render(<IncomingInvoiceDialogs ports={ports} allowed onRefresh={vi.fn()}/>);
+  window.dispatchEvent(new CustomEvent('kreile:oeffne',{detail:{ziel:'rechnungein',arg:itemId}}));
+  fireEvent.click(await screen.findByRole('button',{name:'Seite 2–2 · erfasst als TEST-ER-2'}));
+  await waitFor(()=>expect(ports.openOriginal).toHaveBeenCalledWith(itemId,fileId,receiptId));
+  expect(ports.read).toHaveBeenLastCalledWith({id:receiptId,fileId,pages});
+  expect(ports.save).not.toHaveBeenCalled();
+ });
  it('opens and confirms the original using the selected invoice instead of the common mail',async()=>{
   const fileId='11111111-1111-4111-8111-111111111111';
   const itemId='22222222-2222-4222-8222-222222222222';

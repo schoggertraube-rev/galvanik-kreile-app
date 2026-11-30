@@ -35,6 +35,10 @@ export const eingangCopy = {
     `Rechnung ${nummerIntern} ist ${status} – den Lieferanten änderst du nur an einer offenen oder unklaren Rechnung.`,
   rechnungLieferantGesetzt: (name:string) => `Lieferant gesetzt · ${name}`,
   rechnungAufgabeFehlt: 'Rechnungsaufgabe fehlt.',
+  rechnungBereichVorschlag: (nummer:string,von:number,bis:number) =>
+    `Rechnung ${nummer} · Seite ${von}–${bis}`,
+  rechnungBereichErfasst: (nummerIntern:string,von:number,bis:number) =>
+    `Seite ${von}–${bis} · erfasst als ${nummerIntern}`,
   umhaengenRechnungKunde: (datei?:string,nummerIntern?:string) => {
     if(!nummerIntern)return 'An diesem Eingang hängt eine Lieferantenrechnung. Lass sie zuerst als ungültig ablegen, dann hängst du den Eingang an einen Kunden.';
     const rechnung=datei?`${datei} trägt Rechnung ${nummerIntern} eines Lieferanten.`:`Rechnung ${nummerIntern} ist eine Lieferantenrechnung an diesem Eingang.`;
