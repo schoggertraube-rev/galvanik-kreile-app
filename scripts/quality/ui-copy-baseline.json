@@ -574,17 +574,6 @@
       "Weiter": 1,
       "Alles verstanden!": 1
     },
-    "src/components/intake/SuggestedItemsPanel.tsx": {
-      "Bauteile erfassen": 1,
-      "Diese Teile haben wir aus dem Scan abgeleitet.": 1,
-      "Menge": 1,
-      "Bezeichnung": 1,
-      "Gewünschte Oberfläche (optional)": 1,
-      "Vorher-Foto ergänzen": 1,
-      "Teil entfernen": 1,
-      "Weiteres Teil hinzufügen": 1,
-      "Teile bestätigen": 1
-    },
     "src/components/kommunikation/ContextAnalysisOverlay.tsx": {
       "Auftrag im Chat-Kontext": 1,
       "Kunde im Chat-Kontext": 1,
@@ -713,26 +702,6 @@
       "Bitte die Seite neu laden und erneut versuchen. Fehlercode:": 1,
       "Fehlermeldung schließen": 1,
       "Schließen": 1
-    },
-    "src/components/layout/F1SourceDialogs.tsx": {
-      "Zettel, Etikett oder Karte im Rahmen ausrichten": 1,
-      "Beleg wählen oder fotografieren": 1,
-      "Original": 1,
-      "Gesichertes Original": 1,
-      "gesichert · unverändert": 1,
-      "Vorschläge": 1,
-      "Seite": 1,
-      "· Sicherheit": 1,
-      "Am Original geprüft": 1,
-      "Mails sind für dieses Profil nicht freigegeben.": 1,
-      "Postfach wird gelesen …": 1,
-      "Keine neuen Mails.": 1,
-      "Keine Vorschau vorhanden.": 1,
-      "Kunde für": 1,
-      "wählen": 2,
-      "Kunde wählen": 1,
-      "Auftrag für": 1,
-      "Auftrag wählen": 1
     },
     "src/components/layout/GlobalSearchAIResult.tsx": {
       "Kreile KI analysiert...": 1,
@@ -872,17 +841,6 @@
     "src/components/ui/PreviewDrawer.tsx": {
       "Schließen": 1,
       "Vollständig öffnen": 1
-    },
-    "src/components/warenausgang/WarenausgangQueue.tsx": {
-      "Aufträge im Warenausgang": 1,
-      "Nach Kunde gruppiert": 1,
-      "Keine fertigen Aufträge im Warenausgang.": 1,
-      "Bereit zum Versand": 1,
-      "Unvollständig": 1,
-      "Lieferschein erstellen": 1,
-      "Zahlungslink-Versand in Vorbereitung": 2,
-      "Zahlungs-QR anfordern (Demo)": 2,
-      "Fertigstellungsdatum nicht erfasst": 1
     },
     "src/components/warnings/WarningBell.tsx": {
       "aktive Warnungen": 1,
