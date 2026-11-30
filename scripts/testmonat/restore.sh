@@ -25,13 +25,17 @@ if docker container inspect "$target_db" >/dev/null 2>&1; then
 fi
 ln -s "$PWD/supabase/migrations" "$migrations_link"
 trap 'unlink "$migrations_link"' EXIT
-# Die Rücksicherung braucht PostgreSQL, Auth und den Dateispeicher.
-./node_modules/.bin/supabase --workdir "$restore_dir" start --exclude postgrest,postgres-meta,edge-runtime >/dev/null
+# Die Rücksicherung benutzt PostgreSQL und das Dateivolumen direkt.
+# Ihre tatsächlichen Zugriffe unten entscheiden, ob sie abgeschlossen ist.
+./node_modules/.bin/supabase --workdir "$restore_dir" start --ignore-health-check \
+  --exclude postgrest,postgres-meta,edge-runtime >/dev/null
 
 for storage in "$source_storage" "$target_storage"; do
   mount_type=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/mnt"}}{{.Type}}{{end}}{{end}}' "$storage")
   [[ "$mount_type" == volume ]] || { printf 'Lokales Dateivolumen fehlt.\n' >&2; exit 1; }
 done
+docker exec "$source_storage" sh -ec 'test -r /mnt && test -x /mnt'
+docker exec "$target_storage" sh -ec 'test -w /mnt && test -x /mnt'
 
 truncate_sql=$(docker exec "$target_db" psql -X -qAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "
   SELECT 'TRUNCATE TABLE ' || string_agg(format('%I.%I', schemaname, tablename), ', ' ORDER BY schemaname, tablename)
