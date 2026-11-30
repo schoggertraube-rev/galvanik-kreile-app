@@ -1,6 +1,27 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
+
+const restoreAsyncLocalStorage = await vi.hoisted(async () => {
+  // Next.js erstellt seinen Request-Kontext beim Import der Kundenbefehle.
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "AsyncLocalStorage");
+  if (typeof Reflect.get(globalThis, "AsyncLocalStorage") === "undefined") {
+    const { AsyncLocalStorage } = await import("node:async_hooks");
+    Object.defineProperty(globalThis, "AsyncLocalStorage", {
+      configurable: true,
+      writable: true,
+      value: AsyncLocalStorage,
+    });
+  }
+
+  return () => {
+    if (previous) {
+      Object.defineProperty(globalThis, "AsyncLocalStorage", previous);
+    } else {
+      Reflect.deleteProperty(globalThis, "AsyncLocalStorage");
+    }
+  };
+});
 
 const tenant = vi.hoisted(() => `TEST-ablauf-${globalThis.crypto.randomUUID()}`);
 vi.mock("@/lib/tenant", () => ({ KREILE_TENANT_SLUG: tenant }));
@@ -8,6 +29,8 @@ vi.mock("@/lib/tenant", () => ({ KREILE_TENANT_SLUG: tenant }));
 import { updateCustomerAction } from "@/app/actions/customers.actions";
 import { customerFixture } from "../../../e2e/ablauf/orderFixture";
 import { createFixture, full, sql, withSession } from "../../../e2e/ablauf/replayHarness";
+
+afterAll(restoreAsyncLocalStorage);
 
 it("NS-3 erhält fremde Kundenänderungen und erkennt eine wiederholte Anfrage vor dem Standvergleich", async () => {
   const customerId = await customerFixture("Stand");
