@@ -1,6 +1,8 @@
 export const LAGER_MATERIAL_COPY = {
   rechnungsposition: (artikel: string) => `Material: ${artikel}`,
   preisFehlt: (artikel: string) => `Preis für ${artikel} fehlt`,
+  preisFehltLagerAus: (artikel: string) =>
+    `Preis für ${artikel} fehlt – schalte die Lagerführung in den Einstellungen ein und hinterlege ihn, dann geht die Rechnung raus.`,
   preisUngueltig: (eingabe: string, einheit: string) =>
     `${eingabe} ist kein Preis. Gib den Preis je ${einheit} ein, z. B. 3,40 €.`,
   preisNull: (einheit: string) => `0 € ist kein Preis. Gib den Preis je ${einheit} ein.`,
