@@ -112,7 +112,7 @@ jobs:
       - name: Replay every migration on an empty local database
         run: |
           npm run quality:supabase-cli
-          ./node_modules/.bin/supabase start
+          for i in 1 2 3; do ./node_modules/.bin/supabase start && break; ./node_modules/.bin/supabase stop --no-backup || true; ss -ltnp | grep -E ':5432[0-9]' || true; sleep 10; test "$i" -lt 3 || exit 1; done
           ./node_modules/.bin/supabase db reset --local --no-seed
 
       - name: Run the named H12 F0/F2 SQL contracts
@@ -164,7 +164,7 @@ jobs:
       - name: Replay every migration on an empty local database
         run: |
           npm run quality:supabase-cli
-          ./node_modules/.bin/supabase start
+          for i in 1 2 3; do ./node_modules/.bin/supabase start && break; ./node_modules/.bin/supabase stop --no-backup || true; ss -ltnp | grep -E ':5432[0-9]' || true; sleep 10; test "$i" -lt 3 || exit 1; done
           ./node_modules/.bin/supabase db reset --local --no-seed
 
       - name: Generated BAUPLAN flows against replay DB
