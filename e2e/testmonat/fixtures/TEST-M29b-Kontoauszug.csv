@@ -1,0 +1,3 @@
+quelle_id,auszug_id,satz,datum,betrag,waehrung
+TEST-BANK-29B,TEST-AUSZUG-29B,Anfang,2026-11-01,1000.00,EUR
+TEST-BANK-29B,TEST-AUSZUG-29B,Ende,2026-11-30,1000.00,EUR

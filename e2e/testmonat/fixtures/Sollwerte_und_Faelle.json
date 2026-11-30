@@ -1,0 +1,73 @@
+{
+  "art": "Unabhängig vorgegebene Sollwerte für synthetische Testfälle aus der Anforderungsmappe 1.2",
+  "is_test": true,
+  "testmonat": "2026-11",
+  "waehrung": "EUR",
+  "erwartungen": {
+    "bank_anfang": "1000.00",
+    "bank_eingaenge": "337.00",
+    "bank_ausgaenge": "80.00",
+    "bank_umsatzzeilen": 4,
+    "bank_ende": "1257.00",
+    "kasse_anfang": "60.00",
+    "kasse_ende": "90.00",
+    "karte_verkauf": "119.00",
+    "karte_gebuehr": "2.00",
+    "karte_auszahlung": "117.00",
+    "karte_ende": "0.00",
+    "kundenrechnungen": 5,
+    "kunden_brutto": "349.00",
+    "kunden_offen": "0.00",
+    "lieferantenrechnungen": 2,
+    "lieferanten_brutto": "150.00",
+    "lieferanten_bekannt_offen": "15.00",
+    "auslage_offen": "55.00",
+    "bank_unzugeordnet": "20.00",
+    "scan_betrag": null,
+    "bank_folgetag": "1202.00",
+    "auslage_folgetag": "0.00",
+    "fachfreigabe_november": "vorlaeufig"
+  },
+  "separate_gegenproben": [
+    {
+      "id": "M28",
+      "ausgang": "Gleiche Novemberfälle, erwartete Bankquelle weiter aktiv, unabhängig bezifferten Monatsauszug zurückhalten. Bereits bekannte Umsätze können über Einzelbelege eingehen.",
+      "soll": "Technischer Export ist möglich. Die Bankabstimmung bleibt offen. Frühere Beträge werden als bekannte Einzelumsätze kenntlich gemacht. Ein Quellenendstand wird aus ihnen nicht erfunden."
+    },
+    {
+      "id": "M29a",
+      "ausgang": "Ein isolierter TEST-Mandant ohne bestätigte Quellenliste und ohne Ursprungsunterlagen.",
+      "soll": "Unbekannter Umfang, keine fachliche Freigabe und keine erfundene Null."
+    },
+    {
+      "id": "M29b",
+      "ausgang": "Getrenntes TEST-Profil mit nur einer aktiv bestätigten Bankquelle, verifiziertem Kontoauszug ohne Bewegungen, Anfang und Ende je 1000 EUR, bestätigtem Umfang sowie autorisierter Freigabe.",
+      "soll": "Für diesen ausdrücklich getesteten Bankumfang ist ein belegter Nullmonat möglich. Andere Bereiche werden davon nicht erfasst."
+    },
+    {
+      "id": "M30",
+      "ausgang": "Separater Lagerfall TEST-LS-CHEM und TEST-RE-CHEM. Lieferschein, Kopie und Rechnung belegen dasselbe 10-kg-Gebinde.",
+      "soll": "Ein Wareneingang über 10 kg. Der Preis auf der späteren Rechnung verknüpft sich mit derselben Position. Der Lagerfall ist außerhalb des November-Finanzmusters."
+    },
+    {
+      "id": "M20/M27",
+      "ausgang": "Separate Dezemberdatei als nächste Periode übernehmen, Auslagenanspruch TEST-AUS-1 zuordnen.",
+      "soll": "1202 EUR Bank, Auslagenschuld 0 EUR. Der Novemberexport verbleibt auf seinem damaligen Stand."
+    },
+    {
+      "id": "M03-Wiederholung",
+      "ausgang": "Die identischen EML-Bytes zweimal importieren. Getrennt prüfen, dass zwei Belege desselben Betrags mit tatsächlich unterschiedlichen externen Referenzen erhalten bleiben.",
+      "soll": "Eine Mail, zwei zugehörige Lieferantenbelege, keine zweite Forderung oder Verbindlichkeit aus einer Wiederholung."
+    },
+    {
+      "id": "M08-Parallelzugriff",
+      "ausgang": "Zwei Zugriffe versuchen gleichzeitig, denselben offenen Teil der Bankbewegung zuzuordnen.",
+      "soll": "Die Summe wirksamer Zuordnungen überschreitet die belegte Bewegung und die jeweils verfügbaren Postenreste nicht. Der zweite Zugriff erhält den aktuellen Stand."
+    },
+    {
+      "id": "Rechte und Wiederherstellung",
+      "ausgang": "Werkstatt und berechtigtes Büro, zweiter TEST-Mandant, erneute Zustellung nach Ausfall sowie Wiederherstellung in isolierter Umgebung.",
+      "soll": "Finanzdaten bleiben im berechtigten Umfang, zulässige Werkstattabläufe bleiben erreichbar. Originalhashes, Fach- und Geldverweise sind nach Wiederherstellung erneut auflösbar."
+    }
+  ]
+}

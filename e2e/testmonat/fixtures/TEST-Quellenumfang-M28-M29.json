@@ -1,0 +1,61 @@
+{
+  "einordnung": "Separate synthetische Eingaben für drei isolierte Läufe. Alle Quellenbezeichnungen, Kontrollen und Freigaben gelten ausschließlich innerhalb des genannten TEST-Profils. Die Sollurteile stehen separat in Sollwerte_und_Faelle.json.",
+  "is_test": true,
+  "monat": "2026-11",
+  "faelle": [
+    {
+      "fall": "M28",
+      "profil": "TEST-OHNE-AUSZUG",
+      "quellenliste_bestaetigt": true,
+      "umfang": [
+        "TEST-BANK-28"
+      ],
+      "quelle": "TEST-BANK-28",
+      "anfangsbeleg": {
+        "ref": "TEST-BANK-28-EROEFFNUNG",
+        "betrag": "1000.00",
+        "waehrung": "EUR"
+      },
+      "einzelmeldung": {
+        "ref": "TEST-EINZELABRUF-B1",
+        "buchungstag": "2026-11-06",
+        "betrag": "120.00",
+        "waehrung": "EUR",
+        "hinweis": "Eigenständige Einzelmeldung. Der Monatsauszug wurde in diesem getrennten Szenario nicht geliefert."
+      },
+      "unabhaengiger_monatsauszug": null,
+      "freigabebeleg": null
+    },
+    {
+      "fall": "M29a",
+      "profil": "TEST-UMFANG-OFFEN",
+      "quellenliste_bestaetigt": false,
+      "umfang": null,
+      "einzelmeldungen": [],
+      "unabhaengiger_monatsauszug": null,
+      "freigabebeleg": null
+    },
+    {
+      "fall": "M29b",
+      "profil": "TEST-NUR-BANK",
+      "quellenliste_bestaetigt": true,
+      "umfang": [
+        "TEST-BANK-29B"
+      ],
+      "umfangsnachweis": {
+        "ref": "TEST-BUERO-29B",
+        "umfang": "Ausschließlich dieses Bankkonto im TEST-Profil und Zeitraum",
+        "rolle": "TEST-Buchhaltung"
+      },
+      "quelle": "TEST-BANK-29B",
+      "einzelmeldungen": [],
+      "unabhaengiger_monatsauszug": "TEST-M29b-Kontoauszug.csv",
+      "freigabebeleg": {
+        "ref": "TEST-FREIGABE-BANK-29B",
+        "rolle": "TEST-Buchhaltung",
+        "umfang": "TEST-BANK-29B",
+        "zeit": "2026-12-02T12:00:00+01:00"
+      }
+    }
+  ]
+}
