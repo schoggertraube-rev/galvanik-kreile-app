@@ -1,6 +1,6 @@
 "use client";
 import dynamic from 'next/dynamic';
-import {V45_TEXT,INVOICE_DELIVERY_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY,ORDER_STATION_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
+import {GERAET_ZUERST_COPY,V45_TEXT,INVOICE_DELIVERY_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY,ORDER_STATION_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
 import {MAIL_IMPORT_COPY,INTAKE_MAIL_ADDRESS_MISSING_COPY} from "@/ui/situationCatalog";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -68,7 +68,9 @@ function actionType(item: TodayItem): HandlungsArt { return item.urgency === "co
 function reminderLabel(value: string) { return `Aufgeschoben bis ${new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }).format(new Date(value))} · zählt weiter mit`; }
 function assignmentDeadline(value?: string) { return value ? `Frist ${new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeZone: "Europe/Berlin" }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`))}` : "bis erledigt"; }
 
-export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { model: OfficeHomeModel; ports: OfficeHomePorts; weekControl?:ReactNode }) {
+export function OfficeHomeClient({ model:initialModel, ports, weekControl, standVom }: { model: OfficeHomeModel; ports: OfficeHomePorts; weekControl?:ReactNode; standVom?:string }) {
+  const deviceStand = standVom !== undefined;
+  const pendingControl = deviceStand ? { disabled: true, "aria-busy": true } : {};
   const [polled,setPolled]=useState<{base:OfficeHomeModel;value:OfficeHomeModel}|null>(null);
   const model=polled?.base===initialModel?polled.value:initialModel;
   const openOrder = useOverlayStore((state) => state.openOrder);
@@ -105,7 +107,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
   const modelPoll=useRef<((changed?:boolean)=>Promise<void>)|null>(null);
   const [failedDetailRead,setFailedDetailRead]=useState<OfficeHomeModel|null>(null);
   useEffect(()=>{
-    if(!('dashboard'in initialModel)||!initialModel.modelRead||!initialModel.cacheLoginScope)return;
+    if(deviceStand||!('dashboard'in initialModel)||!initialModel.modelRead||!initialModel.cacheLoginScope)return;
     const scope=initialModel.cacheLoginScope,controller=new AbortController();
     const deferredReads=initialModel.modelRead.deferredReads===true;
     // A matching snapshot cannot stand in for details that the first view deferred.
@@ -145,7 +147,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
     window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
     if(initialModel.modelRead.pending)timer=setTimeout(()=>{void poll();},deferredReads?0:baseDelay);
     return ()=>{window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);stopped=true;controller.abort();if(timer)clearTimeout(timer);if(modelPoll.current===poll)modelPoll.current=null;};
-  },[initialModel]);
+  },[initialModel,deviceStand]);
   const refreshToday=()=>{if(modelPoll.current)void modelPoll.current(true);else router.refresh();};
   function finishCalendar() {
     setCalendarOpen(false);
@@ -176,14 +178,19 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
       setMailMessage("Die Mail konnte nicht sicher gelesen werden.");
     }
   };
-  const primary = (item: TodayItem) => { if(item.key.startsWith('source-order:')&&item.primaryActionLabel===TODAY_MODEL_COPY.reload){if(modelPoll.current)void modelPoll.current();else router.refresh();return;} if(item.invoiceMail){setInvoiceMail(item.invoiceMail);}else if((item.kind==='complaint'||item.kind==='task')&&item.target){const handled=!window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:item.target.screen,arg:item.target.arg}}));if(!handled)setMessage(item.kind==='task'?'Aufgabe konnte nicht geöffnet werden · sie bleibt gespeichert.':'Aktion konnte nicht geöffnet werden · Reklamation bleibt offen.');}else if (item.kind === "order" && item.orderId) { if(item.surfaceAssignments?.length) openOrder(item.orderId,"surface"); else openOrder(item.orderId); } else if (item.kind === "mail" && item.graphMessageId) void openMail(item.graphMessageId); else if (item.kind === "invoice" && item.invoiceId) openInvoice(item.invoiceId); else if (item.kind === "bundle" && item.bundleSurface) router.push(`/warendurchlauf?bundle=1&surface=${encodeURIComponent(item.bundleSurface)}`); };
+  const opensOriginal = (item: TodayItem) => !item.invoiceMail && (
+    (item.kind === "order" && Boolean(item.orderId) && !item.surfaceAssignments?.length &&
+      !(item.key.startsWith("source-order:") && item.primaryActionLabel === TODAY_MODEL_COPY.reload)) ||
+    (item.kind === "invoice" && Boolean(item.invoiceId))
+  );
+  const primary = (item: TodayItem) => { if (deviceStand && !opensOriginal(item)) return; if(item.key.startsWith('source-order:')&&item.primaryActionLabel===TODAY_MODEL_COPY.reload){if(modelPoll.current)void modelPoll.current();else router.refresh();return;} if(item.invoiceMail){setInvoiceMail(item.invoiceMail);}else if((item.kind==='complaint'||item.kind==='task')&&item.target){const handled=!window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:item.target.screen,arg:item.target.arg}}));if(!handled)setMessage(item.kind==='task'?'Aufgabe konnte nicht geöffnet werden · sie bleibt gespeichert.':'Aktion konnte nicht geöffnet werden · Reklamation bleibt offen.');}else if (item.kind === "order" && item.orderId) { if(item.surfaceAssignments?.length) openOrder(item.orderId,"surface"); else openOrder(item.orderId); } else if (item.kind === "mail" && item.graphMessageId) void openMail(item.graphMessageId); else if (item.kind === "invoice" && item.invoiceId) openInvoice(item.invoiceId); else if (item.kind === "bundle" && item.bundleSurface) router.push(`/warendurchlauf?bundle=1&surface=${encodeURIComponent(item.bundleSurface)}`); };
   const dashboardItems = model.kind === "data" || model.kind === "empty" || model.kind==='partial' ? model.dashboard.items : [];
   const keyboardItems = sortHandlungsEintraege(dashboardItems.filter((item) => item.field === "action" && !item.assignedToName && !delegated[item.key] && (filter === "alle" || actionType(item) === filter)).map((item) => ({ item, art: actionType(item), gedimmt: Boolean(item.snoozedUntil), termin: item.dueDate })));
   const keyboardSelection = useListenTastatur({
     anzahl: keyboardItems.length,
     aktiv: device === "desktop" && !calendarMounted && !later && !more && !customize && (model.kind === "data" || model.kind === "empty" || model.kind==='partial'),
     onHaupt: (index) => { const item = keyboardItems[index]?.item; if (item) primary(item); },
-    onSpaeter: (index) => { const item = keyboardItems[index]?.item; if (item) setLater(item); },
+    onSpaeter: (index) => { const item = keyboardItems[index]?.item; if (item && !deviceStand) setLater(item); },
   });
   if (model.kind === "no_areas") return <section data-testid="rolf-v11-home"><SeitenKopf titel="Der Tag" werkzeug={weekControl} /><Zustand art="leer" text="Noch keine Bereiche freigegeben" /></section>;
   if (model.kind === "denied" || model.kind === "error") return <section data-testid="rolf-v11-home"><SeitenKopf titel="Der Tag" /><Zustand art={model.kind === "error" ? "fehler" : "gesperrt"} text={model.kind === "error" ? "Aufträge konnten nicht geladen werden" : "Du kannst den Tagesbestand nicht öffnen."} aktion={model.kind === "error" ? { text: "Erneut laden", onClick: () => router.refresh() } : undefined} /></section>;
@@ -212,9 +219,9 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
     finally{request.busy=false;}
   };
   const entries = (field: TodayItem["field"]) => filtered.filter((item) => item.field === field).map((item) => { const assignment = delegated[item.key] ?? (item.assignedToName ? { name: item.assignedToName, version: item.assignmentVersion ?? item.orderVersion ?? 1, dueDate: item.dueDate } : null); return ({
-    key: item.key, art: actionType(item), id: item.kind === "order" ? item.title.split(" · ")[0] : undefined, titel: item.title, meta: item.snoozedUntil ? `${item.meta} · ${reminderLabel(item.snoozedUntil)}` : item.meta, gedimmt: Boolean(item.snoozedUntil || assignment), termin: item.dueDate, status: assignment ? { text: `bei ${assignment.name} · ${assignmentDeadline(assignment.dueDate)}`, ton: "info" as const, icon: "handoff" as const, aktion: { text: "Rückgängig", specId: "hbmehr.zuruckholen", onClick: () => void undoDelegation(item, assignment.version) } } : undefined,
-    aktionen: [{ text: primaryLabel(item), kurz: "Öffnen", icon: "open" as const, art: "primaer" as const, specId: item.kind === "order" ? "hbmehr.auftrag-offnen" : undefined, onClick: () => primary(item) }, ...(item.invoiceMail?[{text:INVOICE_DELIVERY_COPY.manualHandover,icon:"check" as const,onClick:()=>void confirmInvoiceHandover(item)}]:[]), { text: "Später", icon: "clock" as const, spaeter: true, onClick: () => setLater(item) }, ...(canDelegate && item.kind === "order" && model.dashboard.delegationTargets.length > 0 ? [{ text: "Weitere", icon: "more" as const, onClick: () => setMore(item) }] : [])],
-    onOeffnen: () => primary(item), onWeitere: () => setMore(item),
+    key: item.key, art: actionType(item), id: item.kind === "order" ? item.title.split(" · ")[0] : undefined, titel: item.title, meta: item.snoozedUntil ? `${item.meta} · ${reminderLabel(item.snoozedUntil)}` : item.meta, gedimmt: Boolean(item.snoozedUntil || assignment), termin: item.dueDate, status: assignment ? { text: `bei ${assignment.name} · ${assignmentDeadline(assignment.dueDate)}`, ton: "info" as const, icon: "handoff" as const, aktion: { text: "Rückgängig", disabled: deviceStand, specId: "hbmehr.zuruckholen", onClick: () => void undoDelegation(item, assignment.version) } } : undefined,
+    aktionen: [{ text: primaryLabel(item), disabled: deviceStand && !opensOriginal(item), kurz: "Öffnen", icon: "open" as const, art: "primaer" as const, specId: item.kind === "order" ? "hbmehr.auftrag-offnen" : undefined, onClick: () => primary(item) }, ...(item.invoiceMail?[{text:INVOICE_DELIVERY_COPY.manualHandover,disabled:deviceStand,icon:"check" as const,onClick:()=>void confirmInvoiceHandover(item)}]:[]), { text: "Später", icon: "clock" as const, spaeter: true, disabled: deviceStand, onClick: () => setLater(item) }, ...(canDelegate && item.kind === "order" && model.dashboard.delegationTargets.length > 0 ? [{ text: "Weitere", disabled: deviceStand, icon: "more" as const, onClick: () => setMore(item) }] : [])],
+    onOeffnen: () => primary(item), onWeitere: deviceStand ? undefined : () => setMore(item),
   }); });
   const saveReminder = async (mode: TodayReminderMode) => { if (!later) return; setBusy(true); const result = await ports.saveReminder({ itemKey: later.key, mode, dueDate: later.dueDate }); setBusy(false); if (result.code === "OK") { setMessage(result.message ?? "Erinnerung gespeichert"); setLater(null); refreshToday(); } else setMessage(result.message ?? "Erinnerung nicht gespeichert."); };
   const delegate = async (target: TodayDashboard["delegationTargets"][number]) => {
@@ -243,7 +250,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
   });
   const removeField = (field: TodayVisibleField) => setLayout((current) => current.filter((item) => item.field !== field).map((item, order) => ({ ...item, order })));
   const addField = (field: TodayVisibleField) => setLayout((current) => [...current, { field, column: model.dashboard.defaultLayout.find((item) => item.field === field)?.column ?? "left", order: current.length }]);
-  const partialMailState = <Hinweis ton="warn"><span>Mails nicht erreichbar · Zuordnen ohne Mails</span><Button data-spec-id="tag.erneut-laden" art="leise" icon="refresh" text="Erneut laden" onClick={() => router.refresh()} /></Hinweis>;
+  const partialMailState = <Hinweis ton="warn"><span>Mails nicht erreichbar · Zuordnen ohne Mails</span><Button data-spec-id="tag.erneut-laden" {...pendingControl} art="leise" icon="refresh" text="Erneut laden" onClick={() => router.refresh()} /></Hinweis>;
   const fieldCard = (item: TodayLayoutItem) => {
     const fieldEntries = entries(item.field);
     const hasCollectionNotices = item.field === "money" && collectionNotices.length > 0;
@@ -268,17 +275,18 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
   const daySchedule = canWorkOrders && model.dashboard.calendar && model.dashboard.orderSchedule ? <OfficeDaySchedule
     calendar={model.dashboard.calendar} schedule={model.dashboard.orderSchedule} orders={model.dashboard.orderActions?.rows ?? []}
     period={schedulePeriod} onPeriod={setSchedulePeriod}
-    onOpen={orderId=>openOrder(orderId)} onEdit={opener=>{setCalendarOpener(opener);setCalendarOpen(true);}} /> : null;
+    onOpen={orderId=>openOrder(orderId)} deviceStand={deviceStand} onEdit={opener=>{setCalendarOpener(opener);setCalendarOpen(true);}} /> : null;
   const visibleLayout = activeLayout.filter(item => customize || fieldHasContent(item.field) || (item.field === 'assign' && outlookMessage));
   const [firstMobileField, ...remainingMobileFields] = visibleLayout;
 
-  return <section data-testid="rolf-v11-home" data-spec-id="tag">
-    {model.kind==='partial'?<Hinweis ton="warn">{PAGE_READ_COPY.partial}<Button art="leise" icon="refresh" text={PAGE_READ_COPY.reload} onClick={()=>router.refresh()}/></Hinweis>:null}
-    <IntakeDraftList readDrafts={readHomeIntakeDrafts} discardDraft={discardIntakeDraftAction} />
+  return <section data-testid="rolf-v11-home" data-spec-id="tag" aria-busy={deviceStand || undefined}>
+    {standVom !== undefined && <p role="status">{GERAET_ZUERST_COPY.stand(preparedClock.format(new Date(standVom)))}</p>}
+    {!deviceStand && model.kind==='partial'?<Hinweis ton="warn">{PAGE_READ_COPY.partial}<Button art="leise" icon="refresh" text={PAGE_READ_COPY.reload} onClick={()=>router.refresh()}/></Hinweis>:null}
+    {!deviceStand && <IntakeDraftList readDrafts={readHomeIntakeDrafts} discardDraft={discardIntakeDraftAction} />}
     <SeitenKopf titel="Der Tag" werkzeug={weekControl} />
     {model.dashboard.invoiceSheet&&model.dashboard.invoiceMoney&&model.dashboard.calendar&&
       <OfficeInvoiceControl key={model.cacheLoginScope} sheet={model.dashboard.invoiceSheet} money={model.dashboard.invoiceMoney}
-        today={model.dashboard.calendar.today} onReload={refreshToday} onOpenInvoice={openInvoice}/>}
+        today={model.dashboard.calendar.today} deviceStand={deviceStand} onReload={refreshToday} onOpenInvoice={openInvoice}/>}
     {model.dashboard.items.length ? <Lageleiste zaehler={counts} filter={filter} onFilter={setFilter} gesund={[]} /> : null}
     {outlookMessage && !activeLayout.some((item) => item.field === "assign") ? partialMailState : null}
     {waitingForDetails && (failedDetailRead===initialModel
@@ -298,9 +306,9 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl }: { m
         {daySchedule}
         {remainingMobileFields.map(fieldCard)}
       </>}
-      {device !== "desktop" && (canStartOrder || canWorkOrders) ? <div className="kr-schnellleiste">{canStartOrder ? <Button art="primaer" icon="inbox" text="Neu erfassen" onClick={() => requestGlobalCreate("DIRECT_INTAKE")} /> : null}{canWorkOrders ? <Button icon="truck" text="Ware raus" onClick={() => router.push("/orders?station=fertig")} /> : null}</div> : null}
+      {device !== "desktop" && (canStartOrder || canWorkOrders) ? <div className="kr-schnellleiste">{canStartOrder ? <Button {...pendingControl} art="primaer" icon="inbox" text="Neu erfassen" onClick={() => requestGlobalCreate("DIRECT_INTAKE")} /> : null}{canWorkOrders ? <Button {...pendingControl} icon="truck" text="Ware raus" onClick={() => router.push("/orders?station=fertig")} /> : null}</div> : null}
     </div>}
-    <OfficeOwnNotes key={model.cacheLoginScope} loginScope={model.cacheLoginScope}/>
+    {!deviceStand && <OfficeOwnNotes key={model.cacheLoginScope} loginScope={model.cacheLoginScope}/>}
     {later ? <Dialog titel="Später erinnern" icon="clock" groesse="schmal" onSchliessen={() => setLater(null)}><div className="kr-stapel">{deriveTodayReminder("afternoon", later.dueDate) ? <Button data-spec-id="spaeter.heute-nachmittag" text="heute Nachmittag" icon="clock" disabled={busy} onClick={() => void saveReminder("afternoon")} /> : null}{deriveTodayReminder("tomorrow", later.dueDate) ? <Button data-spec-id="spaeter.morgen-fruh" text="morgen früh" icon="clock" disabled={busy} onClick={() => void saveReminder("tomorrow")} /> : null}{deriveTodayReminder("after_due", later.dueDate) ? <Button data-spec-id="spaeter.nach-dem-termin" text="nach dem Termin" icon="clock" disabled={busy} onClick={() => void saveReminder("after_due")} /> : null}<Button data-spec-id="spaeter.schliessen" art="leise" text="Schließen" onClick={() => setLater(null)} />{message ? <Hinweis ton="warn">{message}</Hinweis> : null}</div></Dialog> : null}
     {invoiceMail?<Dialog titel={V45_TEXT.out$action$unsent({invoice:invoiceMail.number,name:invoiceMail.customerName})} icon="mail" groesse="breit" onSchliessen={()=>setInvoiceMail(null)}><CommunicationPanel key={invoiceMail.documentId} targetType="CUSTOMER" targetId={invoiceMail.customerId} invoiceOriginal={invoiceMail}/></Dialog>:null}
     {calendarMounted ? <GlasDialog offen={calendarOpen&&canWorkOrders} titel={TODAY_PLAN_COPY.calendarTitle}
