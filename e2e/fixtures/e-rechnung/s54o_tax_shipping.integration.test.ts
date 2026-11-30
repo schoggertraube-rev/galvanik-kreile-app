@@ -18,8 +18,8 @@ import {readInvoiceVat} from '@/modules/accounting/public';
 
 beforeAll(async()=>{
  const url=process.env.DATABASE_URL;if(!url||url!==process.env.H18_EXPECTED_DATABASE_URL||new URL(url).hostname!=='127.0.0.1')throw Error('TEST_S54O_LOOPBACK_REQUIRED');
- await sql`INSERT INTO public.company_settings(id,tenant_id,company_name,street,zip,city,country,iban,bic,bank_name,tax_id,invoice_vat_rate_basis_points,invoice_payment_term_days,versand_pauschale_netto_cents)
- VALUES(${randomUUID()}::uuid,${tenant},'TEST S54o Hybrid','TEST Weg 1','70176','Stuttgart','Deutschland','DE02120300000000202051','BYLADEM1001','TEST Bank','DE123456789',1900,14,1000)`;
+ await sql`INSERT INTO public.company_settings(id,tenant_id,company_name,street,zip,city,country,iban,bic,bank_name,tax_id,invoice_vat_rate_basis_points,invoice_payment_term_days,versand_pauschale_netto_cents,mehrarbeit_spielraum_basispunkte)
+ VALUES(${randomUUID()}::uuid,${tenant},'TEST S54o Hybrid','TEST Weg 1','70176','Stuttgart','Deutschland','DE02120300000000202051','BYLADEM1001','TEST Bank','DE123456789',1900,14,1000,1500)`;
 });
 
 it.each([false,true])('S54o A2/A4: mixed rates plus real extra work and shipping, reverseCharge=%s',async reverseCharge=>{
