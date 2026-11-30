@@ -1,25 +1,26 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCustomerDb, getCustomersDb } from "@/app/actions/customers.actions";
+import { customersRepository } from "@/lib/repositories/customersRepository";
 
-const db = { insert: vi.fn(), update: vi.fn(), select: vi.fn() };
-const checkAppAuth = vi.fn();
-const resolveAuthorization = vi.fn();
-const hasAuthorizationArea = vi.fn();
-const createId = vi.fn();
-const revalidatePath = vi.fn();
-const safeParse = vi.fn();
+const { db, checkAppAuth, resolveAuthorization, hasAuthorizationArea, createId, revalidatePath, safeParse } = vi.hoisted(() => ({
+  db: { insert: vi.fn(), update: vi.fn(), select: vi.fn() },
+  checkAppAuth: vi.fn(),
+  resolveAuthorization: vi.fn(),
+  hasAuthorizationArea: vi.fn(),
+  createId: vi.fn(),
+  revalidatePath: vi.fn(),
+  safeParse: vi.fn(),
+}));
 
 vi.mock("@/db", () => ({ db }));
-vi.mock("@/db/schema", () => ({ customers: {} }));
-vi.mock("drizzle-orm", () => ({ and: vi.fn(), eq: vi.fn(), ilike: vi.fn(), or: vi.fn(), sql: vi.fn() }));
 vi.mock("@/lib/server/authHelper", () => ({ checkAppAuth }));
 vi.mock("@/lib/server/authBootstrap", () => ({ readCacheLoginScope: vi.fn(async () => undefined) }));
 vi.mock("@/lib/server/customerSummaryRead", () => ({
   readCustomerListSignals: vi.fn(),
   readCustomerSummary: vi.fn(),
 }));
-vi.mock("@/modules/eingang/server-public", () => ({ openIntakePredicate: vi.fn() }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization,
   hasAuthorizationArea,
@@ -53,7 +54,6 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
       data: { tenantId: "synthetic-tenant", role: "meister", areas: ["auftraege"] },
     });
     hasAuthorizationArea.mockReturnValue(false);
-    const { getCustomersDb } = await import("@/app/actions/customers.actions");
 
     await expect(getCustomersDb()).resolves.toEqual({
       ok: false,
@@ -69,10 +69,6 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
   });
 
   it("sperrt die Kundenerstellung und die alten Repository-Schreibwege ohne Datenbankzugriff", async () => {
-    const [{ createCustomerDb }, { customersRepository }] = await Promise.all([
-      import("@/app/actions/customers.actions"),
-      import("@/lib/repositories/customersRepository"),
-    ]);
     await expect(createCustomerDb({ name: "Max Mustermann", email: "max@example.test" })).resolves.toEqual(createDenial);
     await expect(customersRepository.create({ name: "Max Mustermann", type: "business" })).rejects.toThrow(createDenial.message);
     await expect(customersRepository.updateCustomer("customer-2", { name: "Erika Musterfrau" })).rejects.toThrow(updateDenial.message);
