@@ -35,9 +35,4 @@ export const ordersRepository = {
     }
     return result.data as unknown as Order[];
   },
-
-  async create(data: Omit<Order, "id" | "orderNumber" | "status" | "risk"> & { id?: string }): Promise<Order> {
-    void data;
-    throw new Error("NOT_AVAILABLE: Auftragserstellung benötigt den W3-Command-Vertrag.");
-  },
 };
