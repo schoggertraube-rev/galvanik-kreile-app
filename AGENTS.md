@@ -28,4 +28,8 @@ Keine Skills oder Unteragenten für Planung und Prüfung. Unteragenten nur zum L
 
 Modulgrenzen: Andere Module nur über `src/modules/<fach>/public.ts` und Lese-Ports ansprechen. Die Modul-Gates in CI gelten.
 
+**Git-Bote:** Direkte Git-Schreibbefehle sind in Folgeläufen zulässig, wenn das Laufprofil Schreibzugriff im bestehenden 02_app und im tatsächlichen Git-Verzeichnis für Index- und Ref-Locks gewährt (BAULOG.md, 28.11., 18:47). Bis dahin den Haupt-Git-Boten nutzen. Lass Git-Rechte und Lockdateien unangetastet.
+
+**CI:** Vor einer CI-Frage `node scripts/roter-schritt.mjs <Run-ID>` ausführen.
+
 Modulnähte: docs/project/linie/ARCHITEKTUR_MODULE_PATH1.md bleibt ausschließlich für die bestehenden Modul-Gates maßgeblich.

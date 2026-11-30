@@ -84,14 +84,45 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+  native-scope:
+    needs: berlin-clock
+    if: needs.berlin-clock.outputs.run == 'yes'
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.paths.outputs.required }}
+    steps:
+      - uses: actions/checkout@v6
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'voll-pruefen')
+        with:
+          fetch-depth: 0
+      - name: Check native replay paths
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FULL_REPLAY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'voll-pruefen') }}
+        run: |
+          required=true
+          if [ "$FULL_REPLAY" != true ]; then
+            if git diff --quiet "$BASE_SHA...$HEAD_SHA" -- src/lib/server src/app/actions \
+              ':(glob)src/modules/**/server/**' supabase/migrations e2e/fixtures src/test \
+              .github/workflows/agentur-gate.yml scripts/run-acceptance-tests.mjs; then
+              required=false
+            else
+              status=$?
+              test "$status" -eq 1 || exit "$status"
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   h16-native:
     name: h16-native (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [bulk, isolated]
-    needs: berlin-clock
-    if: needs.berlin-clock.outputs.run == 'yes' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'voll-pruefen'))
+        part: [bulk-1, bulk-2, bulk-3, isolated]
+    needs: native-scope
+    if: needs.native-scope.outputs.required == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -106,8 +137,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Restore Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-h16-chromium-${{ hashFiles('package-lock.json') }}
+
       - name: Install Chromium for native browser acceptance
         run: npx playwright install --with-deps chromium
+
+      - name: Restore Supabase images
+        id: supabase-images
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/h16-supabase-images.tar.gz
+          key: ${{ runner.os }}-${{ runner.arch }}-h16-supabase-${{ hashFiles('package-lock.json', 'supabase/config.toml') }}
+
+      - name: Load Supabase images from cache
+        if: steps.supabase-images.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: docker load --input "$RUNNER_TEMP/h16-supabase-images.tar.gz"
 
       - name: Replay every migration on an empty local database
         run: |
@@ -115,8 +164,22 @@ jobs:
           for i in 1 2 3; do ./node_modules/.bin/supabase start && break; ./node_modules/.bin/supabase stop --no-backup || true; ss -ltnp | grep -E ':5432[0-9]' || true; sleep 10; test "$i" -lt 3 || exit 1; done
           ./node_modules/.bin/supabase db reset --local --no-seed
 
+      - name: Pack downloaded Supabase images for the cache
+        if: steps.supabase-images.outputs.cache-hit != 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mapfile -t images < <(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '(^|/)supabase/.*:[^<]+$')
+          if [ "${#images[@]}" -gt 0 ]; then
+            archive="$RUNNER_TEMP/h16-supabase-images.tar.gz"
+            if ! docker save "${images[@]}" | gzip -1 > "$archive"; then
+              rm -f -- "$archive"
+              exit 1
+            fi
+          fi
+
       - name: Run the named H12 F0/F2 SQL contracts
-        if: matrix.part == 'bulk'
+        if: matrix.part == 'bulk-1'
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
@@ -124,7 +187,7 @@ jobs:
           npm run quality:f0-f2-schema:selftest
 
       - name: H18 real Server Actions against replay DB
-        if: matrix.part == 'bulk'
+        if: matrix.part == 'bulk-1'
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           H18_EXPECTED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -137,7 +200,12 @@ jobs:
           H18_EXPECTED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           SUPABASE_SERVICE_ROLE_KEY: ""
           KREILE_ACCEPTANCE_LOCAL_STORAGE: "1"
-        run: node scripts/run-acceptance-tests.mjs --${{ matrix.part }}-only
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            bulk-*) node scripts/run-acceptance-tests.mjs --bulk-only "--shard=${PART#bulk-}/3" ;;
+            isolated) node scripts/run-acceptance-tests.mjs --isolated-only ;;
+          esac
 
       - name: Stop local database
         if: always()
@@ -192,15 +260,19 @@ jobs:
 
   h16-schema:
     name: h16-schema
-    needs: [berlin-clock, h16-native, h16-generated]
-    if: always() && !cancelled() && needs.berlin-clock.outputs.run == 'yes' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'voll-pruefen'))
+    needs: [berlin-clock, native-scope, h16-native, h16-generated]
+    if: always() && !cancelled() && (github.event_name == 'pull_request' || needs.berlin-clock.outputs.run == 'yes')
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - name: Require both complete replay suites
+      - name: Require the applicable replay suites
         env:
+          SCOPE_RESULT: ${{ needs.native-scope.result }}
+          NATIVE_REQUIRED: ${{ needs.native-scope.outputs.required }}
+          GENERATED_REQUIRED: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'voll-pruefen') }}
           NATIVE_RESULT: ${{ needs.h16-native.result }}
           GENERATED_RESULT: ${{ needs.h16-generated.result }}
         run: |
-          test "$NATIVE_RESULT" = success
-          test "$GENERATED_RESULT" = success
+          test "$SCOPE_RESULT" = success
+          if [ "$NATIVE_REQUIRED" = true ]; then test "$NATIVE_RESULT" = success; fi
+          if [ "$GENERATED_REQUIRED" = true ]; then test "$GENERATED_RESULT" = success; fi

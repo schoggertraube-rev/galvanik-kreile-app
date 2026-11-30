@@ -21,6 +21,8 @@ if(databaseUrl===childEnvironment.H18_EXPECTED_DATABASE_URL&&isLocalReplayStorag
 const started=Date.now();
 let failed=false;
 if(process.argv.includes('--bulk-only')&&process.argv.includes('--isolated-only'))throw Error('ACCEPTANCE_PARTITION_FLAGS_CONFLICT');
+const shard=process.argv.find(arg=>arg.startsWith('--shard='));
+if(shard&&!process.argv.includes('--bulk-only'))throw Error('ACCEPTANCE_SHARD_REQUIRES_BULK_ONLY');
 function execute(args,capture=false){
  const result=spawnSync(process.execPath,[cli,...args],{stdio:capture?['ignore','pipe','pipe']:'inherit',encoding:'utf8',maxBuffer:16*1024*1024,env:childEnvironment});
  if(result.error)throw result.error;
@@ -29,7 +31,7 @@ function execute(args,capture=false){
 }
 const escape=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 if(!process.argv.includes('--isolated-only')){
- try{execute(['run','src/test/acceptance/','src/modules/takt/server/__tests__/laeufe.integration.test.ts',...isolated.flatMap(file=>['--exclude',file]),...flags]);}catch(error){failed=true;console.error(error.message);}
+ try{execute(['run','src/test/acceptance/','src/modules/takt/server/__tests__/laeufe.integration.test.ts',...isolated.flatMap(file=>['--exclude',file]),...flags,...(shard?[shard]:[])]);}catch(error){failed=true;console.error(error.message);}
 }
 if(!process.argv.includes('--bulk-only'))for(const file of isolated){
  const rows=JSON.parse(execute(['list',file,'--json'],true));
