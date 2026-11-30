@@ -1,5 +1,14 @@
 [
   {
+    "datum": "2026-11-30",
+    "pr": 424,
+    "seite": "kunden",
+    "ziel": "/customers",
+    "punkte": [
+      "Wenn beim Speichern die Verbindung abbricht, bleiben deine Kundeneingaben erhalten. Du kannst sie erneut speichern."
+    ]
+  },
+  {
     "datum": "2026-11-29",
     "pr": 405,
     "seite": "rechnungen",
