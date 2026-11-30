@@ -1,0 +1,4 @@
+satz,referenz,buchungstag,valuta,betrag_eur,verwendung
+Anfang,DEZ-O,2026-12-01,,1257.00,Vortagesstand
+Umsatz,TEST-B5,2026-12-01,2026-12-01,-55.00,Erstattung TEST-AUS-1
+Ende,DEZ-E,2026-12-01,,1202.00,Stand nach dieser Bewegung
