@@ -10,7 +10,7 @@ import { reportProtocolClientError } from '@/modules/logging/public';
 import { OfficeHomeClient, type OfficeHomePorts } from './OfficeHomeClient';
 
 export function TodayDeviceFirst({ ports, children }: { ports: OfficeHomePorts; children: ReactNode }) {
-  const { offlineScope, offline24h, role, hasArea } = usePermissions();
+  const { offlineScope, offline24h, role, loading, hasArea } = usePermissions();
   const [stand, setStand] = useState<{
     scope: string; login: string; serverReadAt: string; dashboard: TodayDashboard;
   } | null>(null);
@@ -30,7 +30,10 @@ export function TodayDeviceFirst({ ports, children }: { ports: OfficeHomePorts; 
     return () => { active = false; };
   }, [offlineScope, offline24h]);
 
-  if (!stand || !offline24h || stand.scope !== offlineScope || stand.login !== readCacheScopeMarker() || !isAppRole(role)) return children;
+  if (!stand || loading || !offline24h || stand.scope !== offlineScope || stand.login !== readCacheScopeMarker() || !isAppRole(role)) return children;
+
+  // Der Server liefert invoiceMoney nur für einen Tagesstand mit Zahlungsrecht.
+  if (stand.dashboard.invoiceMoney && !hasArea('zahlungen')) return children;
 
   const canWorkOrders = hasArea('auftraege');
   return <OfficeHomeClient ports={ports} standVom={stand.serverReadAt} model={{

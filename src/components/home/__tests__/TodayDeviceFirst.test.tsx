@@ -1,16 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TodayDashboard } from '@/lib/server/todayDashboard';
+import type { AccessArea } from '@/lib/auth/authorizationContract';
 import { OfficeHomeClient, type OfficeHomeModel } from '../OfficeHomeClient';
 import { TodayDeviceFirst } from '../TodayDeviceFirst';
 import { Suspense, use } from 'react';
 
 const stubs = vi.hoisted(() => ({
   read: vi.fn(), report: vi.fn(), openOrder: vi.fn(), openInvoice: vi.fn(), listInbox: vi.fn(),
-  readDrafts: vi.fn(async () => ({ code: 'OK', drafts: [] })),
+  readDrafts: vi.fn(async () => ({ code: 'OK', drafts: [] })), canReadPayments: true,
 }));
 vi.mock('@/lib/auth/PermissionsContext', () => ({ usePermissions: () => ({
-  offlineScope: 'TEST-device', offline24h: true, role: 'meister', loading: false, hasArea: () => true,
+  offlineScope: 'TEST-device', offline24h: true, role: 'meister', loading: false,
+  hasArea: (area: AccessArea) => area !== 'zahlungen' || stubs.canReadPayments,
 }) }));
 vi.mock('@/lib/offline/cacheScopeMarker', () => ({ readCacheScopeMarker: () => 'TEST-login' }));
 vi.mock('@/lib/offline/devicePortRead', () => ({ readDevicePortResponse: stubs.read }));
@@ -51,7 +53,7 @@ async function renderDay(source: Promise<OfficeHomeModel>) {
   });
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); stubs.canReadPayments = true; });
 
 it('zeigt den Gerätestand während des Server-Streams mit gesperrten Befehlen und aktiven Originalen', async () => {
   stubs.read.mockResolvedValue({ code: 'OK', value: { port: 'today.u3', portVersion: 1, response: dashboard,
@@ -75,6 +77,25 @@ it('zeigt den Gerätestand während des Server-Streams mit gesperrten Befehlen u
   expect(screen.getByRole('button', { name: 'Oberfläche zuordnen' })).toBeEnabled();
   expect(screen.queryByText('Stand 14:05 · holt den neuen Stand')).toBeNull();
   expect(stubs.read).toHaveBeenCalledWith('TEST-device', true, { port: 'today.u3', objectId: 'today' });
+});
+
+it('blendet den gespeicherten Tagesstand bei entzogenen Zahlungsrechten im selben Login aus', async () => {
+  const stored: TodayDashboard = { ...dashboard,
+    calendar: { readStartedAt: '2026-11-30T13:05:00Z', today: '2026-11-30', throughDate: '2026-12-07' },
+    invoiceMoney: { code: 'OK', openCount: 1, openCents: 48000, overdueCount: 0, overdueCents: 0,
+      today: 0, upcoming: 0, sources: [] },
+    invoiceSheet: { rows: [], incomplete: false },
+  };
+  stubs.read.mockResolvedValue({ code: 'OK', value: { port: 'today.u3', response: stored,
+    sourceLoginScope: 'TEST-login', serverReadAt: '2026-11-30T13:05:00Z' } });
+  const view = render(placeholder);
+  expect(await screen.findByRole('button', { name: 'Offene Rechnungen' })).toBeVisible();
+
+  stubs.canReadPayments = false;
+  view.rerender(<TodayDeviceFirst ports={ports}><div data-testid="today-primary-loading"/></TodayDeviceFirst>);
+  expect(screen.getByTestId('today-primary-loading')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Offene Rechnungen' })).not.toBeInTheDocument();
+  expect(stubs.read).toHaveBeenCalledTimes(1);
 });
 
 it.each(['EMPTY', 'STALE', 'DISABLED'])('zeigt bei %s den bisherigen Ladezustand', async code => {
