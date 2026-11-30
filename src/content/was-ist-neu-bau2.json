@@ -1,5 +1,14 @@
 [
   {
+    "datum": "2026-12-01",
+    "pr": 434,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Eine bereits geladene Auftragskarte öffnet mit dem Stand auf deinem Gerät. Sobald der aktuelle Stand da ist, gibt die Karte die verfügbaren Aktionen wieder frei."
+    ]
+  },
+  {
     "datum": "2026-11-30",
     "pr": 432,
     "seite": "kunden",
