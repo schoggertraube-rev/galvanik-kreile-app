@@ -99,7 +99,7 @@ export function QuoteCard({quoteId,ports,onClose,onCustomer,onOrder,onGoods,Mail
  useEffect(()=>{
   let active=true;
   void Promise.resolve().then(()=>{if(active)void load();});
-  return()=>{active=false;readSequence.current++;};
+  return()=>{active=false;readSequence.current+=1;};
  },[load]);
  useEffect(()=>{
   if(!readOnly)return;
