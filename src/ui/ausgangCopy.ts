@@ -28,7 +28,7 @@ export const DISPATCH_BOARD_COPY = {
 export const MANUAL_SHIPPING_FIELDS={name:'Name / Firma',street:'Straße',houseNumber:'Hausnummer',zipCode:'PLZ',city:'Ort',country:'Land',phone:'Telefon',email:'E-Mail',reference:'Referenz'} as const;
 export const MANUAL_SHIPPING_HANDOVER_LABEL='Paket mit manuell übernommener Sendungsnummer übergeben';
 export const GOODS_OUT_DIALOG_COPY = {
-  paymentMissing: 'Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.',
+  paymentMissing: 'Zahlung fehlt · Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.',
   handoverModeMissing: 'Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.',
 } as const;
 export const MANUAL_SHIPPING_DIALOG_COPY = {

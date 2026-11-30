@@ -334,6 +334,7 @@ describe("Orders V1.1 one-surface truth", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" }).at(-1)!);
     const dialog = screen.getByRole("dialog", { name: "Warenausgang" });
     expect(dialog).toHaveTextContent("Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.");
+    expect(dialog).toHaveTextContent("Zahlung fehlt");
     expect(dialog).toHaveTextContent("Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.");
   });
 
