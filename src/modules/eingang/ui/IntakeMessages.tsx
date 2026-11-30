@@ -1,9 +1,10 @@
 'use client';
-import {MAIL_IMPORT_COPY} from '@/ui/situationCatalog';
+import {GERAET_ZUERST_COPY,MAIL_IMPORT_COPY} from '@/ui/situationCatalog';
 import {ACTOR_COPY} from '@/ui/situationCatalog';
 import {ORDER_HANDOVER_COPY} from '@/ui/situationCatalog';
 import {useCallback,useEffect,useMemo,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
+import {readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {Button,Dialog,Hinweis,Icon,KrApp,useKrGeraet} from '@/ui/kr';
 import {MESSAGE_FILTERS,INTAKE_CHANGED_EVENT,messageGroupId,messageTone,type MessageFilter,type IntakeMessage,type IntakeMessagesPorts,type IntakeMessagesResult,type IntakeHandoverRequest} from '../messageContract';
 import {concernOptions,type ConcernOption} from '../concernMenuContract';
@@ -20,21 +21,48 @@ const CONCERN_FILTERS=[['reklamation','Rekla'],['kv_anfrage','KV'],['nachfrage',
 function time(at:string){return new Intl.DateTimeFormat('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(at));}
 function open(ziel:string,arg:string,extra:Record<string,unknown>={}){return window.dispatchEvent(new CustomEvent('kreile:oeffne',{detail:{ziel,arg,...extra},cancelable:true}));}
 type Group={id:string;name:string;rows:IntakeMessage[];open:number;tone:ReturnType<typeof messageTone>;at:string;unassigned:boolean};
+type DeviceList={code:'DEVICE';serverReadAt:string;messages:Array<{id:string;sender:string|null;subject:string|null;at:string|null;read:boolean|null}>};
+type ReadList=(filter:MessageFilter,showDevice:(value:DeviceList)=>void)=>Promise<IntakeMessagesResult|DeviceList>;
+const deviceTime=new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Berlin'});
 
 /** The same conversation component is used by the route and the existing navigation bus. */
-export function IntakeMessages({ports,initialGroup,onClose}:{ports:IntakeMessagesPorts;initialGroup?:string;onClose?:()=>void}){
+export function IntakeMessages({ports,initialGroup,onClose,readList}:{ports:IntakeMessagesPorts;initialGroup?:string;onClose?:()=>void;readList?:ReadList}){
  const[handoverChoice,setHandoverChoice]=useState<{request:IntakeHandoverRequest;choices:Array<{id:string;number:string|null;version:number}>}|null>(null);
  const [tab,setTab]=useState<'mail'|'concerns'>('mail');
  const changeTab=(next:'mail'|'concerns')=>setTab(next);
  const [filter,setFilter]=useState<MessageFilter>(initialGroup?'alle':'offen'),[concernFilter,setConcernFilter]=useState<string|null>(null),[result,setResult]=useState<Extract<IntakeMessagesResult,{code:'OK'}>|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState<string|null>(null),[selected,setSelected]=useState<string|null>(initialGroup??null),[menu,setMenu]=useState<{id:string;x:number;y:number}|null>(null),[busy,setBusy]=useState(false),[toast,setToast]=useState<string|null>(null),[retry,setRetry]=useState<(()=>void)|null>(null),[reopening,setReopening]=useState<IntakeMessage|null>(null),[reason,setReason]=useState('');
  const effectiveFilter:MessageFilter=tab==='concerns'?'alle':filter;
+ const [deviceList,setDeviceList]=useState<{reader:ReadList;value:DeviceList}|null>(null);
+ const preview=deviceList?.reader===readList&&tab==='mail'&&filter==='offen'&&!concernFilter?deviceList?.value:null;
  const device=useKrGeraet(),inFlight=useRef(false),keys=useRef(new Map<string,string>()),longPress=useRef<ReturnType<typeof setTimeout>|null>(null),requestId=useRef(0);
  const[assignments,setAssignments]=useState<Record<string,{version:number;result:AssignmentReadResult}>>({}),assignmentRequests=useRef(new Set<string>());
  const[reopenInvalid,setReopenInvalid]=useState(false),[writeError,setWriteError]=useState<string|null>(null);
  const key=(operation:string,row:IntakeMessage)=>{const id=operation+':'+row.id+':'+row.version;if(!keys.current.has(id))keys.current.set(id,crypto.randomUUID());return keys.current.get(id)!;};
- const load=useCallback(async(signal?:AbortSignal)=>{const request=++requestId.current;setLoading(true);setError(null);try{const read=await ports.list(effectiveFilter);if(request!==requestId.current||signal?.aborted)return;if(read.code!=='OK'){setError(read.message);return;}setResult(read);}catch(failure){console.error('[INTAKE_MESSAGES_UI_READ_FAILED]',failure);if(request===requestId.current&&!signal?.aborted)setError('Nachrichten konnten nicht geladen werden · Code: INTAKE_MESSAGES_UI_READ_FAILED.');}finally{if(request===requestId.current&&!signal?.aborted)setLoading(false);}},[ports,effectiveFilter]);
+ const load=useCallback(async(signal?:AbortSignal)=>{
+  const request=++requestId.current;
+  const isCurrent=()=>request===requestId.current&&!signal?.aborted;
+  setLoading(true);setError(null);
+  const showDevice=(value:DeviceList)=>{if(readList&&isCurrent()){setResult(null);setDeviceList({reader:readList,value});}};
+  try{
+   const read=await (readList&&effectiveFilter==='offen'?readList(effectiveFilter,showDevice):ports.list(effectiveFilter));
+   if(!isCurrent())return;
+   if(read.code==='DEVICE'){showDevice(read);return;}
+   setDeviceList(null);
+   if(read.code!=='OK'){
+    if(read.code==='FORBIDDEN'||read.code==='UNAUTHENTICATED')setResult(null);
+    setError(read.message);return;
+   }
+   setResult(read);
+  }catch(failure){
+   console.error('[INTAKE_MESSAGES_UI_READ_FAILED]',failure);
+   if(isCurrent()){setDeviceList(null);setError('Nachrichten konnten nicht geladen werden · Code: INTAKE_MESSAGES_UI_READ_FAILED.');}
+  }finally{if(isCurrent())setLoading(false);}
+ },[ports,readList,effectiveFilter]);
  useEffect(()=>{const controller=new AbortController(),timer=setTimeout(()=>void load(controller.signal),0);return()=>{clearTimeout(timer);controller.abort();};},[load]);
  useEffect(()=>{const changed=()=>void load();window.addEventListener(INTAKE_CHANGED_EVENT,changed);return()=>window.removeEventListener(INTAKE_CHANGED_EVENT,changed);},[load]);
+ useEffect(()=>{
+  if(preview)return subscribeServerReachability(()=>{if(readServerReachability())void load();});
+ },[preview,load]);
  useEffect(()=>{return()=>{if(longPress.current)clearTimeout(longPress.current);};},[]);
  const groups=useMemo(()=>{
   const map=new Map<string,Group>(),rank={rot:0,orange:1,navy:2,gruen:3};
@@ -128,10 +156,17 @@ export function IntakeMessages({ports,initialGroup,onClose}:{ports:IntakeMessage
   {tab==='mail'?<div data-spec-id="nachrichten.filter" className="ev-g-knoepfe" role="group" aria-label="Anliegenfilter">{counts.filter(value=>value.count>0).map(value=><Button key={value.id} data-spec-id={'nachrichten.filter.'+value.id} aria-label={value.label} art={concernFilter===value.id?'erledigen':'leise'} style={concernFilter===value.id?ACTIVE_FILTER_STYLE:undefined} text={value.label+' '+value.count} aria-pressed={concernFilter===value.id} onClick={()=>{setConcernFilter(current=>current===value.id?null:value.id);setSelected(null);}}/>)}</div>:null}</header>
   <div role="tablist" aria-label="Nachrichtenansicht" className={concernStyles.tabs}><button role="tab" aria-selected={tab==='mail'} onClick={()=>changeTab('mail')}>Mailansicht</button><button role="tab" aria-selected={tab==='concerns'} onClick={()=>changeTab('concerns')}>Anliegen</button></div>
   {tab==='concerns'&&result?<IntakeConcernsPanel messages={result.messages} canCreateQuote={result.areas.includes('preise')&&result.areas.includes('eingang')} onMessage={row=>{setTab('mail');setSelected(messageGroupId(row));setFilter('alle');}} onQuote={id=>open('kv',id)} onPrepareQuote={row=>open('kv-vorbereiten','',{sourceItemId:row.id})}/>:null}
-  {toast?<div role="status" className="kr-toast">{toast}</div>:null}{loading?<p role="status">Nachrichten werden geladen …</p>:null}
+  {toast?<div role="status" className="kr-toast">{toast}</div>:null}{loading&&!preview?<p role="status">Nachrichten werden geladen …</p>:null}
   {visibleError?<div role="status" aria-live="polite" data-spec-id="nachrichten.zustand.fehler"><Hinweis ton="warn">{visibleError}</Hinweis><Button data-spec-id="nachrichten.erneut" text={retry?'Erneut':'Erneut laden'} disabled={busy} onClick={()=>{setWriteError(null);if(retry)retry();else void load();}}/>{writeError?<Button text="Schließen" disabled={busy} onClick={()=>{setWriteError(null);setRetry(null);}}/>:null}</div>:null}
-  {tab==='mail'&&!loading&&!visibleError&&!visible.length?<div data-spec-id="nachrichten.zustand.leer"><p>Alles erledigt · keine offenen Nachrichten</p><Button data-spec-id="nachrichten.alle-zeigen" text="Alle zeigen" onClick={()=>{setFilter('alle');setConcernFilter(null);}}/></div>:null}
-  {tab==='mail'?<div className="ev-nachrichten"><div className="ev-nlinks ev-nliste">{visible.map(group=><button type="button" key={group.id} data-spec-id="nachrichten.gruppe" className={'ev-ngruppe ev-ngruppe--'+group.tone+(current?.id===group.id?' ev-ngruppe--an':'')} onClick={()=>setSelected(group.id)}><span className="kr-avatar">{group.name.trim().slice(0,2).toUpperCase()}</span><span className="ev-ngruppe-t"><b>{group.name}</b><span className="ev-ngruppe-l">{group.rows.at(-1)?.subject??group.rows.at(-1)?.text??'Inhalt fehlt'}</span></span><span className="ev-ngruppe-r">{time(group.rows.at(-1)!.at)}<i className="ev-ngruppe-n">{group.open}</i></span></button>)}</div>{current&&(device!=='handy'||selected!==null)?<div className="ev-nrechts">{renderRows(current)}</div>:null}</div>:null}
+  {tab==='mail'&&!loading&&!preview&&!visibleError&&!visible.length?<div data-spec-id="nachrichten.zustand.leer"><p>Alles erledigt · keine offenen Nachrichten</p><Button data-spec-id="nachrichten.alle-zeigen" text="Alle zeigen" onClick={()=>{setFilter('alle');setConcernFilter(null);}}/></div>:null}
+  {preview?<p role="status">{GERAET_ZUERST_COPY.stand(deviceTime.format(new Date(preview.serverReadAt)))}</p>:null}
+  {tab==='mail'?<div className="ev-nachrichten"><div className="ev-nlinks ev-nliste">
+   {preview?preview.messages.map(row=><div key={row.id} className="ev-ngruppe" style={{cursor:'default'}}>
+    <span className={row.sender?'kr-avatar':undefined} aria-hidden="true">{row.sender?.trim().slice(0,2).toUpperCase()}</span>
+    <span className="ev-ngruppe-t"><b>{row.sender}</b><span className="ev-ngruppe-l">{row.subject}</span></span>
+    <span className="ev-ngruppe-r">{row.at?time(row.at):null}{row.read===null?null:<small>{GERAET_ZUERST_COPY.gelesen(row.read)}</small>}</span>
+   </div>):visible.map(group=><button type="button" key={group.id} data-spec-id="nachrichten.gruppe" className={'ev-ngruppe ev-ngruppe--'+group.tone+(current?.id===group.id?' ev-ngruppe--an':'')} onClick={()=>setSelected(group.id)}><span className="kr-avatar">{group.name.trim().slice(0,2).toUpperCase()}</span><span className="ev-ngruppe-t"><b>{group.name}</b><span className="ev-ngruppe-l">{group.rows.at(-1)?.subject??group.rows.at(-1)?.text??'Inhalt fehlt'}</span></span><span className="ev-ngruppe-r">{time(group.rows.at(-1)!.at)}<i className="ev-ngruppe-n">{group.open}</i></span></button>)}
+  </div>{!preview&&current&&(device!=='handy'||selected!==null)?<div className="ev-nrechts">{renderRows(current)}</div>:null}</div>:null}
   {menu&&menuMessage&&result?createPortal(<KrApp geraet={device} portal><ConcernMenu message={menuMessage} areas={result.areas} anchor={menu} busy={busy} error={visibleError} onSelect={option=>void choose(menuMessage,option)} onInfo={()=>void finish(menuMessage,'info')} onNoBusiness={()=>noBusiness(menuMessage)} onClose={()=>{setMenu(null);setError(null);setWriteError(null);setRetry(null);}}/></KrApp>,document.body):null}
   {handoverChoice?<Dialog titel={ORDER_HANDOVER_COPY.chooseOrder} onSchliessen={()=>{if(!busy)setHandoverChoice(null);}} meldung={visibleError?{ton:'fehler',text:visibleError}:null}>{handoverChoice.choices.map(choice=><Button key={choice.id} text={ORDER_HANDOVER_COPY.choose(choice.number??choice.id)} disabled={busy} onClick={()=>void runHandover({...handoverChoice.request,orderId:choice.id,expectedVersion:choice.version})}/>)}</Dialog>:null}
   {reopening?<Dialog titel="Wieder öffnen" onSchliessen={()=>{if(!busy){setReopening(null);setWriteError(null);setRetry(null);}}} meldung={visibleError?{ton:'fehler',text:visibleError}:null} fuss={<><Button text="Zurück" disabled={busy} onClick={()=>{setReopening(null);setWriteError(null);setRetry(null);}}/><Button data-spec-id="nachrichten.wieder-speichern" art="primaer" text={busy?'Wird gespeichert …':'Wieder öffnen'} disabled={busy} onClick={()=>{setWriteError(null);void reopen();}}/></>}><div data-spec-id="nachrichten.zustand.wieder"><label>Grund<input className="kr-input" data-spec-id="nachrichten.grund" aria-invalid={reopenInvalid} aria-describedby={reopenInvalid?'nachrichten.grund.fehler':undefined} minLength={3} maxLength={200} value={reason} onChange={event=>{setReason(event.target.value);setReopenInvalid(false);setError(null);}}/></label>{reopenInvalid?<span id="nachrichten.grund.fehler" data-spec-id="nachrichten.grund.fehler" role="alert">{visibleError}</span>:null}</div></Dialog>:null}

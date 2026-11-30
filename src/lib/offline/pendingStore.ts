@@ -220,6 +220,28 @@ export async function readPendingDeviceRead(scope:string,loginScope:string,gener
   tx.onabort=()=>{connection.close();reject(Error('OFFLINE_DEVICE_READ_ABORTED'));};
  });
 }
+export async function readPendingDeviceMessages(scope:string,loginScope:string,generation:number){
+ if(readCacheScopeMarker()!==loginScope)throw Error('OFFLINE_DEVICE_READ_STALE');
+ const connection=await database(scope);
+ try{
+  return await new Promise<{serverReadAt:string;rows:PendingDeviceRead[]}>((resolve,reject)=>{
+   const tx=connection.transaction([SHELL_STORE,DEVICE_STORE],'readonly');
+   const state=tx.objectStore(SHELL_STORE).get(shellKey(loginScope));
+   const store=tx.objectStore(DEVICE_STORE);
+   const stand=store.get(standKey(loginScope,generation));
+   const values=store.getAll(IDBKeyRange.bound([loginScope,generation,'message.u2'],[loginScope,generation,'message.u2',[]]));
+   tx.oncomplete=()=>{
+    const raw:unknown[]=values.result;
+    const rows=raw.filter(isDeviceRead);
+    if(readCacheScopeMarker()!==loginScope||!shellMetadata(state.result,loginScope)||state.result.scope!==loginScope||state.result.cacheGeneration!==generation){reject(Error('OFFLINE_DEVICE_READ_STALE'));return;}
+    if(!completeDeviceStand(stand.result,loginScope)||rows.length!==raw.length||rows.some(row=>row.port!=='message.u2'||row.sourceLoginScope!==loginScope)){reject(Error('OFFLINE_DEVICE_STAND_INCOMPLETE'));return;}
+    resolve({serverReadAt:stand.result.serverReadAt,rows});
+   };
+   tx.onabort=()=>reject(Error('OFFLINE_DEVICE_READ_ABORTED'));
+  });
+ }finally{connection.close();}
+}
+
 /** Completion provenance is technical metadata in the existing read store.
  * Queued originals and the scope/generation/time shell contract are untouched. */
 export async function readPendingDeviceStand(scope:string,loginScope:string):Promise<{code:'EMPTY';reason:'NO_SHELL'|'NO_COMPLETION'}|{code:'STALE'|'SOURCE_INCOMPLETE'}|{code:'OK';serverReadAt:string;cacheGeneration:number}>{

@@ -1,7 +1,7 @@
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {IntakeMessages} from '../ui/IntakeMessages';
-import type {IntakeMessagesPorts} from '../messageContract';
+import type {IntakeMessagesPorts,IntakeMessagesResult} from '../messageContract';
 import {IntakeConcernsPanel} from '../ui/IntakeConcernsPanel';
 import type {IntakeMessage} from '../messageContract';
 
@@ -20,6 +20,28 @@ it('does not turn an unbound quote request into an order when quote creation is 
  const onPrepareQuote=vi.fn();render(<IntakeConcernsPanel messages={[row('TEST-no-grant')]} canCreateQuote={false} onQuote={vi.fn()} onMessage={vi.fn()} onPrepareQuote={onPrepareQuote}/>);
  expect(screen.queryByRole('button',{name:'KV aus Nachricht öffnen'})).toBeNull();expect(onPrepareQuote).not.toHaveBeenCalled();
  expect(screen.getByRole('button',{name:'Nachricht öffnen'})).toBeEnabled();
+});
+
+it.each(['OK','FORBIDDEN'] as const)('zeigt den Gerätestand bis zur Serverantwort %s',async code=>{
+ const ports:IntakeMessagesPorts={list:vi.fn(),select:vi.fn(),finish:vi.fn(),reopen:vi.fn(),assignment:{read:vi.fn(),assign:vi.fn()}};
+ let respond!:(value:IntakeMessagesResult)=>void;
+ const remote=new Promise<IntakeMessagesResult>(resolve=>{respond=resolve;});
+ render(<IntakeMessages ports={ports} readList={async(_filter,showDevice)=>{
+  showDevice({code:'DEVICE',serverReadAt:'2026-11-30T11:15:00Z',messages:[{
+   id:'TEST-gespeichert',sender:'TEST Absender',subject:'TEST Gerätebetreff',at:null,read:null,
+  }]});
+  return remote;
+ }}/>);
+ expect(await screen.findByText('TEST Gerätebetreff')).toBeVisible();
+ expect(screen.getByText('Stand 12:15 · holt den neuen Stand')).toBeVisible();
+ expect(screen.queryByText(/^(Un)?Gelesen$/i)).toBeNull();
+ expect(screen.queryByText('TEST Originalnachricht')).toBeNull();
+ expect(screen.queryByRole('button',{name:/TEST Gerätebetreff/})).toBeNull();
+ await act(async()=>respond(code==='OK'?{code,messages:[row('TEST-live')],areas:['mails'],currentLogin:'TEST-actor'}:{code,message:'TEST Zugriff verweigert'}));
+ expect(screen.queryByText('TEST Gerätebetreff')).toBeNull();
+ expect(screen.queryByText('Stand 12:15 · holt den neuen Stand')).toBeNull();
+ if(code==='OK')expect(screen.getByRole('button',{name:/TEST KV-Anfrage/})).toBeVisible();
+ else expect(screen.getByText('TEST Zugriff verweigert')).toBeVisible();
 });
 
 it('AF19 selects the mail concern, never guesses between orders and retries the same real writer key',async()=>{

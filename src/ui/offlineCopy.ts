@@ -19,6 +19,10 @@ export const OFFLINE_RECONCILIATION_COPY={noteChanged:'Deine Notiz wurde inzwisc
 /** PL11.11.11:01: pending is not a successful server completion. */
 export const OFFLINE_ITEM_FINISHED_COPY={pending:(part:string)=>`Teil ${part} fertig – wird übertragen, sobald Netz da ist`,networkRequired:'Geht nur mit Netz',notSaved:'Teilstatus ist noch nicht gesichert. Erneut speichern.'} as const;
 export const OFFLINE_DEVICE_READ_COPY={invalidWindow:'Die Geräteuhr passt nicht zum letzten Stand - neue Eingaben erst wieder mit Verbindung.'} as const;
+export const GERAET_ZUERST_COPY={
+ stand:(uhrzeit:string)=>`Stand ${uhrzeit} · holt den neuen Stand`,
+ gelesen:(gelesen:boolean)=>gelesen?'Gelesen':'Ungelesen',
+} as const;
 export const OFFLINE_DEVICE_STATUS_COPY={
  networkStatus:'Netzwerkstatus',
  pending:(count:number)=>`${count} lokal ausstehend`,
