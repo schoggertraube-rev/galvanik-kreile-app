@@ -75,11 +75,18 @@ export function GoodsReceiptDialog({orderId,sourceId,ports,onClose,onOriginal,on
   if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>void persist('draft'),300);
  };
  const close=async()=>{
-  if(submitting.current){if(uploaded.current.size)closeAfterUpload.current=true;return;}
+  if(uploaded.current.size){
+   closeAfterUpload.current=true;
+   if(!submitting.current)void upload();
+   return;
+  }
+  if(submitting.current)return;
   if(pending.current&&pending.current.command!=='draft'){setError('Annahme noch nicht sicher bestätigt · zuerst Erneut wählen. Alle Eingaben bleiben erhalten.');return;}
-  if(!dirty.current&&!pending.current){await queue.current;onClose();return;}
   submitting.current=true;setBusy(true);
-  try{if(await persist('draft'))onClose();}finally{submitting.current=false;setBusy(false);}
+  try{
+   const saved=await(dirty.current||pending.current?persist('draft'):queue.current);
+   if(saved)onClose();
+  }finally{submitting.current=false;setBusy(false);}
  };
  const upload=async()=>{
   if(submitting.current||!current.current||!uploaded.current.size)return;
@@ -101,7 +108,10 @@ export function GoodsReceiptDialog({orderId,sourceId,ports,onClose,onOriginal,on
     await acknowledgePendingOriginal(partition,task.fileId);uploaded.current.delete(key);setRemainingUploads(uploaded.current.size);
    }
   }catch(cause){console.error('[GOODS_DIALOG_PHOTO_FAILED]',cause);setError('Foto nicht vollständig gesichert · Erneut übertragen · '+(cause instanceof Error?cause.message:'GOODS_DIALOG_PHOTO_FAILED'));}
-  finally{submitting.current=false;setBusy(false);if(closeAfterUpload.current){closeAfterUpload.current=false;queueMicrotask(()=>void close());}}
+  finally{
+   submitting.current=false;setBusy(false);
+   if(closeAfterUpload.current&&!uploaded.current.size){closeAfterUpload.current=false;void close();}
+  }
  };
  const addFiles=(kind:GoodsReceiptInput['photos'][number]['kind'],files:FileList|null)=>{
   if(!files||!current.current)return;const itemId=current.current.itemId??crypto.randomUUID();

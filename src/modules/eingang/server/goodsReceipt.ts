@@ -45,6 +45,12 @@ async function prepare(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot
  if(before&&(before.client_key!==input.clientKey||before.auftrag_id!==input.orderId||before.modus!==input.mode||before.item_id!==null&&before.item_id!==input.itemId))fail('CONFLICT','Die Prüfkennung gehört zu einem anderen Vorgang.');
  if(before&&before.status!=='entwurf')fail('CONFLICT','Diese Warenannahme ist bereits bestätigt. Erneut öffnen liest den gespeicherten Beleg.');
  if((before?.version??0)!==input.expectedVersion)fail('CONFLICT','Warenprüfung wurde inzwischen geändert. Eingaben bleiben erhalten.');
+ if(input.itemId){
+  // Recognition locks the file before it writes events for the intake item.
+  for(const fileId of input.photos.map(photo=>photo.fileId).sort()){
+   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake-file:'||${auth.tenantId}||':'||${fileId},0))`);
+  }
+ }
  const order=await readGoodsReceiptOrder(tx,auth,input.orderId);
  if(!order)fail('NOT_FOUND','Auftrag nicht verfügbar.');
  if(order.version!==input.expectedOrderVersion)fail('CONFLICT','Auftrag wurde inzwischen geändert. Bitte abgleichen.');
