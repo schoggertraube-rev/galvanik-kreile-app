@@ -85,17 +85,19 @@ jobs:
           RESTORE_OUTCOME: ${{ steps.restore.outcome }}
         run: |
           mkdir -p out
+          status=baustein_fehlt
           if [[ "$START_OUTCOME" != success ]]; then
             hinweis='Umgebung fehlt'
           elif [[ "$TREIBER_PRESENT" != yes ]]; then
             hinweis='Treiber fehlt'
           elif [[ "$TREIBER_OUTCOME" != success ]]; then
+            status=abweichung
             hinweis='Treiber abgebrochen'
           else
             hinweis='Auswertung fehlt'
           fi
           if [[ ! -f out/soll-ist.json ]]; then
-            printf '[{"fall":"TEST-Monat","soll":null,"ist":null,"status":"baustein_fehlt","hinweis":"%s"}]\n' "$hinweis" > out/soll-ist.json
+            printf '[{"fall":"TEST-Monat","soll":null,"ist":null,"status":"%s","hinweis":"%s"}]\n' "$status" "$hinweis" > out/soll-ist.json
           fi
           if [[ ! -f out/soll-ist.md ]]; then
             printf '# TEST-Monat\n\n%s\n' "$hinweis" > out/soll-ist.md
