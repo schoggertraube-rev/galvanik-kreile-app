@@ -16,19 +16,22 @@ describe("Customer card V2", () => {
     const save = vi.fn().mockResolvedValue({ok:false,code:"UNAVAILABLE",message:"TEST Verbindungsabbruch"});
     const {container}=render(<CustomerCardView state={{kind:"data",card}} initialEdit onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save}/>);
     const phone=container.querySelector('[data-spec-id="kundebearbeiten.telefon"]')!;
-    async function submit(times:number){
-      fireEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    async function submit(times:number,name="Speichern"){
+      fireEvent.click(screen.getByRole("button",{name}));
       const partial=screen.queryByRole("button",{name:"Trotzdem speichern"});
       if(partial)fireEvent.click(partial);
       await waitFor(()=>expect(save).toHaveBeenCalledTimes(times));
-      await screen.findByText(/Ich weiß nicht sicher, ob gespeichert wurde/);
+      const failure = await screen.findByText(/Ich weiß nicht sicher, ob gespeichert wurde/);
+      expect(failure).toHaveTextContent("Nicht gespeichert · Eingaben sind noch da");
     }
     fireEvent.change(phone,{target:{value:"+49 711 5550189"}});
     await submit(1);
     const request={clientEventId:expect.any(String),customerId:card.id,customerType:"business",phone:"+49 711 5550189",expected:{phone:card.phone}};
     expect(save).toHaveBeenNthCalledWith(1,request);
-    await submit(2);
+    expect(phone).toHaveValue("+49 711 5550189");
+    await submit(2,"Erneut speichern");
     expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]);
+    expect(phone).toHaveValue("+49 711 5550189");
     fireEvent.change(phone,{target:{value:"+49 711 5550199"}});
     await submit(3);
     expect(save.mock.calls[2][0].clientEventId).not.toBe(save.mock.calls[1][0].clientEventId);
