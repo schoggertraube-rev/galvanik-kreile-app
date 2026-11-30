@@ -8,13 +8,14 @@ import {Tagesband,type TagesbandTermin} from '@/ui/kr/design-final/Tagesband';
 const periods=[{id:'today',label:TODAY_PLAN_COPY.today},{id:'week',label:TODAY_PLAN_COPY.week}];
 const dateLabel=new Intl.DateTimeFormat('de-DE',{day:'numeric',month:'short',timeZone:'UTC'});
 
-export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOpen,onEdit}:{
+export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOpen,onEdit,deviceStand}:{
  calendar:ReturnType<typeof readTodayCalendar>;
  schedule:ReturnType<typeof projectOrderSchedule>;
  orders:readonly TodayOrderScheduleRow[];
  period:string;
  onPeriod:(period:string)=>void;
  onOpen:(orderId:string)=>void;
+ deviceStand?:boolean;
  onEdit:(opener:HTMLButtonElement)=>void;
 }){
  const numberByVersion=new Map(orders.map(order=>[`${order.orderId}:${order.version}`,
@@ -31,6 +32,6 @@ export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOp
  });
  return <Tagesband titel={TODAY_PLAN_COPY.title} zeitraumName={TODAY_PLAN_COPY.period} zeitraeume={periods}
   aktuellerZeitraum={period} onZeitraum={onPeriod} termine={terms} skala={[]} zeigeZeitachse={false}
-  bearbeitung={<Button art="leise" text={TODAY_PLAN_COPY.edit} onClick={event=>onEdit(event.currentTarget)}/>}
+  bearbeitung={<Button art="leise" disabled={deviceStand} aria-busy={deviceStand || undefined} text={TODAY_PLAN_COPY.edit} onClick={event=>onEdit(event.currentTarget)}/>}
   belegung={schedule.code!=='OK'||terms.length!==dates.length?<Hinweis ton="warn">{PAGE_READ_COPY.qualificationUnknown}</Hinweis>:null}/>;
 }
