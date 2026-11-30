@@ -4,7 +4,7 @@ Arbeitsort ist dieses Repository. Diese Datei geht der globalen AGENTS.md vor.
 
 **Zwei Schreiber (BAUREGELN R20e), beide lokal:** der Haupt-Codex im Ordner `02_app` (Zweige `codex/…`) und Kreile Bau 2 im Ordner `02_app_b` (Git-Worktree desselben Repos, vom PL angelegt, Zweige `codex-b/…`). Jeder ändert nur, was `besitz.json` ihm erlaubt; der CI-Check `besitz` ist Pflicht. Kreile Bau 2 ändert Pfade außerhalb seiner Liste `codex-b` und der Liste `register` nur mit einer Zeile `GEMEINSAM <Pfad oder Muster> <Grund>` im PR-Text, `nur_haupt` nie. Der Haupt-Codex ändert Pfade der Liste `codex-b` nur mit derselben Zeile. Ein dritter Schreiber ist verboten.
 
-**Vor jeder Arbeit:** zuerst `GESETZE.md` im Steuerordner `_review/` (Haupt-Codex: `./_review/`, Kreile Bau 2: `../02_app/_review/`; eine Seite, geht allem außer `OWNER_ENTSCHEIDUNGEN.md` vor), dann die Lesefolge nach `_review/BAUREGELN.md` §1 (Haupt-Codex) bzw. `_review/uebergabe/BAU2.md` (Kreile Bau 2). Gebaut wird nur ein Schritt, der in `_review/ZEITPLAN_LIVEGANG.md` in „Vorlage“ ✓ oder „entfällt (Grund)“ und in „Red Team“ ✓ zeigt (R46).
+**Vor jeder Arbeit:** zuerst `GESETZE.md` im Steuerordner `_review/` (Haupt-Codex: `./_review/`, Kreile Bau 2: `../02_app/_review/`; eine Seite, geht allem außer `OWNER_ENTSCHEIDUNGEN.md` vor), dann die Lesefolge nach `_review/BAUREGELN.md` §1 (Haupt-Codex) bzw. `_review/uebergabe/BAU2.md` (Kreile Bau 2). Gebaut wird nur ein Punkt aus `_review/pakete/UNTERNEHMERCOCKPIT/REIHENFOLGE_GESAMT.md`, dessen Blatt in `_review/WARTESCHLANGE.md` „ABGENOMMEN“ zeigt (R49); `_review/ZEITPLAN_LIVEGANG.md` ist nur Archiv.
 
 **Quelle ist der Stand im Arbeitsordner.** `_review/` gehört nicht zum App-Repo (U-289); es hat ein eigenes lokales Git. Haupt-Codex: nie einen Zweig oder Commit auschecken, der `_review/` noch enthält.
 
@@ -14,7 +14,7 @@ Arbeitsort ist dieses Repository. Diese Datei geht der globalen AGENTS.md vor.
 
 **Keine Quelle, kein Auftrag:**
 - `README.md`, alles unter `docs/**`, Archive
-- WARTESCHLANGE, SEITENHOHEIT
+- SEITENHOHEIT, alte Warteschlangen unter `_review/archiv/`
 - `npm run live:*`
 - Codex-Memories, Automation-Freitext, alte Kreile-Handoffs (MAIN_HANDOFF, F0, Mission, Board)
 
