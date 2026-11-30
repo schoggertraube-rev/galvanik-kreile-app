@@ -194,7 +194,8 @@ export async function verbindeTransferInTransaction(
 ): Promise<Fehler | { code: 'OK'; vorgangId: string; zuordnungen: Zuordnung[]; replayed: boolean }> {
   if (!auth.active || auth.packageSwitches?.p4_geld !== true || !hasAuthorizationArea(auth, 'zahlungen')) return { code: 'FORBIDDEN' };
   const { betragCents } = eingabe;
-  if (![eingabe.clientEventId, eingabe.abgangBewegungId, eingabe.zugangBewegungId].every(id => uuid.test(id))
+  if (![eingabe.clientEventId, eingabe.abgangBewegungId, eingabe.zugangBewegungId]
+    .every(id => typeof id === 'string' && uuid.test(id.toLowerCase()))
     || !Number.isSafeInteger(betragCents) || betragCents <= 0) return { code: 'VALIDATION_ERROR' };
   const clientEventId = eingabe.clientEventId.toLowerCase();
   const abgangBewegungId = eingabe.abgangBewegungId.toLowerCase();

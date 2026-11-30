@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { AuthorizationSnapshot } from '@/lib/server/authorization';
 import type { PrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
 import type { PackageSwitchValues } from '@/modules/fundament/public';
-import { ordneZuInTransaction } from '../geldZuordnung';
+import { ordneZuInTransaction, verbindeTransferInTransaction } from '../geldZuordnung';
 
 vi.mock('@/db', () => ({ db: { transaction: vi.fn() } }));
 vi.mock('@/lib/server/privilegedDb', () => ({
@@ -39,4 +39,23 @@ it.each([[8000, 'teilzahlung'], [9500, 'zahlung']] as const)('leitet bei %s Cent
   await expect(ordneZuInTransaction({ execute } as unknown as PrivilegedTenantTransaction, auth, auftrag(betragCents), sperreLieferantenrechnung))
     .resolves.toMatchObject({ code: 'OK', restCents: 9500 - betragCents, replayed: false, zuordnungen: [{ art }] });
   expect(new PgDialect().sqlToQuery(execute.mock.calls[6][0]).params).toContain(art);
+});
+
+it('findet dieselbe Umbuchung bei großgeschriebenen Kennungen wieder', async () => {
+  const zeilen = [bewegungId, rechnungId].map((id, index) => ({
+    id, bewegungId: id, vorgangId: clientEventId, position: index + 1, betragCents: '11700',
+    zielTyp: 'transfer', zielId: clientEventId, art: 'umbuchung',
+    wirksamAm: '2026-11-30', buchungstag: '2026-11-30', stornoVon: null,
+  }));
+  const execute = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(zeilen)
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([bewegung('-11700')])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([bewegung('11700')]);
+
+  await expect(verbindeTransferInTransaction({ execute } as unknown as PrivilegedTenantTransaction, auth, {
+    clientEventId: clientEventId.toUpperCase(),
+    abgangBewegungId: bewegungId.toUpperCase(),
+    zugangBewegungId: rechnungId.toUpperCase(),
+    betragCents: 11700,
+  })).resolves.toMatchObject({ code: 'OK', vorgangId: clientEventId, replayed: true });
+  expect(execute).toHaveBeenCalledTimes(6);
 });
