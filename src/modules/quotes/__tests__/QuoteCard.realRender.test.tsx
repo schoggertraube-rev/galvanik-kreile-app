@@ -23,27 +23,6 @@ it('keeps sent facts read-only until the explicit new-edition action and opens t
  expect(screen.getByRole('textbox',{name:'Was soll geändert werden?'})).toBeVisible();
 });
 
-it('shows the saved quote immediately and enables changes after the server read',async()=>{
- const saved={code:'OK' as const,quote,canEdit:true,canOperate:true,source:'device' as const};
- const server={code:'OK' as const,quote:{...quote,customerDisplayName:'TEST Aktueller Name'},canEdit:true};
- let finishRead!: (result:typeof server)=>void;
- const ports:QuoteCardPorts={read:(_id,showDevice)=>{
-  showDevice?.(saved);
-  return new Promise(resolve=>{finishRead=resolve;});
- },change:vi.fn(),prepare:vi.fn(),update:vi.fn()};
- const onCustomer=vi.fn();
- render(<QuoteCard quoteId={quote.quoteId} ports={ports} onClose={vi.fn()} onCustomer={onCustomer} onOrder={vi.fn()}/>);
- const edit=await screen.findByRole('button',{name:'Ändern · Fassung 2 anlegen'});
- expect(edit).toBeDisabled();
- expect(screen.getByRole('button',{name:'TEST Schmidt hat am Telefon zugesagt'})).toBeDisabled();
- fireEvent.click(screen.getByRole('button',{name:'TEST Schmidt'}));
- expect(onCustomer).toHaveBeenCalledWith('TEST-customer');
- expect(ports.change).not.toHaveBeenCalled();
- finishRead(server);
- await screen.findByRole('button',{name:'TEST Aktueller Name'});
- expect(edit).toBeEnabled();
-});
-
 it('never offers write controls without the server supplied edit grant',async()=>{
  setup(false);await screen.findByRole('button',{name:'TEST Schmidt'});
  expect(screen.queryByRole('button',{name:/Fassung 2 anlegen/})).toBeNull();

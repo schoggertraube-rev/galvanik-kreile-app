@@ -1,7 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
 import {Dialog,Rueckfrage} from '@/ui/kr';
-import {readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import type {ConvertQuoteInput,QuoteReadback,QuoteUiReadback,QuotePositionInput,ReadQuoteResult,UpdateQuoteInput,UpdateQuoteResult} from '../public';
 import type {QuoteLifecycleInput} from '../server/quoteLifecycle';
 import styles from './QuoteCard.module.css';
@@ -15,7 +14,6 @@ type CopySource={source:{number:string;version:number};positions:Array<{name:str
 type CopyRequest={kind:'quote';id:string;customerId:string;expectedSourceVersion:number;clientEventId:string;dueDate:string};
 type GoodsReturn={eventId:string;receiptId:string;quoteNumber:string;quantity:number;location:string;reason:string;actorName:string;returnedAt:string};
 type UndoContext={ready:boolean;canUndo:boolean;reason:string|null;automaticSuppressed:boolean};
-type QuoteCardRead={code:'OK';quote:QuoteUiReadback;canEdit:boolean;goodsReturns?:GoodsReturn[];undo?:UndoContext;canOperate?:boolean;canReceive?:boolean;reply?:QuoteReply;progress?:QuoteProgressFacts|null;progressError?:string;conversion?:{handoverMode:'pickup'|'shipping'|null;paymentMode:'vorkasse'|'abholung'|'rechnung'|null};source?:'device'};
 export type QuoteCardPorts={
  returnGoods?:(input:{quoteId:string;receiptId:string;expectedVersion:number;expectedQuoteVersion:number;clientEventId:string;reason:string})=>Promise<Failure|{code:'OK'}>;
  clarify?:(input:{command:'clarify';quoteId:string;receiptId:string;expectedVersion:number;expectedQuoteVersion:number;clientEventId:string;reason:string})=>Promise<Failure|{code:'OK'}>;
@@ -23,7 +21,7 @@ export type QuoteCardPorts={
  copySource?:(input:{kind:'quote';id:string;customerId:string})=>Promise<Failure|{code:'OK';preparation:CopySource}>;
  duplicate?:(input:CopyRequest)=>Promise<Failure|{code:'OK';quote:QuoteReadback}>;
  send?:(input:{customerId:string;quoteId:string;clientRequestId:string;subject:string;body:string;confirmedResend?:true})=>Promise<{code:'OK'}|{code:'ERROR';message:string;unclear:boolean;resend?:{requestId:string;label:string};newPrepare?:{requestId:string}}>;
- read:(quoteId:string,showDevice?:(result:QuoteCardRead)=>void)=>Promise<Failure|QuoteCardRead>;
+ read:(quoteId:string)=>Promise<Failure|{code:'OK';quote:QuoteUiReadback;canEdit:boolean;goodsReturns?:GoodsReturn[];undo?:UndoContext;canOperate?:boolean;canReceive?:boolean;reply?:QuoteReply;progress?:QuoteProgressFacts|null;progressError?:string;conversion?:{handoverMode:'pickup'|'shipping'|null;paymentMode:'vorkasse'|'abholung'|'rechnung'|null}}>;
  convert?:(input:ConvertQuoteInput,telephone:{clientEventId:string;edition:number;evidence:string})=>Promise<Failure|{code:'OK';quote:QuoteUiReadback;orderReceipt:{orderId:string;orderNumber:string}}> ;
  startGalvanik?:(input:{orderId:string;expectedVersion:number;clientEventId:string})=>Promise<Failure|{code:'OK';replayed:boolean}>;
  change:(input:QuoteLifecycleInput)=>Promise<Failure|{code:'OK';quote:QuoteUiReadback}>;
@@ -43,11 +41,7 @@ export function QuoteCard({quoteId,ports,onClose,onCustomer,onOrder,onGoods,Mail
  const[progress,setProgress]=useState<QuoteProgressFacts|null>(null),[progressError,setProgressError]=useState<string|null>(null);
  const[canOperate,setCanOperate]=useState(false),[canReceive,setCanReceive]=useState(false);
  const[conversion,setConversion]=useState<{handoverMode:'pickup'|'shipping'|null;paymentMode:'vorkasse'|'abholung'|'rechnung'|null}|null>(null);
- const [canEdit,setCanEdit]=useState(false),[error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null),[mode,setMode]=useState<'read'|'edit'|'reject'|'send'|'copy'>('read'),[text,setText]=useState(''),[proposal,setProposal]=useState<Proposal|null>(null),[busy,setBusy]=useState(false),[closePrompt,setClosePrompt]=useState(false);
- const [deviceRead,setDeviceRead]=useState<QuoteCardRead|null>(null);
- const [liveQuote,setQuote]=useState<QuoteUiReadback|null>(null);
- const quote=liveQuote??deviceRead?.quote??null;
- const readOnly=!liveQuote&&Boolean(deviceRead);
+ const [quote,setQuote]=useState<QuoteUiReadback|null>(null),[canEdit,setCanEdit]=useState(false),[error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null),[mode,setMode]=useState<'read'|'edit'|'reject'|'send'|'copy'>('read'),[text,setText]=useState(''),[proposal,setProposal]=useState<Proposal|null>(null),[busy,setBusy]=useState(false),[closePrompt,setClosePrompt]=useState(false);
  const[copySource,setCopySource]=useState<CopySource|null>(null),[copyDate,setCopyDate]=useState(''),[copyUnclear,setCopyUnclear]=useState(false);
  const pendingCopy=useRef<CopyRequest|null>(null);
  const copyDateField=useRef<HTMLInputElement>(null);
@@ -59,60 +53,11 @@ export function QuoteCard({quoteId,ports,onClose,onCustomer,onOrder,onGoods,Mail
  const initialIntentUsed=useRef(false);
  const working=useRef(false),keys=useRef(new Map<string,string>());
  const requestKey=(intent:string)=>{let key=keys.current.get(intent);if(!key){key=crypto.randomUUID();keys.current.set(intent,key);}return key;};
- const readSequence=useRef(0);
- const load=useCallback(async()=>{
-  const sequence=++readSequence.current;
-  const current=()=>sequence===readSequence.current;
-  const showDevice=(saved:QuoteCardRead)=>{
-   if(!current()||saved.quote.quoteId!==quoteId)return;
-   setDeviceRead(saved);
-   setError(null);
-  };
-  try{
-   const result=await ports.read(quoteId,showDevice);
-   if(!current())return;
-   if(result.code!=='OK'){setDeviceRead(null);setError(result.message);return;}
-   if(result.source==='device'){showDevice(result);return;}
-   if(initialIntent==='send'&&!initialIntentUsed.current){
-    initialIntentUsed.current=true;
-    if(result.canEdit&&MailView&&ports.send){setMode('send');setMailSubject(SITUATION_COPY.quote.mailSubject(result.quote.quoteNumber));}
-   }
-   setDeviceRead(null);
-   setQuote(result.quote);
-   setGoodsReturns(result.goodsReturns??[]);
-   setUndo(result.undo??null);
-   setReply(result.reply??null);
-   setProgress(result.progress??null);
-   setProgressError(result.progressError??null);
-   setCanEdit(result.canEdit);
-   setCanOperate(result.canOperate??result.canEdit);
-   setCanReceive(result.canReceive??result.canEdit);
-   setConversion(result.conversion??null);
-   setError(null);
-  }catch(cause){
-   if(!current())return;
-   console.error('[QUOTE_CARD_READ_FAILED]',cause);
-   setDeviceRead(null);
-   setError('KV konnte nicht geladen werden · Erneut laden.');
-  }
- },[ports,quoteId,MailView,initialIntent]);
- useEffect(()=>{
-  let active=true;
-  void Promise.resolve().then(()=>{if(active)void load();});
-  return()=>{active=false;readSequence.current+=1;};
- },[load]);
- useEffect(()=>{
-  if(!readOnly)return;
-  let wasReachable=readServerReachability();
-  return subscribeServerReachability(()=>{
-   const reachable=readServerReachability();
-   if(reachable&&!wasReachable)void load();
-   wasReachable=reachable;
-  });
- },[load,readOnly]);
+ const load=useCallback(async()=>{try{const result=await ports.read(quoteId);if(result.code!=='OK'){setError(result.message);return;}setQuote(result.quote);setGoodsReturns(result.goodsReturns??[]);setUndo(result.undo??null);setReply(result.reply??null);setProgress(result.progress??null);setProgressError(result.progressError??null);setCanEdit(result.canEdit);setCanOperate(result.canOperate??result.canEdit);setCanReceive(result.canReceive??result.canEdit);setConversion(result.conversion??null);setError(null);}catch(cause){console.error('[QUOTE_CARD_READ_FAILED]',cause);setError('KV konnte nicht geladen werden · Erneut laden.');}},[ports,quoteId]);
+ useEffect(()=>{let active=true;Promise.resolve().then(()=>ports.read(quoteId)).then(result=>{if(!active)return;if(result.code!=='OK'){setError(result.message);return;}if(initialIntent==='send'&&!initialIntentUsed.current){initialIntentUsed.current=true;if(result.canEdit&&MailView&&ports.send){setMode('send');setMailSubject(SITUATION_COPY.quote.mailSubject(result.quote.quoteNumber));}}setQuote(result.quote);setGoodsReturns(result.goodsReturns??[]);setUndo(result.undo??null);setReply(result.reply??null);setProgress(result.progress??null);setProgressError(result.progressError??null);setCanEdit(result.canEdit);setCanOperate(result.canOperate??result.canEdit);setCanReceive(result.canReceive??result.canEdit);setConversion(result.conversion??null);setError(null);}).catch(cause=>{console.error('[QUOTE_CARD_READ_FAILED]',cause);if(active)setError('KV konnte nicht geladen werden · Erneut laden.');});return()=>{active=false;};},[ports,quoteId,MailView,initialIntent]);
  useEffect(()=>{const changed=()=>void load();window.addEventListener('kreile:intake-changed',changed);return()=>window.removeEventListener('kreile:intake-changed',changed);},[load]);
  const close=()=>{if(working.current)return;if(copyUnclear){setError(QUOTE_COPY_TEXT.unclear);return;}if(mailUnclear){setError('Sendeergebnis ungeklärt · mit derselben Kennung erneut senden.');return;}if(clarification?.reason.trim()||recovery?.reason.trim()||recovery?.date||undoReason.trim()||text.trim()||mailSubject.trim()||mailBody.trim()||copyDate){closeIntent.current='close';setClosePrompt(true);return;}onClose();};
- const run=async(work:()=>Promise<void>)=>{if(readOnly||working.current)return;working.current=true;setBusy(true);setError(null);try{await work();}catch(cause){console.error('[QUOTE_CARD_ACTION_FAILED]',cause);setError('Speicherergebnis unklar · alle Eingaben sind noch da. Erneut mit derselben Anfrage versuchen.');}finally{working.current=false;setBusy(false);}};
+ const run=async(work:()=>Promise<void>)=>{if(working.current)return;working.current=true;setBusy(true);setError(null);try{await work();}catch(cause){console.error('[QUOTE_CARD_ACTION_FAILED]',cause);setError('Speicherergebnis unklar · alle Eingaben sind noch da. Erneut mit derselben Anfrage versuchen.');}finally{working.current=false;setBusy(false);}};
  const change=(action:'accept'|'reject'|'conditional')=>{if(!quote)return;const current=quote;
   if(reply&&(!reply.text?.trim()||reply.text.trim().length>4000)){setError(reply.text?.trim()?QUOTE_REPLY_COPY.tooLong:QUOTE_REPLY_COPY.missing);return;}
   if(action==='reject'&&!reply&&text.trim().length<3){setError('Grund der Absage wählen');return;}
@@ -139,7 +84,6 @@ export function QuoteCard({quoteId,ports,onClose,onCustomer,onOrder,onGoods,Mail
  }pendingMail.current=null;setMailCaption(null);setMailUnclear(false);setMailBody('');setMailSubject('');setMode('read');await load();window.dispatchEvent(new Event('kreile:intake-changed'));});};
  const openCopy=()=>{if(!quote||!ports.copySource||copyUnclear)return;void run(async()=>{const result=await ports.copySource!({kind:'quote',id:quoteId,customerId:quote.customerId});if(result.code!=='OK'){setError(result.message);return;}setCopySource(result.preparation);setCopyDate('');setMode('copy');});};
  const duplicate=()=>{if(!quote||!copySource||!ports.duplicate||!onQuote)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(copyDate)){setError(QUOTE_COPY_TEXT.missingDate);copyDateField.current?.focus();return;}if(copySource.missing.length){setError(copySource.missing.join(' · '));return;}const request=pendingCopy.current??{kind:'quote' as const,id:quoteId,customerId:quote.customerId,expectedSourceVersion:copySource.source.version,clientEventId:crypto.randomUUID(),dueDate:copyDate};pendingCopy.current=request;void run(async()=>{try{const result=await ports.duplicate!(request);if(result.code!=='OK'){setCopyUnclear(result.code==='UNAVAILABLE');if(result.code!=='UNAVAILABLE')pendingCopy.current=null;setError(result.message);return;}pendingCopy.current=null;setCopyUnclear(false);setCopyDate('');window.dispatchEvent(new Event('kreile:intake-changed'));onQuote(result.quote.quoteId);}catch(cause){setCopyUnclear(true);throw cause;}});};
- const controls=deviceRead&&!liveQuote?deviceRead:{canEdit,canOperate,canReceive,undo};
  const lifecycle=quote?.lifecycle,edition=lifecycle?.edition??1,accepted=lifecycle?.acceptedEdition===edition,sent=lifecycle?.sentEdition===edition,fixed=Boolean(lifecycle?.sentAt||lifecycle?.acceptedAt),blockedGoods=lifecycle?.goods?.find(goods=>!goods.orderId),who=quote?.customerDisplayName??'Kunde';
  const progressView=quote?quoteProgressPresentation({accepted,acceptedAt:lifecycle?.acceptedAt??null,sentChannel:lifecycle?.sentChannel??null,due:quote.dueDate,order:progress,goodsLocation:blockedGoods?.location??null}):null;
  const startGalvanik=()=>{if(!progress||!progressView?.ready||!ports.startGalvanik)return;const input={orderId:progress.orderId,expectedVersion:progress.version,clientEventId:requestKey('galvanik:'+progress.orderId+':'+progress.version)};void run(async()=>{const result=await ports.startGalvanik!(input);if(result.code!=='OK'){setError(result.message);return;}await load();window.dispatchEvent(new Event('kreile:intake-changed'));});};
@@ -149,14 +93,14 @@ export function QuoteCard({quoteId,ports,onClose,onCustomer,onOrder,onGoods,Mail
  {!quote?<><p role="status">{error?'KV nicht verfügbar.':'KV wird geladen …'}</p>{error?<button className={styles.button} onClick={()=>void load()}>{SITUATION_COPY.reload}</button>:null}</>:<>
  <div className={styles.say}><p><strong>{sentence}</strong> {accepted&&!quote.linkedOrderId&&!blockedGoods?SITUATION_COPY.quote.waitingForGoods:sent&&!accepted?SITUATION_COPY.quote.canRecordPhone:null}</p>{!quote.linkedOrderId&&progressView?<section aria-label={progressView.title}><ul className={styles.glance}>{progressView.rows.map((row,index)=><li key={index}><span aria-hidden="true">{row.done?'✓':'○'}</span> {row.text}</li>)}</ul></section>:null}<div className={styles.actions}>
  {quote.linkedOrderId?<button className={styles.primary} onClick={()=>onOrder(quote.linkedOrderId!)}>{SITUATION_COPY.quote.openOrder}</button>:null}
- {quote.linkedOrderId&&controls.undo?.ready&&controls.undo.canUndo&&ports.undo?<button className={styles.button} disabled={readOnly||busy} onClick={()=>setUndoOpen(true)}>{QUOTE_UNDO_COPY.open}</button>:null}
- {controls.canEdit&&ports.copySource&&ports.duplicate&&onQuote?<button className={styles.button} disabled={readOnly||busy||copyUnclear} onClick={openCopy}>{QUOTE_COPY_TEXT.open}</button>:null}
- {controls.canEdit&&MailView&&ports.send&&!quote.linkedOrderId?<button className={styles.button} disabled={readOnly||busy||copyUnclear} onClick={()=>{setMode('send');if(!mailSubject)setMailSubject(SITUATION_COPY.quote.mailSubject(quote.quoteNumber));}}>{SITUATION_COPY.quote.send}</button>:null}
- {(controls.canReceive||controls.canOperate&&Boolean(lifecycle?.goods?.some(row=>!row.orderId)))&&onGoods&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'?<button className={styles.primary} disabled={readOnly||busy||copyUnclear} onClick={()=>onGoods(quoteId)}>{SITUATION_COPY.quote.goods}</button>:null}
- {controls.canOperate&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'&&quote.validUntil?<button className={styles.button} disabled={readOnly||busy} onClick={()=>setRecovery({kind:'extend',date:'',reason:''})}>{QUOTE_RECOVERY_COPY.extend}</button>:null}
- {controls.canOperate&&!quote.linkedOrderId&&lifecycle?.stage==='abgesagt'&&ports.returnGoods?lifecycle.goods?.filter(row=>!row.orderId).map(row=><button key={row.id} className={styles.primary} disabled={readOnly||busy} onClick={()=>setRecovery({kind:'return',receiptId:row.id,date:'',reason:''})}>{QUOTE_RECOVERY_COPY.return(who,row.location)}</button>):null}
- {!reply&&controls.canOperate&&sent&&!accepted&&lifecycle?.stage!=='abgesagt'?<button className={styles.soft} disabled={readOnly||busy||copyUnclear} onClick={()=>change('accept')}>{busy?SITUATION_COPY.pendingSave:SITUATION_COPY.quote.phone(who)}</button>:null}
- {controls.canEdit&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'?<><button className={styles.button} disabled={readOnly||busy||copyUnclear} onClick={()=>{setMode('edit');setProposal(null);setText('');}}>{fixed?SITUATION_COPY.quote.edit(edition+1):SITUATION_COPY.quote.editDraft}</button><button className={styles.button} disabled={readOnly||busy||copyUnclear} onClick={()=>{setMode('reject');setProposal(null);setText('');}}>{SITUATION_COPY.quote.reject(who)}</button></>:null}
+ {quote.linkedOrderId&&undo?.ready&&undo.canUndo&&ports.undo?<button className={styles.button} disabled={busy} onClick={()=>setUndoOpen(true)}>{QUOTE_UNDO_COPY.open}</button>:null}
+ {canEdit&&ports.copySource&&ports.duplicate&&onQuote?<button className={styles.button} disabled={busy||copyUnclear} onClick={openCopy}>{QUOTE_COPY_TEXT.open}</button>:null}
+ {canEdit&&MailView&&ports.send&&!quote.linkedOrderId?<button className={styles.button} disabled={busy||copyUnclear} onClick={()=>{setMode('send');if(!mailSubject)setMailSubject(SITUATION_COPY.quote.mailSubject(quote.quoteNumber));}}>{SITUATION_COPY.quote.send}</button>:null}
+ {(canReceive||canOperate&&Boolean(lifecycle?.goods?.some(row=>!row.orderId)))&&onGoods&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'?<button className={styles.primary} disabled={busy||copyUnclear} onClick={()=>onGoods(quoteId)}>{SITUATION_COPY.quote.goods}</button>:null}
+ {canOperate&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'&&quote.validUntil?<button className={styles.button} disabled={busy} onClick={()=>setRecovery({kind:'extend',date:'',reason:''})}>{QUOTE_RECOVERY_COPY.extend}</button>:null}
+ {canOperate&&!quote.linkedOrderId&&lifecycle?.stage==='abgesagt'&&ports.returnGoods?lifecycle.goods?.filter(row=>!row.orderId).map(row=><button key={row.id} className={styles.primary} disabled={busy} onClick={()=>setRecovery({kind:'return',receiptId:row.id,date:'',reason:''})}>{QUOTE_RECOVERY_COPY.return(who,row.location)}</button>):null}
+ {!reply&&canOperate&&sent&&!accepted&&lifecycle?.stage!=='abgesagt'?<button className={styles.soft} disabled={busy||copyUnclear} onClick={()=>change('accept')}>{busy?SITUATION_COPY.pendingSave:SITUATION_COPY.quote.phone(who)}</button>:null}
+ {canEdit&&!quote.linkedOrderId&&lifecycle?.stage!=='abgesagt'?<><button className={styles.button} disabled={busy||copyUnclear} onClick={()=>{setMode('edit');setProposal(null);setText('');}}>{fixed?SITUATION_COPY.quote.edit(edition+1):SITUATION_COPY.quote.editDraft}</button><button className={styles.button} disabled={busy||copyUnclear} onClick={()=>{setMode('reject');setProposal(null);setText('');}}>{SITUATION_COPY.quote.reject(who)}</button></>:null}
  </div></div>
  {recovery?<section className={styles.edit}>{recovery.kind==='extend'?<label>{QUOTE_RECOVERY_COPY.until}<input type="date" value={recovery.date} disabled={busy} onChange={event=>setRecovery({...recovery,date:event.target.value})}/></label>:null}<label>{QUOTE_RECOVERY_COPY.reason}<textarea value={recovery.reason} disabled={busy} maxLength={2000} onChange={event=>setRecovery({...recovery,reason:event.target.value})}/></label><button className={styles.primary} disabled={busy} onClick={recover}>{busy?SITUATION_COPY.pendingSave:recovery.kind==='extend'?QUOTE_RECOVERY_COPY.extend:QUOTE_RECOVERY_COPY.returnConfirm}</button><button className={styles.button} disabled={busy} onClick={()=>setRecovery(null)}>{SITUATION_COPY.back}</button></section>:null}
  {goodsReturns.map(receipt=><section key={receipt.eventId} className={styles.history}><h3>{QUOTE_RECOVERY_COPY.receipt+' · '+receipt.quoteNumber}</h3><p>{QUOTE_RECOVERY_COPY.receiptLine(receipt.quantity,receipt.location,receipt.actorName,date(receipt.returnedAt))}</p><p>{receipt.reason}</p></section>)}

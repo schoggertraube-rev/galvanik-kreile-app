@@ -1,12 +1,9 @@
 import type {getOrdersDb,getLiveOrderCardAction} from '@/app/actions/orders.actions';
 import type {getCustomersDb,getCustomerSummaryAction} from '@/app/actions/customers.actions';
-import type {DeviceOrderCardData,PendingDeviceRead} from './pendingStore';
+import type {PendingDeviceRead} from './pendingStore';
 import type {CollectedDeviceReads,DeviceReadFence} from './devicePortRead';
 type Orders=Awaited<ReturnType<typeof getOrdersDb>>;
 type Customers=Awaited<ReturnType<typeof getCustomersDb>>;
-export function deviceOrderCardData({card,handoverConsequences,pickupAppointment,customerInformed,manualShipping,printQueue}:DeviceOrderCardData):DeviceOrderCardData{
- return {card,handoverConsequences,pickupAppointment,customerInformed,manualShipping,printQueue};
-}
 export type DeviceOrderReadPorts={list:()=>Promise<Orders>;read:(id:string)=>ReturnType<typeof getLiveOrderCardAction>;currentScope:()=>string|null};
 export type DeviceCustomerReadPorts={list:()=>Promise<Customers>;read:(id:string)=>ReturnType<typeof getCustomerSummaryAction>;currentScope:()=>string|null};
 function identity(fence:DeviceReadFence,source:{serverReadAt?:string;cacheLoginScope?:string}){
@@ -27,7 +24,7 @@ export async function collectDeviceOrders(fence:DeviceReadFence,ports:DeviceOrde
    const read=await ports.read(row.id);
    if(read.code!=='OK'||!read.data.nextActionRule||read.data.card.id!==row.id||read.data.card.customerId!==row.customerId||read.data.card.version!==row.version)return {code:'SOURCE_INCOMPLETE'};
    const same=identity(fence,read.data);if(same!=='OK')return {code:same};
-   values.push({port:'order.u2',portVersion:1,objectId:row.id,serverReadAt:read.data.serverReadAt!,sourceLoginScope:read.data.cacheLoginScope!,serverChangedAt:row.serverChangedAt??null,response:read.data.nextActionRule,data:deviceOrderCardData(read.data)});
+   values.push({port:'order.u2',portVersion:1,objectId:row.id,serverReadAt:read.data.serverReadAt!,sourceLoginScope:read.data.cacheLoginScope!,serverChangedAt:row.serverChangedAt??null,response:read.data.nextActionRule});
   }
  }
  if(ports.currentScope()!==fence.scope)return {code:'STALE'};
@@ -45,8 +42,7 @@ export async function collectDeviceCustomers(fence:DeviceReadFence,ports:DeviceC
    const read=await ports.read(row.id);
    if(read.code!=='OK'||!read.data.nextActionRule||read.data.id!==row.id)return {code:'SOURCE_INCOMPLETE'};
    const same=identity(fence,read);if(same!=='OK')return {code:same};
-   const {nextActionRule,...data}=read.data;
-   values.push({port:'customer.u2',portVersion:1,objectId:row.id,serverReadAt:read.serverReadAt!,sourceLoginScope:read.cacheLoginScope!,serverChangedAt:data.updatedAt,response:nextActionRule,data});
+   values.push({port:'customer.u2',portVersion:1,objectId:row.id,serverReadAt:read.serverReadAt!,sourceLoginScope:read.cacheLoginScope!,serverChangedAt:read.data.updatedAt,response:read.data.nextActionRule});
   }
  }
  if(ports.currentScope()!==fence.scope)return {code:'STALE'};
