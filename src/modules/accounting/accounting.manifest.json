@@ -24,8 +24,7 @@
     "@/modules/accounting/server-public#leseCsvAuszug",
     "@/modules/accounting/server-public#nummeriereAuszugsbewegungen",
     "@/modules/accounting/server-public#leseZugeordnetFuerLieferantenrechnungInTransaction",
-    "@/modules/accounting/server-public#ordneZuInTransaction",
-    "@/modules/accounting/server-public#storniereZuordnungInTransaction"
+    "@/modules/accounting/server-public#ordneZuInTransaction"
   ],
   "capabilities": [],
   "migrations": [

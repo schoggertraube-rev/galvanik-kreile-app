@@ -5,4 +5,4 @@ export {tagQuellen} from './server/tagQuellen';
 export {erfasseBewegungenInTransaction} from './server/geldBewegung';
 export {leseCsvAuszug} from './server/geldFormate/csvProfil';
 export {nummeriereAuszugsbewegungen} from './server/geldSchluessel';
-export {leseZugeordnetFuerLieferantenrechnungInTransaction,ordneZuInTransaction,storniereZuordnungInTransaction} from './server/geldZuordnung';
+export {leseZugeordnetFuerLieferantenrechnungInTransaction,ordneZuInTransaction} from './server/geldZuordnung';
