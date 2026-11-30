@@ -25,7 +25,8 @@ if docker container inspect "$target_db" >/dev/null 2>&1; then
 fi
 ln -s "$PWD/supabase/migrations" "$migrations_link"
 trap 'unlink "$migrations_link"' EXIT
-./node_modules/.bin/supabase --workdir "$restore_dir" start >/dev/null
+# Die Rücksicherung braucht PostgreSQL, Auth und den Dateispeicher.
+./node_modules/.bin/supabase --workdir "$restore_dir" start --exclude postgrest,postgres-meta,edge-runtime >/dev/null
 
 for storage in "$source_storage" "$target_storage"; do
   mount_type=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/mnt"}}{{.Type}}{{end}}{{end}}' "$storage")
