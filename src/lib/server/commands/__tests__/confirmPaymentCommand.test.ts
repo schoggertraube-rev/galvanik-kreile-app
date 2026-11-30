@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
+import { confirmPayment } from "../confirmPaymentCommand";
 
 const {
   execute,
@@ -198,7 +199,6 @@ describe("confirmPayment", () => {
   });
 
   it("rejects malformed runtime input before authorization or database access", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     for (const candidate of [
       null,
       { ...input, amount: 0 },
@@ -218,7 +218,6 @@ describe("confirmPayment", () => {
   });
 
   it("fails closed for unavailable auth, missing sessions, foreign tenants, and every disallowed role", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "NO_SESSION", message: "none" });
     await expect(confirmPayment(input)).resolves.toMatchObject({ code: "UNAUTHENTICATED" });
     resolveAuthorization.mockResolvedValueOnce({
@@ -248,7 +247,6 @@ describe("confirmPayment", () => {
   });
 
   it("allows employees with the finance permission", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     execute.mockImplementation((query: Query) => {
       const text = queryText(query);
       if (text.includes("pg_advisory_xact_lock")) return Promise.resolve([]);
@@ -271,7 +269,6 @@ describe("confirmPayment", () => {
   });
 
   it("allows pickup cash only for a permitted employee at the finished pickup state", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     execute.mockImplementation((query: Query) => {
       const text = queryText(query);
       if (text.includes("pg_advisory_xact_lock") || text.includes("FROM public.events")) return Promise.resolve([]);
@@ -310,7 +307,6 @@ describe("confirmPayment", () => {
       if (text.includes("FROM public.invoices")) return Promise.resolve([]);
       throw new Error(`Unexpected SQL: ${text}`);
     });
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     await expect(confirmPayment(input)).resolves.toEqual({
       code: "NOT_FOUND",
       message: "Rechnung nicht verfügbar.",
@@ -321,7 +317,6 @@ describe("confirmPayment", () => {
   });
 
   it("rejects cancelled and uninitialized payment contracts with null mutation", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     for (const [invoice, expectedCode] of [
       [{ ...openInvoice, status: "cancelled" }, "CONFLICT"],
       [{ ...openInvoice, payment_contract_version: null }, "VALIDATION_ERROR"],
@@ -345,7 +340,6 @@ describe("confirmPayment", () => {
   });
 
   it("rejects stale versions and overpayments before event or invoice mutation", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     for (const command of [
       { ...input, expectedVersion: 1 },
       { ...input, amount: 10_001 },
@@ -374,7 +368,6 @@ describe("confirmPayment", () => {
 
   it("persists a partial payment and returns only exact event/invoice readback", async () => {
     configureSuccessfulWrite();
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     await expect(confirmPayment(input)).resolves.toEqual({
       code: "OK",
       replayed: false,
@@ -450,7 +443,6 @@ describe("confirmPayment", () => {
       payment_version: 2,
     };
     configureSuccessfulWrite(partialInvoice, fullEvent, fullInvoice);
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     await expect(confirmPayment(fullInput)).resolves.toMatchObject({
       code: "OK",
       replayed: false,
@@ -472,7 +464,6 @@ describe("confirmPayment", () => {
       if (text.includes("FROM public.invoices")) return Promise.resolve([partialInvoice]);
       throw new Error(`Unexpected SQL: ${text}`);
     });
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     await expect(confirmPayment(input)).resolves.toMatchObject({
       code: "OK",
       replayed: true,
@@ -495,7 +486,6 @@ describe("confirmPayment", () => {
   });
 
   it("maps database and exact-readback failures to UNAVAILABLE without returning OK", async () => {
-    const { confirmPayment } = await import("../confirmPaymentCommand");
     execute.mockRejectedValueOnce(new Error("database down"));
     await expect(confirmPayment(input)).resolves.toEqual({
       code: "UNAVAILABLE",

@@ -68,27 +68,29 @@ it('uses the saved handset duration and switch without replacing tablet settings
   expect(saved.devices).toEqual({ tablet: 25, handy: setting });
 
   const handle = createPinLoginHandle(actor.actorId);
-  const { issuedAt, token } = await withRequest('', async () => {
+  const loginOnPhone = () => withRequest('', async () => {
     expect(await loginWithPin(handle, pin)).toMatchObject({ ok: true });
     const signed = await readAppSession();
     if (!signed.ok) throw Error('TEST_HANDSET_SESSION_MISSING');
     expect(signed.session.expiresAt - signed.session.issuedAt).toBe(7 * 86_400_000);
-    return { issuedAt: signed.session.issuedAt, token: (await cookies()).get(COOKIE_NAME)!.value };
+    return COOKIE_NAME + '=' + (await cookies()).get(COOKIE_NAME)!.value;
   }, false, browser);
-  const browserCookie = COOKIE_NAME + '=' + token;
-  const after61Minutes = () => withRequest(browserCookie, resolveAuthorization, false, browser);
-  const firstClock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt + 61 * 60_000);
-  try {
-    expect(await after61Minutes()).toMatchObject({ ok: true });
-  } finally { firstClock.mockRestore(); }
+
+  const [past] = await sql<{ issued_at: number }[]>`SELECT
+    floor(extract(epoch FROM statement_timestamp() - interval '61 minutes') * 1000)::double precision AS issued_at`;
+  // Backdate this TEST actor and issue a real credential before enabling inactivity sign-out.
+  await sql`UPDATE public.app_users SET updated_at=${new Date(past.issued_at - 1000).toISOString()}::timestamptz
+    WHERE tenant_id=${tenant} AND id=${actor.actorId}::uuid`;
+  const loginClock = vi.spyOn(Date, 'now').mockReturnValue(past.issued_at);
+  const agedCookie = await loginOnPhone().finally(() => loginClock.mockRestore());
+  const readAgedSession = () => withRequest(agedCookie, resolveAuthorization, false, browser);
+  expect(await readAgedSession()).toMatchObject({ ok: true });
 
   expect(await withSession(manager, () => saveCompanySettingsAction({
     ...company, handySession: { ...setting, abmelden: true },
   }))).toMatchObject({ code: 'OK' });
-  const secondClock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt + 61 * 60_000);
-  try {
-    expect(await after61Minutes()).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
-  } finally { secondClock.mockRestore(); }
+  expect(await readAgedSession()).toMatchObject({ ok: false, reason: 'INVALID_SESSION', message: 'AUTH_SESSION_INACTIVE' });
+  const browserCookie = await loginOnPhone();
 
   await withRequest('', async () => {
     expect(await loginWithPin(handle, pin)).toMatchObject({ ok: true });

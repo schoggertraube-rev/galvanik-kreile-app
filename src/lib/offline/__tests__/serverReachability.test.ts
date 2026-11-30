@@ -28,6 +28,13 @@ it('a failed actual fetch makes the single predicate offline until a successful 
  await vi.advanceTimersByTimeAsync(29_999);expect(fetcher).toHaveBeenCalledTimes(2);
  await vi.advanceTimersByTimeAsync(1);expect(fetcher.mock.calls[2][0]).toBe('/api/offline/heartbeat');expect(fetcher.mock.calls[2][1]).toMatchObject({method:'GET',cache:'no-store'});expect(network.readServerReachability()).toBe(true);
 });
+it('checks an unavailable command with the heartbeat before changing global reachability',async()=>{
+ expect(await network.verifyServerReachability()).toBe(true);
+ fetcher.mockResolvedValueOnce(new Response(null,{status:503}));
+ expect(await network.verifyServerReachability()).toBe(false);
+ await window.fetch('/TEST-normal-success');expect(network.readServerReachability()).toBe(false);
+ await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(true);
+});
 it.each([502,503,504])('HTTP %s marks the server unreachable',async status=>{fetcher.mockResolvedValueOnce(new Response(null,{status}));await window.fetch('/TEST-server');expect(network.readServerReachability()).toBe(false);});
 it.each([400,401,403,409,422])('HTTP %s remains a business/auth response, not offline',async status=>{fetcher.mockResolvedValueOnce(new Response(null,{status}));await window.fetch('/TEST-server');expect(network.readServerReachability()).toBe(true);await vi.advanceTimersByTimeAsync(30_000);expect(fetcher).toHaveBeenCalledOnce();});
 it('a twelve-second Action finishes with its original signal while a successful heartbeat keeps it online',async()=>{
@@ -65,7 +72,6 @@ it('WLAN online alone does not recover; failed heartbeats retry and a confirmed 
  radio.mockReturnValue(true);fetcher.mockResolvedValueOnce(new Response(null,{status:503}));window.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(0);expect(network.readServerReachability()).toBe(false);
  await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(true);
 });
-it('the approved heartbeat is a no-store 204 with no data or authentication change',async()=>{const {GET}=await import('@/app/api/offline/heartbeat/route');const reply=await GET();expect(reply.status).toBe(204);expect(reply.headers.get('cache-control')).toContain('no-store');expect(await reply.text()).toBe('');});
 it('the failed online reader immediately selects the existing cache, and the next read stays there',async()=>{
  fetcher.mockRejectedValueOnce(new TypeError('TEST app unavailable'));const device=vi.fn(async()=>({source:'TEST existing device response'}));
  const online=vi.fn(async()=>{await window.fetch('/TEST-server');return {source:'TEST online'};});
@@ -76,7 +82,8 @@ it('a business denial is returned unchanged, without reading a device replacemen
  fetcher.mockResolvedValueOnce(new Response(null,{status:401}));const device=vi.fn(async()=>({code:'OK'}));
  expect(await network.readWithDeviceFallback(async()=>{await window.fetch('/TEST-server');return {code:'UNAUTHORIZED'};},device,true)).toEqual({code:'UNAUTHORIZED'});expect(device).not.toHaveBeenCalled();
 });
-it.each([400,401,403,409,422])('a heartbeat HTTP %s confirms recovery while preserving the actual denial for authorization',async status=>{
+it.each([200,400,401,403,409,422])('a heartbeat HTTP %s keeps offline until a database acknowledgement',async status=>{
  fetcher.mockRejectedValueOnce(new TypeError('TEST server outage'));await expect(window.fetch('/TEST-server')).rejects.toThrow();expect(network.readServerReachability()).toBe(false);
- fetcher.mockResolvedValueOnce(new Response(null,{status}));await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(true);
+ fetcher.mockResolvedValueOnce(new Response(null,{status}));await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(false);
+ await vi.advanceTimersByTimeAsync(30_000);expect(network.readServerReachability()).toBe(true);
 });

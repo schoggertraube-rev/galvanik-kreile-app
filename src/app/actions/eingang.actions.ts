@@ -86,7 +86,7 @@ export async function getIntakeMessagesAction(filter:unknown='offen'){
 import {readIntakeAssignment,assignIntakeCustomer,setIntakeNoBusiness,createCustomerForIntake} from '@/modules/eingang/server-public';
 export async function getIntakeAssignmentAction(input:unknown){return readIntakeAssignment(input,readCustomerProfile);}
 export async function assignIntakeCustomerAction(input:unknown){
- return observeAction('assignIntakeCustomerAction',subjectForAction('assignIntakeCustomerAction',input),async()=>{return assignIntakeCustomer(input,readCustomerProfile);
+ return observeAction('assignIntakeCustomerAction',subjectForAction('assignIntakeCustomerAction',input),async()=>{return assignIntakeCustomer(input,readCustomerProfile,invoiceEffects);
  },readLoggingSettings);
 }
 export async function setIntakeNoBusinessAction(input:unknown){

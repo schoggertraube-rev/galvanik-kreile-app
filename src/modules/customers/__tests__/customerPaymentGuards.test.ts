@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
+import { updateCustomerCommand } from "../server/updateCustomerCommand";
 
 const { execute, withTransaction } = vi.hoisted(() => ({
   execute: vi.fn(),
@@ -30,36 +31,35 @@ describe("customer payment guards", () => {
 
   it("lehnt ohne Bereich Geld jede Ã„nderung der Zahlungsbedingung ab", async () => {
     execute.mockResolvedValueOnce([profile]);
-    const { updateCustomerCommand } = await import("../server/updateCustomerCommand");
     await expect(updateCustomerCommand(context, { ...updateInput, paymentPreference: "bar" }))
       .resolves.toMatchObject({ code: "FORBIDDEN" });
     expect(execute).not.toHaveBeenCalled();
   });
 
   it("lehnt auch mit Bereich Geld vorkasse zu Rechnung ohne Freischalt-Command ab", async () => {
-    execute.mockResolvedValueOnce([profile]);
-    const { updateCustomerCommand } = await import("../server/updateCustomerCommand");
+    execute.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([profile]);
     await expect(updateCustomerCommand({
       ...context,
       capabilities: { canCreateCustomer: true,canEditCustomer:true, canManageMoney: true },
     }, updateInput)).resolves.toMatchObject({ code: "VALIDATION_ERROR", message: expect.stringContaining("Ziel nicht freigeschaltet") });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 
   it("accepts an invoice preference only with the stored approval", async () => {
     execute
+      .mockResolvedValueOnce([]) // Sperre für die Anfragekennung.
+      .mockResolvedValueOnce([]) // Noch keine Quittung vorhanden.
       .mockResolvedValueOnce([{...profile,paymentPreference:"rechnung",invoiceTermsEnabled:true,invoiceTermDays:14}])
       .mockResolvedValueOnce([]) // SAVEPOINT around the existing customer writer.
       .mockResolvedValueOnce([{ result_code: "OK", replayed: false }])
       .mockResolvedValueOnce([]) // RELEASE SAVEPOINT after the successful result.
       .mockResolvedValueOnce([{...profile,paymentPreference:"rechnung",invoiceTermsEnabled:true,invoiceTermDays:14}]);
-    const { updateCustomerCommand } = await import("../server/updateCustomerCommand");
     await expect(updateCustomerCommand({
       ...context,
       capabilities: { canCreateCustomer: true,canEditCustomer:true, canManageMoney: true },
     }, updateInput)).resolves.toMatchObject({ code: "OK", replayed: false, customer:{id:profile.id,paymentPreference:"rechnung"} });
-    expect(execute.mock.calls[1]?.[0].text).toContain('SAVEPOINT kreile_customer_update_command');
-    expect(execute.mock.calls[3]?.[0].text).toContain('RELEASE SAVEPOINT kreile_customer_update_command');
+    expect(execute.mock.calls[3]?.[0].text).toContain('SAVEPOINT kreile_customer_update_command');
+    expect(execute.mock.calls[5]?.[0].text).toContain('RELEASE SAVEPOINT kreile_customer_update_command');
   });
 
   it("stellt Rechnung auf Ziel ausschlieÃŸlich Ã¼ber den Geld-Command frei", async () => {

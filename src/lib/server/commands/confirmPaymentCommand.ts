@@ -533,22 +533,58 @@ export async function confirmPayment(input: unknown,credit?:PaymentCreditComposi
       ? { code: "UNAVAILABLE", message: "Zahlung konnte nicht sicher bestätigt werden." }
       : { code: "UNAUTHENTICATED", message: "Sitzung oder Berechtigung ist nicht verfügbar." };
   }
-  const actionGrants = getAuthorizationActionGrants(authorization.data);
-  const canManageFinance = hasAuthorizationArea(authorization.data, "zahlungen");
+  const auth = authorization.data;
+  try {
+    return await confirmPaymentForAuthorizedActor(auth, input, credit, (write) =>
+      withPrivilegedTenantTransaction(auth, write)
+    );
+  } catch(error) {
+    const inner=error&&typeof error==='object'&&'cause' in error?error.cause:error;
+    const diagnostic=inner&&typeof inner==='object'?inner as Record<string,unknown>:{};
+    console.error('[PAYMENT_CONFIRM_FAILED]',{
+      code:typeof diagnostic.code==='string'?diagnostic.code:null,
+      constraint:typeof diagnostic.constraint_name==='string'?diagnostic.constraint_name:typeof diagnostic.constraint==='string'?diagnostic.constraint:null,
+      reason:typeof diagnostic.code==='string'&&typeof diagnostic.message==='string'?diagnostic.message.slice(0,500):error instanceof Error&&/^[A-Z0-9_]+$/.test(error.message)?error.message:error instanceof Error?error.name:'UnknownError',
+    });
+    return { code: "UNAVAILABLE", message: "Zahlung konnte nicht sicher bestätigt werden." };
+  }
+}
+
+export async function confirmPaymentInTransaction(
+  tx: PrivilegedTenantTransaction,
+  auth: AuthorizationSnapshot,
+  input: unknown,
+  options: { credit?: PaymentCreditComposition } = {},
+): Promise<ConfirmPaymentResult> {
+  if (!isValidInput(input)) {
+    return { code: "VALIDATION_ERROR", message: "Ungültige Zahlungsbestätigung." };
+  }
+  // Bei einem Ausführungsfehler muss der Aufrufer die gesamte Transaktion zurückrollen.
+  return confirmPaymentForAuthorizedActor(auth, input, options.credit, (write) => write(tx));
+}
+
+async function confirmPaymentForAuthorizedActor(
+  auth: AuthorizationSnapshot,
+  input: ConfirmPaymentInput,
+  credit: PaymentCreditComposition | undefined,
+  run: (write: (tx: PrivilegedTenantTransaction) => Promise<ConfirmPaymentResult>) => Promise<ConfirmPaymentResult>,
+): Promise<ConfirmPaymentResult> {
+  const actionGrants = getAuthorizationActionGrants(auth);
+  const canManageFinance = hasAuthorizationArea(auth, "zahlungen");
   if(input.method==='guthaben'&&(!canManageFinance||!credit))return {code:'FORBIDDEN',message:CUSTOMER_CREDIT_COPY.forbidden};
   if(credit&&(input.method!=='guthaben'||!Number.isSafeInteger(credit.expectedVersion)||credit.expectedVersion<0||credit.expectedVersion>MAX_INT4))return {code:'VALIDATION_ERROR',message:CUSTOMER_CREDIT_COPY.invalid};
   if (
-    authorization.data.tenantId !== KREILE_TENANT_SLUG
+    auth.tenantId !== KREILE_TENANT_SLUG
     || !actionGrants.confirmPayment
   ) {
     return { code: "FORBIDDEN", message: "Zahlungsbestätigung ist mit dieser Rolle nicht erlaubt." };
   }
 
-  const tenantId = authorization.data.tenantId;
-  const actorId = authorization.data.userId;
+  const tenantId = auth.tenantId;
+  const actorId = auth.userId;
 
-  try {
-    return await withPrivilegedTenantTransaction(authorization.data, async (tx) => {
+  return run(
+    async (tx) => {
       await tx.execute(sql`
         SELECT pg_advisory_xact_lock(
           hashtextextended('f1:payment:client-event:' || ${tenantId} || ':' || ${input.clientEventId}, 0)
@@ -572,7 +608,7 @@ export async function confirmPayment(input: unknown,credit?:PaymentCreditComposi
         ) throw new Error("PAYMENT_REPLAY_READBACK_INVALID");
         if(credit){
           if(replayedReceipt.creditVersion!==credit.expectedVersion)return {code:'CONFLICT',message:CUSTOMER_CREDIT_COPY.changed};
-          await credit.verify(tx,authorization.data,{...replayedReceipt,invoiceNumber:replayInvoices[0].invoice_number});
+          await credit.verify(tx,auth,{...replayedReceipt,invoiceNumber:replayInvoices[0].invoice_number});
         }
         return {
           code: "OK",
@@ -583,7 +619,7 @@ export async function confirmPayment(input: unknown,credit?:PaymentCreditComposi
 
       // Credit commands share the customer lock with cancellation/payout first.
       // A rejected preparation has not debited anything.
-      const preparedCredit=credit?await credit.prepare(tx,authorization.data,input):null;
+      const preparedCredit=credit?await credit.prepare(tx,auth,input):null;
       if(preparedCredit&&preparedCredit.code!=='OK')return preparedCredit;
       // All payment-axis commands then lock the order. That serializes mode
       // changes, invoice issuance and payment confirmation without reversing
@@ -629,7 +665,7 @@ export async function confirmPayment(input: unknown,credit?:PaymentCreditComposi
       }
       if(credit){
         if(!preparedCredit||preparedCredit.code!=='OK')throw Error('CUSTOMER_CREDIT_PREPARATION_MISSING');
-        await credit.debit(tx,authorization.data,input,preparedCredit.customerId);
+        await credit.debit(tx,auth,input,preparedCredit.customerId);
       }
 
       const paymentVersion = current.paymentVersion + 1;
@@ -722,22 +758,13 @@ export async function confirmPayment(input: unknown,credit?:PaymentCreditComposi
         || !receiptMatchesIntent(persistedReceipt, input, actorId)
         || !receiptMatchesCurrentInvoice(persistedReceipt, persistedInvoices[0], tenantId)
       ) throw new Error("PAYMENT_RECEIPT_READBACK_MISMATCH");
-      if(credit)await credit.verify(tx,authorization.data,{...persistedReceipt,invoiceNumber:persistedInvoices[0].invoice_number});
+      if(credit)await credit.verify(tx,auth,{...persistedReceipt,invoiceNumber:persistedInvoices[0].invoice_number});
 
       return {
         code: "OK",
         receipt: { ...persistedReceipt, invoiceNumber: persistedInvoices[0].invoice_number },
         replayed: false,
       };
-    });
-  } catch(error) {
-    const inner=error&&typeof error==='object'&&'cause' in error?error.cause:error;
-    const diagnostic=inner&&typeof inner==='object'?inner as Record<string,unknown>:{};
-    console.error('[PAYMENT_CONFIRM_FAILED]',{
-      code:typeof diagnostic.code==='string'?diagnostic.code:null,
-      constraint:typeof diagnostic.constraint_name==='string'?diagnostic.constraint_name:typeof diagnostic.constraint==='string'?diagnostic.constraint:null,
-      reason:typeof diagnostic.code==='string'&&typeof diagnostic.message==='string'?diagnostic.message.slice(0,500):error instanceof Error&&/^[A-Z0-9_]+$/.test(error.message)?error.message:error instanceof Error?error.name:'UnknownError',
-    });
-    return { code: "UNAVAILABLE", message: "Zahlung konnte nicht sicher bestätigt werden." };
-  }
+    },
+  );
 }

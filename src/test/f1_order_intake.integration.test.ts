@@ -72,13 +72,18 @@ function setSession(userId: string, role: string, tenantId = TENANT_A) {
 type AppRole = "developer" | "admin" | "meister" | "buero" | "werkstatt" | "readonly";
 
 async function seedFixtures() {
-  // Seed buero user (Kreile tenant, has perm_data_orders + perm_data_customers)
+  // The controlled TEST user needs the same explicit areas as a real intake operator.
   await pool.query(
     `INSERT INTO public.app_users
        (id, tenant_id, email, full_name, role, active, created_at, updated_at)
      VALUES
        ($1, $2, $3, 'Büro User', 'buero', true, '2026-01-01', '2026-01-01')`,
     [USERS.buero, TENANT_A, `buero-${RUN_SUFFIX}@test.local`],
+  );
+  await pool.query(
+    `INSERT INTO public.app_user_rights (tenant_id, user_id, bereich, granted_by)
+     VALUES ($1, $2, 'auftraege', $2), ($1, $2, 'kunden', $2), ($1, $2, 'eingang', $2)`,
+    [TENANT_A, USERS.buero],
   );
 
   // Seed readonly user (Kreile tenant, read-only permissions)
@@ -179,48 +184,49 @@ describe("F1.1: Digital Order Intake", () => {
 
   it("should replay lost response: NEW customer + 2 items, retry exact clientEventId", async () => {
     const clientEventId = randomUUID();
-    const replayCustomerName = `${CUSTOMER_PREFIX}-replay-${RUN_SUFFIX}`;
+    const firstName = "TEST";
+    const lastName = `F1-Wiederholung-${RUN_SUFFIX}`;
+    const replayCustomerName = `${firstName} ${lastName}`;
     const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const freiePosition = {
+      catalogServiceId: null, material: null, surfaceRequested: "Verchromen",
+      unit: "Stück", unitPriceCents: null, vatRateBasisPoints: null,
+    };
     const input = {
       clientEventId,
+      geprueft: true,
+      handoverMode: "pickup",
       customer: {
-        mode: "NEW" as const,
-        name: replayCustomerName,
-        customerType: "privat" as const,
-        companyName: null,
-        contactPerson: null,
-        email: null,
-        phone: null,
-        city: null,
+        mode: "NEW",
+        customerType: "privat",
+        firstName,
+        lastName,
+        salutation: "ohne",
+        email: `test-f1-${RUN_SUFFIX}@example.invalid`,
+        phone: "+49 711 5550189",
+        street: "TEST Weg",
+        houseNumber: "1",
+        zipCode: "70176",
+        city: "Stuttgart",
+        country: "DE",
       },
       dueDate,
       note: null,
       items: [
-        {
-          name: "Testteile A",
-          quantity: 3,
-          material: null,
-          surfaceRequested: "Galvanisieren",
-        },
-        {
-          name: "Testteile B",
-          quantity: 5,
-          material: null,
-          surfaceRequested: "Polieren",
-        },
+        { ...freiePosition, name: "Testteile A", quantity: 3 },
+        { ...freiePosition, name: "Testteile B", quantity: 5 },
       ],
     };
 
     const firstResult = await actions.createOrderIntakeAction(input);
-    expect(firstResult.code).toBe("OK");
-    if (firstResult.code !== "OK") throw new Error("First create failed");
+    if (firstResult.code !== "OK") throw new Error(`First create failed: ${firstResult.code} ${firstResult.message}`);
     expect(firstResult.replayed).toBe(false);
 
     const firstReceipt = firstResult.receipt;
     const orderId = firstReceipt.orderId;
     expect(firstReceipt.items).toHaveLength(2);
 
-    const secondResult = await actions.createOrderIntakeAction(input);
+    const secondResult = await actions.createOrderIntakeAction(JSON.parse(JSON.stringify(input)));
     expect(secondResult.code).toBe("OK");
     if (secondResult.code !== "OK") throw new Error("Second call (replay) failed");
     expect(secondResult.replayed).toBe(true);
@@ -237,10 +243,10 @@ describe("F1.1: Digital Order Intake", () => {
     expect(customerRows.rows[0]?.id).toBe(firstReceipt.customerId);
 
     const orderRows = await pool.query<{ id: string }>(
-      `SELECT id FROM public.orders WHERE id = $1 AND tenant_id = $2`,
-      [orderId, TENANT_A],
+      `SELECT id FROM public.orders WHERE customer_id = $1 AND tenant_id = $2`,
+      [firstReceipt.customerId, TENANT_A],
     );
-    expect(orderRows.rows).toHaveLength(1);
+    expect(orderRows.rows).toEqual([{ id: orderId }]);
 
     const eventRows = await pool.query<{ id: string }>(
       `SELECT id FROM public.events WHERE order_id = $1 AND event_type = 'ORDER_INTAKE_CREATED_V1'`,

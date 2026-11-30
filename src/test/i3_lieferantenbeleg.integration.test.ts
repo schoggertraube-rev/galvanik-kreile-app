@@ -8,11 +8,16 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 
 import {createFixture,full,sql,withSession} from '../../e2e/ablauf/replayHarness';
 import {createCustomerAction} from '@/app/actions/customers.actions';
-import {finishIntakeFileAction,getIncomingInvoiceAction,getIntakeTaskAction,prepareIntakeFileAction,saveIncomingInvoiceAction} from '@/app/actions/eingang.actions';
+import {changeIncomingInvoiceStatusAction,finishIntakeFileAction,getIncomingInvoiceAction,getIntakeTaskAction,prepareIntakeFileAction,saveIncomingInvoiceAction} from '@/app/actions/eingang.actions';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {createAdminClient} from '@/lib/supabase/admin';
-import {leseLieferantenbelegFuerLagerInTransaction,setzeLieferantAmEingangInTransaction} from '@/modules/eingang/server-public';
+import {readCustomerProfile} from '@/modules/customers/server-public';
+import {leseLieferantenbelegFuerLagerInTransaction,readInvoiceTaskContext,recordIntakeTaskEffect,setzeLieferantAmEingangInTransaction} from '@/modules/eingang/server-public';
+import {resolveInvoiceClarificationTask} from '@/modules/tasks/server-public';
+import type {InvoiceSaveInput} from '@/modules/eingang/public';
+import {eingangCopy} from '@/ui/eingangCopy';
+import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
 
 let lieferantId:string;
 
@@ -68,7 +73,7 @@ it.each([0,1,200])('liest %i gespeicherte Lieferpositionen und den berichtigten 
  }
 });
 
-it('ändert nur die ausgewählte Rechnung und lässt ihre Klärungsaufgabe offen',async()=>{
+it('wechselt Lieferanten nur für offene oder unklare Rechnungen im Rechnungskern',async()=>{
  await sql`UPDATE public.tenant_features SET enabled=false WHERE tenant=${tenant} AND feature_id='E04'`;
  const lieferanten=await Promise.all(['B','C'].map(kennung=>withSession(full,()=>createCustomerAction({clientEventId:randomUUID(),
   customerType:'lieferant',companyName:'TEST I3 Rechnung '+kennung,country:'DE'}))));
@@ -76,7 +81,7 @@ it('ändert nur die ausgewählte Rechnung und lässt ihre Klärungsaufgabe offen
  if(b.code!=='OK'||c.code!=='OK')throw Error('TEST_I3_LIEFERANT_ANLAGE');
  const itemId=randomUUID(),nummer='TEST-I3-'+randomUUID().slice(0,8);
  const dateien:string[]=[];
- for(const bezeichnung of ['Hauptrechnung','Nebenrechnung']){
+ for(const bezeichnung of ['Hauptrechnung','Nebenrechnung','Ohne Lieferant','Doppelte Rechnung']){
   const fileId=randomUUID(),pdf=await PDFDocument.create();
   pdf.addPage().drawText('TEST '+bezeichnung);
   const bytes=await pdf.save();
@@ -88,24 +93,35 @@ it('ändert nur die ausgewählte Rechnung und lässt ihre Klärungsaufgabe offen
   expect(await withSession(full,()=>finishIntakeFileAction(fileId),true)).toMatchObject({code:'OK'});
   dateien.push(fileId);
  }
- async function rechnungSpeichern(fileId:string,supplierId:string,unklar:boolean){
+ async function rechnungSpeichern(fileId:string,supplierId:string,status:InvoiceSaveInput['status'],duplicateId:string|null=null){
   const read=await withSession(full,()=>getIncomingInvoiceAction({id:itemId,fileId}));
   if(read.code!=='OK')throw Error('TEST_I3_RECHNUNG_LESEN:'+read.code);
   const saved=await withSession(full,()=>saveIncomingInvoiceAction({itemId,fileId,version:read.view.item.version,clientKey:randomUUID(),
-   fields:{lieferantId:supplierId,nummer,datum:'2026-11-27',netto:'10,00',ust:'0,00',brutto:'10,00',faelligAm:'2026-12-15',iban:'',ibanGeprueft:false},
-   status:unklar?'unklar':'offen',paidDate:null,proofFileId:null,duplicateId:null,duplicateReason:null,unclearReason:unklar?'TEST Beleg unklar':null}));
+   fields:{lieferantId:supplierId,nummer:supplierId?nummer:nummer+'-OHNE',datum:'2026-11-27',netto:'10,00',ust:'0,00',brutto:'10,00',faelligAm:'2026-12-15',iban:'',ibanGeprueft:false},
+   status,paidDate:null,proofFileId:null,duplicateId,duplicateReason:null,unclearReason:status==='unklar'?'TEST Beleg unklar':null}));
   if(saved.code!=='OK')throw Error('TEST_I3_RECHNUNG_SPEICHERN:'+saved.code);
   return saved.invoice;
  }
- const haupt=await rechnungSpeichern(dateien[0],lieferantId,false);
- const neben=await rechnungSpeichern(dateien[1],b.customer.id,true);
+ const haupt=await rechnungSpeichern(dateien[0],lieferantId,'offen');
+ const neben=await rechnungSpeichern(dateien[1],b.customer.id,'unklar');
+ const ohneLieferant=await rechnungSpeichern(dateien[2],'','offen');
+ const doppelt=await rechnungSpeichern(dateien[3],lieferantId,'doppelt',haupt.id);
  const taskId=neben.aufgabe_id;
  if(!taskId)throw Error('TEST_I3_KLAERAUFGABE_FEHLT');
  const session=await withSession(full,resolveAuthorization);
  if(!session.ok)throw Error('TEST_I3_RECHNUNG_AUTH');
  const auth=session.data;
- const setze=(supplierId:string,rechnungId?:string)=>withPrivilegedTenantTransaction(auth,
-  tx=>setzeLieferantAmEingangInTransaction(tx,auth,itemId,supplierId,rechnungId));
+ const deps:Parameters<typeof setzeLieferantAmEingangInTransaction>[4]={readCustomer:readCustomerProfile,
+  resolveTask:(tx,actor,input)=>resolveInvoiceClarificationTask(tx,actor,input,{
+   readInvoice:(locked,login,id)=>readInvoiceTaskContext(locked,login,id,readCustomerProfile),
+   effect:(locked,login,effect)=>recordIntakeTaskEffect(locked,login,effect,readCustomerProfile),
+  })};
+ const setze=(supplierId:string,rechnungId?:string,actor=auth)=>withPrivilegedTenantTransaction(actor,
+  tx=>setzeLieferantAmEingangInTransaction(tx,actor,itemId,supplierId,deps,rechnungId));
+ const lager=await withSession(await createFixture(['eingang'],'werkstatt'),resolveAuthorization);
+ if(!lager.ok)throw Error('TEST_I3_LAGER_AUTH');
+ await expect(setze(c.customer.id,haupt.id,lager.data)).rejects.toMatchObject({result:{code:'FORBIDDEN',message:FINANCIAL_ACCESS_COPY.bookkeepingMissing}});
+ await expect(setze(c.customer.id,doppelt.id)).rejects.toMatchObject({result:{code:'CONFLICT',message:eingangCopy.rechnungLieferantFest(doppelt.nummer_intern,'doppelt')}});
  await expect(setze(c.customer.id)).rejects.toThrow('CONFLICT');
  await expect(setze(c.customer.id,randomUUID())).rejects.toThrow('CONFLICT');
  await expect(setze(b.customer.id,haupt.id)).rejects.toThrow('CONFLICT');
@@ -118,17 +134,29 @@ it('ändert nur die ausgewählte Rechnung und lässt ihre Klärungsaufgabe offen
   lieferant_id:lieferantId,version:haupt.version,zahlstatus:'offen'}}});
  expect(await sql`SELECT kunde_id,vorgang_id FROM public.intake_item WHERE tenant_id=${tenant} AND id=${itemId}::uuid`)
   .toEqual([{kunde_id:lieferantId,vorgang_id:haupt.id}]);
- expect(await sql`SELECT von,nachher->>'lieferantId' AS lieferant FROM public.intake_event WHERE tenant_id=${tenant}
-  AND item_id=${itemId}::uuid AND art='zugeordnet' AND nachher->>'rechnungId'=${neben.id}`)
-  .toEqual([{von:full.actorId,lieferant:c.customer.id}]);
+ const rechnungsereignisse=(id:string)=>sql`SELECT von,vorher->>'lieferant_id' AS davor,nachher->'invoice'->>'lieferant_id' AS danach
+  FROM public.intake_event WHERE tenant_id=${tenant} AND item_id=${itemId}::uuid AND art='einsatz'
+   AND nachher->>'command'='rechnung.lieferant' AND nachher->>'invoiceId'=${id}`;
+ expect(await rechnungsereignisse(neben.id)).toEqual([{von:full.actorId,davor:b.customer.id,danach:c.customer.id}]);
  const leser=await withSession(await createFixture([],'readonly'),resolveAuthorization);
  if(!leser.ok)throw Error('TEST_I3_NUR_LESER');
  const leserRechte=leser.data;
- await expect(withPrivilegedTenantTransaction(leserRechte,tx=>setzeLieferantAmEingangInTransaction(tx,leserRechte,itemId,
-  b.customer.id,neben.id))).rejects.toThrow('FORBIDDEN');
+ await expect(setze(b.customer.id,neben.id,leserRechte)).rejects.toThrow('FORBIDDEN');
  await setze(b.customer.id,haupt.id);
  expect(await withSession(full,()=>getIncomingInvoiceAction({id:haupt.id}))).toMatchObject({code:'OK',view:{invoice:{
   lieferant_id:b.customer.id,version:haupt.version+1,zahlstatus:'offen'}}});
  expect(await sql`SELECT kunde_id,vorgang_id FROM public.intake_item WHERE tenant_id=${tenant} AND id=${itemId}::uuid`)
   .toEqual([{kunde_id:b.customer.id,vorgang_id:haupt.id}]);
+ expect(await rechnungsereignisse(haupt.id)).toEqual([{von:full.actorId,davor:lieferantId,danach:b.customer.id}]);
+ const paid=await withSession(full,()=>changeIncomingInvoiceStatusAction({invoiceId:haupt.id,version:haupt.version+1,clientKey:randomUUID(),
+  result:'bezahlt',paidDate:'2026-11-27',proofFileId:dateien[0],duplicateId:null,reason:null,fields:null}));
+ expect(paid).toMatchObject({code:'OK',invoice:{zahlstatus:'bezahlt'}});
+ await expect(setze(c.customer.id,haupt.id)).rejects.toMatchObject({result:{code:'CONFLICT',message:eingangCopy.rechnungLieferantFest(haupt.nummer_intern,'bezahlt')}});
+ if(!ohneLieferant.aufgabe_id)throw Error('TEST_I3_LIEFERANTENAUFGABE_FEHLT');
+ await setze(c.customer.id,ohneLieferant.id);
+ expect(await withSession(full,()=>getIntakeTaskAction({taskId:ohneLieferant.aufgabe_id!}))).toMatchObject({code:'OK',task:{
+  status:'erledigt',erledigt_notiz:eingangCopy.rechnungLieferantGesetzt(c.customer.name)}});
+ expect(await withSession(full,()=>getIncomingInvoiceAction({id:ohneLieferant.id}))).toMatchObject({code:'OK',view:{invoice:{
+  lieferant_id:c.customer.id,zahlstatus:'unklar',unklar_grund:'Lieferant fehlt'}}});
+ expect(await rechnungsereignisse(ohneLieferant.id)).toEqual([{von:full.actorId,davor:null,danach:c.customer.id}]);
 });

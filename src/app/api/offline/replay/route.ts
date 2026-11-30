@@ -19,6 +19,7 @@ export async function POST(request:Request){
  let input:unknown;try{input=JSON.parse(text);}catch{return failure('VALIDATION_ERROR',400);}
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).sort().join(',')!=='original,scope'||!('scope' in input)||typeof input.scope!=='string'||!('original' in input)||!isPendingWorkshopOriginal(input.original))return failure('VALIDATION_ERROR',400);
  const result=await replayOfflineWorkshopAction(input.scope,input.original);
- const status=result.code==='OK'||result.code==='PRESERVED'?200:result.code==='UNAUTHENTICATED'?401:result.code==='FORBIDDEN'?403:result.code==='VALIDATION_ERROR'?400:result.code==='CONFLICT'?409:503;
+ // A completed command exchange can carry an unavailable result for an individual command.
+ const status=result.code==='UNAUTHENTICATED'?401:result.code==='FORBIDDEN'?403:result.code==='VALIDATION_ERROR'?400:result.code==='NOT_FOUND'?404:result.code==='CONFLICT'?409:200;
  return Response.json(result,{status,headers});
 }

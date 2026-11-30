@@ -2,7 +2,7 @@ import "server-only";
 import {ORDER_ITEM_PHOTO_COPY} from '@/ui/situationCatalog';
 
 import { sql } from "drizzle-orm";
-import { ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
+import { assertOrderTransition, ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
 import { resolveAuthorization } from "@/lib/server/authorization";
 import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import {readHandoffIntakeOriginalsInTransaction} from '@/lib/server/orderStationAttachment';
@@ -437,6 +437,7 @@ export async function freezeOrder(input: FreezeOrderInput): Promise<FreezeOrderR
       }
       const nextVersion = input.expectedVersion + 1;
 
+      assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<{ id: string; version: number }>(sql`
         UPDATE public.orders
         SET station = ${TARGET_STATION},
