@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ const ports = vi.hoisted(() => ({
   reportProductActorOperationalFailure: vi.fn(),
   loginWithPin: vi.fn(),
   resolveAuthorization: vi.fn(),
+  requestHeaders: new Headers(),
   searchParams: "",
 }));
 
@@ -22,6 +23,7 @@ vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization: ports.resolveAuthorization,
 }));
 vi.mock("@/hooks/usePageView", () => ({ usePageView: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => ports.requestHeaders }));
 vi.mock("next/image", () => ({
   default: ({ alt }: { alt?: string }) => (
     <span aria-label={alt} data-testid="next-image" role="img" />
@@ -45,10 +47,16 @@ vi.mock("@/lib/offline/privateReadCache", () => ({
 }));
 
 const activeUsers = [
-  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", shortCode: "R", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", shortCode: "P", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-gregor-handle", fullName: "Gregor", shortCode: "G", designation: "Wartung", role: "developer" as const, emailLoginAvailable: true },
+  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
+  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
+  { loginHandle: "synthetic-gregor-handle", fullName: "Gregor", designation: "Wartung", role: "developer" as const, emailLoginAvailable: true },
 ];
+
+async function readStartElement() {
+  const element = await StartPage();
+  if (!element) throw new Error("TEST_START_ELEMENT_REQUIRED");
+  return element;
+}
 
 afterEach(() => {
   cleanup();
@@ -65,6 +73,7 @@ describe("StartPage product actor boundary", () => {
     );
     ports.loginWithPin.mockResolvedValue({ ok: false, message: "synthetic" });
     ports.resolveAuthorization.mockResolvedValue({ ok: false, reason: "NO_SESSION" });
+    ports.requestHeaders = new Headers();
     ports.searchParams = "";
   });
 
@@ -74,11 +83,19 @@ describe("StartPage product actor boundary", () => {
     await expect(StartPage()).rejects.toThrow("TEST_REDIRECT_TO_/");
     expect(ports.readActiveStartUsers).not.toHaveBeenCalled();
     ports.resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "INVALID_SESSION" });
-    expect((await StartPage()).props.users).toEqual(activeUsers);
+    expect((await readStartElement()).props.users).toEqual(activeUsers);
+  });
+
+  it("leaves the successful PIN action response to the single client navigation", async () => {
+    ports.requestHeaders.set("next-action", "synthetic-pin-action");
+    ports.resolveAuthorization.mockResolvedValueOnce({ ok: true });
+    await expect(StartPage()).resolves.toBeNull();
+    expect(ports.readActiveStartUsers).not.toHaveBeenCalled();
+    expect((await readStartElement()).props.users).toEqual(activeUsers);
   });
 
   it("emits only browser-safe handles for every active app user", async () => {
-    const element = await StartPage();
+    const element = await readStartElement();
 
     expect(element.props.users).toEqual(activeUsers);
     expect(element.props.loginUnavailable).toBe(false);
@@ -145,44 +162,47 @@ describe("StartPage product actor boundary", () => {
     expect(ports.loginWithPin).not.toHaveBeenCalled();
   });
 
-  it('asks for a short code instead of displaying the people list on a phone', async () => {
+  it('selects a person without opening the keyboard and sends only their handle', async () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    const mobileUsers = activeUsers.map((user, index) => ({ ...user, shortCode: ['RO', 'PH', 'GR'][index] }));
-    ports.readActiveStartUsers.mockResolvedValue({ code: 'OK', users: mobileUsers, skipped: 0 });
     render(await StartPage());
-    const shortCode = screen.getByRole('textbox', { name: 'Dein Kürzel' });
-    expect(screen.queryByRole('group', { name: 'Wähle dich aus' })).not.toBeInTheDocument();
-    fireEvent.change(shortCode, { target: { value: 'xx' } });
-    fireEvent.keyDown(shortCode, { key: 'Enter' });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kürzel/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+    const choice = screen.getByRole('dialog', { name: 'Wer meldet sich an?' });
+    fireEvent.click(within(choice).getByRole('button', { name: 'Phillip' }));
+    expect(screen.getByRole('heading', { name: /, Phillip$/ })).toBeVisible();
     const pin = screen.getByLabelText('0 von 4 Stellen eingegeben');
-    expect(pin).toHaveFocus();
+    expect(pin).toHaveAttribute('inputmode', 'none');
     for (const digit of '1836') fireEvent.keyDown(pin, { key: digit });
-    expect(screen.getByRole('alert')).toHaveTextContent('Kürzel oder Code passt nicht.');
-    expect(shortCode).toHaveFocus();
     expect(ports.loginWithPin).not.toHaveBeenCalled();
-    fireEvent.change(shortCode, { target: { value: 'ph' } });
-    expect(shortCode).toHaveValue('PH');
-    fireEvent.keyDown(shortCode, { key: 'Enter' });
-    for (const digit of '1836') fireEvent.keyDown(pin, { key: digit });
+    for (const digit of '1836') fireEvent.click(screen.getByRole('button', { name: digit }));
     await waitFor(() => expect(ports.loginWithPin).toHaveBeenCalledExactlyOnceWith('synthetic-phillip-handle', '1836'));
+    expect(await screen.findByText('synthetic')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Andere Person' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rolf' }));
+    expect(screen.getByRole('heading', { name: /, Rolf$/ })).toBeVisible();
+    expect(screen.getByLabelText('0 von 4 Stellen eingegeben')).toBeVisible();
   });
 
-  it('shows only the remembered identity on a phone', async () => {
+  it('keeps a remembered person when the sheet is dismissed', async () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     window.localStorage.setItem('kreile:last-login-handle', 'synthetic-phillip-handle');
     render(await StartPage());
-    const change = await screen.findByRole('button', { name: 'Nicht Phillip? Mit deinem Kürzel anmelden' });
+    const change = await screen.findByRole('button', { name: 'Nicht Phillip? Person wählen' });
     expect(screen.getByRole('heading', { name: /, Phillip$/ })).toBeVisible();
     expect(screen.queryByTestId('pin-user-card-synthetic-rolf-handle')).not.toBeInTheDocument();
     fireEvent.click(change);
-    const shortCode = screen.getByRole('textbox', { name: 'Dein Kürzel' });
-    await waitFor(() => expect(shortCode).toHaveFocus());
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(change);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('presentation'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /, Phillip$/ })).toBeVisible();
   });
 
   it('keeps one active group and focuses a person on another group by keyboard', async () => {
     const people = Array.from({ length: 20 }, (_, index) => ({
-      ...activeUsers[0], fullName: `TEST Person ${index}`, loginHandle: `synthetic-roster-${index}`,
-      shortCode: index === 19 ? 'ZZ' : `A${index}`,
+      ...activeUsers[0], fullName: index === 19 ? "Zeno TEST" : `TEST Person ${index}`, loginHandle: `synthetic-roster-${index}`,
     }));
     ports.readActiveStartUsers.mockResolvedValue({ code: 'OK', users: people, skipped: 0 });
     render(await StartPage());
@@ -239,7 +259,7 @@ describe("StartPage product actor boundary", () => {
 
   it("disables every login path and exposes only a correlation reference on readiness failure", async () => {
     ports.readActiveStartUsers.mockResolvedValue({ code: "UNAVAILABLE" });
-    const element = await StartPage();
+    const element = await readStartElement();
     expect(element.props.users).toEqual([]);
     expect(element.props.loginUnavailable).toBe(true);
 
@@ -256,9 +276,35 @@ describe("StartPage product actor boundary", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2 Logins sind ausgeblendet, weil Angaben fehlen. Die Wartung ergänzt sie in den Einstellungen.");
   });
 
+  it.each([0, 2])("opens the existing email form for a successful empty handset list (%i hidden)", async (skipped) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    ports.readActiveStartUsers.mockResolvedValue({ code: 'OK', users: [], skipped });
+    const element = await readStartElement();
+    expect(element.props).toMatchObject({ loginUnavailable: false, skippedLogins: skipped });
+    render(element);
+    fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+    const choices = within(screen.getByRole('dialog'));
+    expect(choices.getByRole('status')).toHaveTextContent(`${skipped} Logins sind ausgeblendet`);
+    fireEvent.click(choices.getByRole('button', { name: 'Mit E-Mail anmelden' }));
+    expect(screen.getByLabelText('E-Mail')).toBeEnabled();
+  });
+
+  it("keeps email unavailable in the handset picker when the server cannot read the list", async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    ports.readActiveStartUsers.mockResolvedValue({ code: 'UNAVAILABLE' });
+    render(await StartPage());
+    fireEvent.click(screen.getByRole('button', { name: 'Wer bist du? Person wählen' }));
+    const choices = within(screen.getByRole('dialog'));
+    expect(choices.getByRole('status')).toHaveTextContent('Die Anmeldung ist gerade nicht erreichbar');
+    const button = choices.getByRole('button', { name: 'Mit E-Mail anmelden' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(screen.queryByLabelText('E-Mail')).not.toBeInTheDocument();
+  });
+
   it("fails closed and records a safe operational reference on an unexpected read error", async () => {
     ports.readActiveStartUsers.mockRejectedValue(new Error("synthetic failure"));
-    const element = await StartPage();
+    const element = await readStartElement();
 
     expect(element.props).toMatchObject({
       users: [],

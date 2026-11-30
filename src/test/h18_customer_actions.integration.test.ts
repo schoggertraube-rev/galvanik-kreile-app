@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -13,7 +14,11 @@ import type { AppSession } from "@/lib/server/appSession";
 (globalThis as typeof globalThis & { AsyncLocalStorage: typeof AsyncLocalStorage }).AsyncLocalStorage = AsyncLocalStorage;
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 // AP-EIN packet: fixed provider response only at the existing Azure boundary in isolated Replay tests.
-vi.mock("@/lib/server/azureDocumentIntelligence", () => ({ analyzeWithAzureDocumentIntelligence: vi.fn(async () => ({ code: "OK", data: { suggestions: [] } })) }));
+vi.mock("@/lib/server/azureDocumentIntelligence", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/server/azureDocumentIntelligence")>();
+  const bytes = new TextEncoder().encode(JSON.stringify({ status: 'succeeded', analyzeResult: { modelId: 'prebuilt-layout' } }));
+  return { ...actual, analyzeWithAzureDocumentIntelligence: vi.fn(async () => actual.readAzureRecognitionOriginal(bytes, 'prebuilt-layout')) };
+});
 vi.mock("@/lib/server/microsoftGraph", () => ({ sendMicrosoftGraphMail: vi.fn(async () => ({ code: "OK", data: {} })), readMicrosoftGraphConfigurationStatus: vi.fn(()=>({code:"READY"})) }));
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -28,6 +33,23 @@ if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || pars
 if (process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("H18_CUSTOMER_LOCAL_REPLAY_REQUIRED: service role must be unset");
 
 const sql = postgres(DATABASE_URL, { max: 2, prepare: false });
+
+function withDocumentReading<T>(enabled: boolean, work: () => Promise<T>): Promise<T> {
+  return withLocalReplayStorage(async () => {
+    const [previous] = await sql<{enabled:boolean}[]>`
+      SELECT enabled FROM public.tenant_features WHERE tenant=${KREILE_TENANT_SLUG} AND feature_id='E04'`;
+    await sql`INSERT INTO public.tenant_features (tenant,feature_id,enabled)
+      VALUES (${KREILE_TENANT_SLUG},'E04',${enabled})
+      ON CONFLICT (tenant,feature_id) DO UPDATE SET enabled=excluded.enabled`;
+    try {
+      return await work();
+    } finally {
+      if (previous) await sql`UPDATE public.tenant_features SET enabled=${previous.enabled}
+        WHERE tenant=${KREILE_TENANT_SLUG} AND feature_id='E04'`;
+      else await sql`DELETE FROM public.tenant_features WHERE tenant=${KREILE_TENANT_SLUG} AND feature_id='E04'`;
+    }
+  });
+}
 const ownedAddressFixtureIds: string[] = [];
 let ownedConfirmationCompanyId:string|null=null;
 let restoredConfirmationCompany:{id:string;name:string|null}|null=null;
@@ -310,7 +332,7 @@ describe("AP-EIN 3.0 note command: unchanged owner case through real Action -> D
 // Owner-authored F05: spreadsheet original is preserved; no OCR success claimed.
 describe("AP-EIN F05: real Actions, local Storage, DB and fresh read",()=>{
  it("F05: unreadable original is secured and repeat-safe",async()=>{
-  return withLocalReplayStorage(async()=>{
+  return withDocumentReading(true,async()=>{
   const fixture=await createFixture();
   const {prepareIntakeFileAction,finishIntakeFileAction,getIntakeCaptureAction}=await import("@/app/actions/eingang.actions");
   const bytes=Buffer.from("Isolated generated-flow fixture: unsupported spreadsheet upload\n","utf8");
@@ -323,7 +345,9 @@ describe("AP-EIN F05: real Actions, local Storage, DB and fresh read",()=>{
   const uploaded=await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],input.name,{type:input.mime}));
   expect(uploaded.ok).toBe(true);
   }
-  const finished=await withSession(fixture,()=>finishIntakeFileAction(input.fileId));
+  expect(await withSession(fixture,()=>finishIntakeFileAction(input.fileId)))
+   .toMatchObject({code:"OK",capture:{files:[{id:input.fileId,secured:true,status:"wartet"}]}});
+  const finished=await withSession(fixture,()=>getIntakeCaptureAction(input.itemId));
   expect(finished).toMatchObject({code:"OK",capture:{id:input.itemId,assignment:"offen",files:[{id:input.fileId,name:input.name,readable:false,status:"fehler"}]}});
   const rows=await sql`SELECT item_id::text,dateiname,sha256,speicherpfad,lesbar,erkennung_status FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`;
   expect(rows).toEqual([{item_id:input.itemId,dateiname:input.name,sha256:input.sha256,speicherpfad:KREILE_TENANT_SLUG+"/"+input.sha256,lesbar:false,erkennung_status:"fehler"}]);
@@ -482,9 +506,9 @@ describe("E28: a handover change keeps the one existing customer condition",()=>
 });
 
 describe("P55 E40: phone and photograph provenance",()=>{
- it("U241: an explicit kind choice persists once, rereads the same original and cannot bypass invoice review",async()=>withLocalReplayStorage(async()=>{
+ it("S23a: an unclassified original remains readable without a manual kind or fake action",async()=>withDocumentReading(true,async()=>{
   const actor=await createFixture('werkstatt',['eingang']);
-  const {prepareIntakeFileAction,finishIntakeFileAction,getIntakeCaptureAction,chooseIntakeCaptureKindAction}=await import('@/app/actions/eingang.actions');
+  const {prepareIntakeFileAction,finishIntakeFileAction,getIntakeCaptureAction,leseEingangVorschlagAction}=await import('@/app/actions/eingang.actions');
   const {analyzeWithAzureDocumentIntelligence}=await import('@/lib/server/azureDocumentIntelligence');
   vi.mocked(analyzeWithAzureDocumentIntelligence).mockResolvedValueOnce({code:'OK',data:{suggestions:[]}});
   const {uploadIntakeOriginal}=await import('@/modules/eingang/public');
@@ -493,20 +517,14 @@ describe("P55 E40: phone and photograph provenance",()=>{
   const grant=await withSession(actor,()=>prepareIntakeFileAction(file));if(grant.code!=='OK')throw Error('U241_GRANT:'+grant.message);
   if(grant.upload)expect((await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],file.name,{type:file.mime}))).ok).toBe(true);
   const original=await withSession(actor,()=>finishIntakeFileAction(file.fileId));if(original.code!=='OK')throw Error('U241_ORIGINAL:'+original.message);
-  const input={itemId:file.itemId,version:original.capture.version,clientEventId:randomUUID(),kind:'anfrage' as const};
-  const chosen=await withSession(actor,()=>chooseIntakeCaptureKindAction(input));if(chosen.code!=='OK')throw Error('U241_KIND:'+chosen.message);
-  expect(chosen.capture.recognition).toEqual({kind:'anfrage',source:'hand',text:''});
-  expect(await withSession(actor,()=>chooseIntakeCaptureKindAction(input))).toMatchObject({code:'OK',capture:{version:chosen.capture.version}});
-  expect(await sql`SELECT wert,status,entschieden_von FROM public.intake_suggestion WHERE tenant_id=${KREILE_TENANT_SLUG} AND item_id=${file.itemId}::uuid AND feld='art'`).toEqual([{wert:'anfrage',status:'uebernommen',entschieden_von:actor.actorId}]);
-  expect(await sql`SELECT count(*)::int AS n FROM public.intake_event WHERE tenant_id=${KREILE_TENANT_SLUG} AND item_id=${file.itemId}::uuid AND befehl_id=${input.clientEventId}::uuid`).toEqual([{n:1}]);
-  const other=await createFixture('werkstatt',['eingang']);
-  expect(await withSession(other,()=>chooseIntakeCaptureKindAction({...input,version:chosen.capture.version,clientEventId:randomUUID(),kind:'dokument'}))).toMatchObject({code:'FORBIDDEN'});
-  const invoice=await withSession(actor,()=>chooseIntakeCaptureKindAction({itemId:file.itemId,version:chosen.capture.version,clientEventId:randomUUID(),kind:'rechnung'}));if(invoice.code!=='OK')throw Error('U241_INVOICE:'+invoice.message);
-  expect(await withSession(actor,()=>getIntakeCaptureAction(file.itemId))).toMatchObject({code:'OK',capture:{recognition:{kind:'rechnung',source:'hand',text:''},concerns:['rechnung']}});
-  expect(await withSession(actor,()=>chooseIntakeCaptureKindAction({itemId:file.itemId,version:invoice.capture.version,clientEventId:randomUUID(),kind:'notiz'}))).toMatchObject({code:'CONFLICT'});
+  expect(await withSession(actor,()=>leseEingangVorschlagAction(file.itemId))).toMatchObject({code:'OK',vorschlag:{haupt:null}});
+  expect(await withSession(actor,()=>getIntakeCaptureAction(file.itemId))).toMatchObject({code:'OK',capture:{
+   version:original.capture.version,recognition:{kind:'unklar'},files:[{id:file.fileId,secured:true}]}});
+  expect(await sql`SELECT id FROM public.intake_suggestion WHERE tenant_id=${KREILE_TENANT_SLUG}
+   AND item_id=${file.itemId}::uuid AND feld='art' AND status='uebernommen'`).toEqual([]);
   expect(await sql`SELECT sha256 FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${file.fileId}::uuid`).toEqual([{sha256:file.sha256}]);
  }));
- it("P63: an unreadable label rereads the two actual expected orders through the tenant-bound view",async()=>withLocalReplayStorage(async()=>{
+ it("P63: an unreadable label rereads the two actual expected orders through the tenant-bound view",async()=>withDocumentReading(true,async()=>{
   const actor=await createFixture();
   const {createCustomerAction}=await import('@/app/actions/customers.actions');
   const created=await withSession(actor,()=>createCustomerAction({clientEventId:randomUUID(),customerType:'business',companyName:'SYNTHETISCH P63 '+randomUUID(),salutation:'ohne',firstName:'Ada',lastName:'Prüfung',phone:'+49 711 5550190',email:'p63@example.invalid',street:'Kundenweg',houseNumber:'1',zipCode:'70176',city:'Stuttgart',country:'DE',paymentPreference:'vorkasse'}));
@@ -530,19 +548,22 @@ describe("P55 E40: phone and photograph provenance",()=>{
   const read=await withSession(actor,()=>getIntakeCaptureAction(input.itemId));if(read.code!=='OK')throw Error('P63_EXPECTED_READ:'+read.message);
   expect(read.capture.expectedOrders?.slice(0,2).map(order=>order.id).sort()).toEqual(orderIds.sort());
  }));
- it("P63: secures one original, persists the recognized text and rereads its actual kind without duplicating events",async()=>withLocalReplayStorage(async()=>{
+ it("P63: secures one original, persists the recognized text and rereads its actual kind without duplicating events",async()=>withDocumentReading(true,async()=>{
   const actor=await createFixture();
   const {analyzeWithAzureDocumentIntelligence}=await import('@/lib/server/azureDocumentIntelligence');
   const content='SYNTHETISCH · Rechnung · Rechnungsnummer TEST-P63';
-  vi.mocked(analyzeWithAzureDocumentIntelligence).mockResolvedValueOnce({code:'OK',data:{suggestions:[{field:'DOCUMENT_TEXT',label:'Dokumenttext',value:content,confidence:0,source:{page:1,polygon:[]}}]}});
+  const {readAzureRecognitionOriginal}=await import('@/lib/server/azureDocumentIntelligence');
+  vi.mocked(analyzeWithAzureDocumentIntelligence).mockResolvedValueOnce(readAzureRecognitionOriginal(new TextEncoder().encode(JSON.stringify({
+   status:'succeeded',analyzeResult:{modelId:'prebuilt-layout',content},
+  })),'prebuilt-layout'));
   const {prepareIntakeFileAction,finishIntakeFileAction,getIntakeCaptureAction}=await import('@/app/actions/eingang.actions');
   const {uploadIntakeOriginal}=await import('@/modules/eingang/public');
-  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLp8AAAAASUVORK5CYII=','base64');
+  const bytes=Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLp8AAAAASUVORK5CYII=','base64'),Buffer.from(randomUUID())]);
   const input={itemId:randomUUID(),fileId:randomUUID(),name:'synthetisch-p63.png',mime:'image/png',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),captureOrigin:'dokument' as const};
   const grant=await withSession(actor,()=>prepareIntakeFileAction(input));if(grant.code!=='OK')throw Error('P63_FILE_GRANT:'+grant.message);
   if(grant.upload)expect((await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],input.name,{type:input.mime}))).ok).toBe(true);
-  expect(await withSession(actor,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:'OK',capture:{recognition:{kind:'rechnung',text:content}}});
-  expect(await sql`SELECT feld,wert FROM public.intake_suggestion WHERE tenant_id=${KREILE_TENANT_SLUG} AND file_id=${input.fileId}::uuid`).toEqual([{feld:'DOCUMENT_TEXT',wert:content}]);
+  expect(await withSession(actor,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:'OK',capture:{files:[{id:input.fileId,secured:true,status:'wartet'}]}});
+  expect(await sql`SELECT erkannter_text FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`).toEqual([{erkannter_text:content}]);
   expect(await sql`SELECT anliegen,anliegen_offen FROM public.intake_item WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.itemId}::uuid`).toEqual([{anliegen:['rechnung'],anliegen_offen:['rechnung']}]);
   expect(await withSession(actor,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:'OK',capture:{recognition:{kind:'rechnung',text:content},files:[{id:input.fileId,status:'fertig'}]}});
   expect(await withSession(actor,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:'OK'});
@@ -585,7 +606,7 @@ describe("P55 E40: phone and photograph provenance",()=>{
   expect(await sql`SELECT kanal,text FROM public.intake_item WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${nonPhone.intakeItemId}::uuid`)
    .toEqual([{kanal:'notiz',text:null}]);
  });
- it("persists explicit goods-photo provenance through the real upload and fresh read",async()=>withLocalReplayStorage(async()=>{
+ it.each([false,true])("persists explicit goods-photo provenance through the real upload and fresh read (E04=%s)",async(dokumentLesen)=>withDocumentReading(dokumentLesen,async()=>{
   const actor=await createFixture();
   const {analyzeWithAzureDocumentIntelligence}=await import('@/lib/server/azureDocumentIntelligence');
   vi.mocked(analyzeWithAzureDocumentIntelligence).mockClear();
@@ -595,10 +616,15 @@ describe("P55 E40: phone and photograph provenance",()=>{
   const input={itemId:randomUUID(),fileId:randomUUID(),name:'synthetisch.png',mime:'image/png',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),captureOrigin:'warenfoto' as const};
   const grant=await withSession(actor,()=>prepareIntakeFileAction(input));if(grant.code!=='OK')throw Error('E40_PHOTO_GRANT:'+grant.message);
   if(grant.upload)expect((await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],input.name,{type:input.mime}))).ok).toBe(true);
-  expect(await withSession(actor,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:'OK'});
-  expect(analyzeWithAzureDocumentIntelligence).not.toHaveBeenCalled();
-  expect(await sql`SELECT aufnahme_herkunft FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`).toEqual([{aufnahme_herkunft:'warenfoto'}]);
-  expect(await withSession(actor,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:'OK',capture:{files:[{id:input.fileId,captureOrigin:'warenfoto',readable:false,status:'fertig'}]}});
+  await withSession(actor,()=>finishIntakeFileAction(input.fileId),async original=>{
+   expect(original).toMatchObject({code:'OK',capture:{files:[{id:input.fileId,secured:true,status:'wartet'}]}});
+   expect(analyzeWithAzureDocumentIntelligence).not.toHaveBeenCalled();
+  });
+  expect(analyzeWithAzureDocumentIntelligence).toHaveBeenCalledTimes(dokumentLesen?1:0);
+  expect(await sql`SELECT aufnahme_herkunft,foto_art FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`)
+   .toEqual([{aufnahme_herkunft:'warenfoto',foto_art:null}]);
+  expect(await withSession(actor,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:'OK',
+   capture:{files:[{id:input.fileId,captureOrigin:'warenfoto',readable:dokumentLesen,status:'fertig'}]}});
  }));
 });
 
@@ -643,7 +669,7 @@ describe("P44 Aus Mail: the actual read action keeps the canonical intake unchan
 });
 
 describe("AP-EIN device handover: real Actions, Storage, DB and refresh",()=>{
- it("rein.abnahme[12]: two phone photos stay at the same intake and finish exactly once",async()=>withLocalReplayStorage(async()=>{
+ it("rein.abnahme[12]: two phone photos stay at the same intake and finish exactly once",async()=>withDocumentReading(true,async()=>{
   const fixture=await createFixture(),deviceId=randomUUID(),itemId=randomUUID();
   const {saveIntakeDeviceRequestAction,prepareIntakeFileAction,finishIntakeFileAction,getIntakeCaptureAction}=await import("@/app/actions/eingang.actions");
   const requested=await withSession(fixture,()=>saveIntakeDeviceRequestAction({command:"request",itemId}));
@@ -943,7 +969,7 @@ describe("Owner model D05/D07: draft actions against real Replay DB",()=>{
 
 // Owner model RT02: retry reads the same secured original; no second original.
 describe("Owner model RT02: recognition retry against Replay DB",()=>{
- it("RT02 preserves the original and records one retry result",async()=>withLocalReplayStorage(async()=>{
+ it("RT02 preserves the original and records one retry result",async()=>withDocumentReading(true,async()=>{
   const fixture=await createFixture();
   const {prepareIntakeFileAction,finishIntakeFileAction,retryIntakeRecognitionAction,getIntakeCaptureAction}=await import("@/app/actions/eingang.actions");
   const {uploadIntakeOriginal}=await import("@/modules/eingang/public");
@@ -952,7 +978,8 @@ describe("Owner model RT02: recognition retry against Replay DB",()=>{
   const grant=await withSession(fixture,()=>prepareIntakeFileAction(input));
   expect(grant.code).toBe("OK");if(grant.code!=="OK")throw Error("RT02_UPLOAD_REQUIRED");
   if(grant.upload)expect(await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],input.name,{type:input.mime}))).toMatchObject({ok:true});
-  expect(await withSession(fixture,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:"OK",capture:{files:[{id:input.fileId,status:"fertig"}]}});
+  expect(await withSession(fixture,()=>finishIntakeFileAction(input.fileId))).toMatchObject({code:"OK",capture:{files:[{id:input.fileId,secured:true,status:"wartet"}]}});
+  expect(await withSession(fixture,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:"OK",capture:{files:[{id:input.fileId,status:"fertig"}]}});
   // The supplied RT02 precondition is a persisted recognition failure, never a mock DB.
   await sql`UPDATE public.intake_file SET erkennung_status='fehler' WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`;
   const retry={fileId:input.fileId,clientEventId:randomUUID()};
@@ -1472,7 +1499,7 @@ describe('S05 existing intake task calendar source',()=>{
   const {readTodayDashboard}=s05Day;
   const {getComplaints}=s05Complaints;
   const {getQuoteFollowupsForTodayAction}=s05Quotes;
-  const day=(currentActor:Fixture=actor)=>withSession(currentActor,async()=>{const {resolveAuthorization}=await import('@/lib/server/authorization');const auth=await resolveAuthorization();if(!auth.ok)throw Error('TEST_S05_TASK_AUTH');return readTodayDashboard(auth.data,getComplaints,getQuoteFollowupsForTodayAction);});
+  const day=(currentActor:Fixture=actor)=>withSession(currentActor,async()=>{const {resolveAuthorization}=await import('@/lib/server/authorization');const auth=await resolveAuthorization();if(!auth.ok)throw Error('TEST_S05_TASK_AUTH');return readTodayDashboard(auth.data,getComplaints,getQuoteFollowupsForTodayAction, readBetriebsruheInTransaction);});
   const input:TaskSaveInput={clientKey:randomUUID(),version:0,kind:'rueckruf',title:'TEST S05 callback',dueDate:calendar.today,time:null,forLogin:actor.actorId,forArea:null,reference:{type:'eingang',id:itemId},note:null,itemId,itemVersion:captured.capture.version};
   const messages=await withSession(actor,async()=>{const {getIntakeMessagesAction}=await import('@/app/actions/eingang.actions');return getIntakeMessagesAction('alle');});if(messages.code!=='OK')throw Error('TEST_S05_MESSAGE_SOURCE');const original=messages.messages.find(row=>row.id===itemId)!;
   expect((await day()).messageActions?.rows.find(row=>row.messageId===itemId)).toEqual({messageId:itemId,version:original.version,read:original.nextActionRule});

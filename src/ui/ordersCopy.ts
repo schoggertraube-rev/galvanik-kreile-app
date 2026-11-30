@@ -1,5 +1,29 @@
+import { OFFLINE_ITEM_FINISHED_COPY } from './offlineCopy';
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;
+export const ORDER_TERM_COPY = {
+  deliveryDate: "Liefertermin",
+  missingLeadTime: (leistung: string) => `Durchlaufzeit für ${leistung} fehlt`,
+  label: "Termin",
+  danger: (number: string | null) => `Termin ${number ?? "Auftragsnummer fehlt"} in Gefahr`,
+  settings: {
+    betriebsruhe: "die Betriebsruhe",
+    terminschwelle: "die Terminschwelle",
+    both: "die Betriebsruhe und die Terminschwelle",
+  },
+  settingsMissing: (einstellung: string) => `Die Terminbewertung fehlt. Hinterlege ${einstellung} in den Firmeneinstellungen.`,
+  notRecorded: "Nicht erfasst",
+  status: {
+    ueberfaellig: "Kritisch / Überfällig",
+    knapp: "Gefährdet",
+    im_plan: "Im Plan",
+    unbekannt: "Termin nicht erfasst",
+  },
+  blocked: {statusText:"Wartet auf Freigabe", dueLabel:"Wartet auf", dueValue:"Freigabe"},
+  dueToday: "Heute fällig",
+  dueIn: (tage: number) => `Fällig in ${tage} ${tage===1?'Arbeitstag':'Arbeitstagen'}`,
+  overdueSince: (tage: number) => `Überfällig seit ${tage} ${tage===1?'Arbeitstag':'Arbeitstagen'}`,
+} as const;
 export const QUOTE_CANCELLED_ORDER_COPY={title:'Auftrag zurückgenommen',explanation:'Dieser Auftrag ist storniert. Er bleibt mit seinem Rücknahmegrund im Verlauf erhalten.',customer:'Kundenkarte öffnen',quote:(number:string|null)=>number?number+' öffnen':'KV öffnen',reason:'Grund',actor:'Zurückgenommen von'};
 export const ORDER_HANDOVER_COPY={
  permission:LEGACY_ACTION_ACCESS_COPY.forbidden,invalid:'Diese Übergabeart passt nicht zum Auftrag. Wähle Abholen oder Versand.',missing:'Wähle Abholen oder Versand für diesen Auftrag.',
@@ -23,6 +47,7 @@ export const ORDER_CONTENT_COPY = {
   catalogMissing: 'Diese Katalogleistung gibt es nicht mehr · wähl eine aus der Liste.',
   catalogInactive: (name:string)=>`Die Katalogleistung ${name} ist nicht mehr aktiv · wähl eine andere.`,
   invoiceAlreadyIssued: (nummer: string) => `Rechnung ${nummer} ist schon ausgestellt. Korrigiere zuerst die Rechnung.`,
+  mehrarbeitNachFertig: 'Der Auftrag ist schon fertig gemeldet – öffne ihn wieder, dann kannst du die Mehrarbeit ändern.',
   extraWorkApprovalUnavailable: "Die Zusage zur Mehrarbeit konnte nicht gespeichert werden. Versuche es erneut.",
   extraWorkApprovalRetry: "Erneut versuchen",
   extraWorkApprovalConflict: "Der Auftrag wurde inzwischen geändert. Bitte neu öffnen.",
@@ -51,4 +76,16 @@ export const ORDER_BUENDEL_LAUF_COPY = {
   itemOccupied: "Wähle ein anderes Teil. Dieses Teil gehört bereits zu einem offenen Bündel-Lauf.",
   itemsNoLongerOpen: "Lade die Werkstatt neu. Mindestens ein Teil des Bündel-Laufs ist nicht mehr offen.",
   runNotFound: "Wähle den Lauf erneut in der Werkstatt. Dieser Bündel-Lauf wurde nicht gefunden.",
+} as const;
+
+export const ORDER_CARD_NETWORK_COPY = {
+  notSent: OFFLINE_ITEM_FINISHED_COPY.networkRequired,
+  unknown: "Ergebnis unklar",
+} as const;
+
+export const ORDER_CARD_PHOTO_COPY = {
+  uploadAusstehend: "Upload ausstehend",
+  wartetAufNetz: "Foto wartet auf Netz – wird gesendet, sobald du online bist",
+  erneutWaehlen: "Datei erneut wählen",
+  ersetzt: "Altes Foto ist ersetzt – nichts zu tun",
 } as const;

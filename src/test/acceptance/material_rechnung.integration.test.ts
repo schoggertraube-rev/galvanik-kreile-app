@@ -91,6 +91,38 @@ function verbrauch(orderId: string, inventoryItemId: string, einheit: string, qu
   };
 }
 
+async function bereiteMehrarbeitVor(name: string, grundbetragCent: number) {
+  const catalogPositionId = randomUUID();
+  const katalog = await withSession(full, () => configureExtraWorkCatalogPositionAction({
+    positionId: catalogPositionId, expectedVersion: 0, name: "TEST " + name,
+    standardMinutes: 60, active: true, clientEventId: randomUUID(),
+  }));
+  expect(katalog).toMatchObject({ code: "OK" });
+  let mehrarbeitBelegId: string | undefined;
+  const auftrag = await readyOrderForInvoice(name, "pickup", undefined, grundbetragCent, 1,
+    async ({ orderId, itemId, version }) => {
+      const mehrarbeit = await withSession(full, () => changeOrderItemExtraWorkAction({
+        orderId, itemId, catalogPositionId, lineId: randomUUID(), minutes: 60, active: true,
+        expectedLineVersion: 0, expectedOrderVersion: version, clientEventId: randomUUID(),
+      }));
+      if (mehrarbeit.code !== "OK") throw Error("TEST_MEHRARBEIT: " + mehrarbeit.code);
+      mehrarbeitBelegId = mehrarbeit.receipt.eventId;
+      return mehrarbeit.receipt.aggregateVersion;
+    });
+  if (!mehrarbeitBelegId) throw Error("TEST_MEHRARBEIT_BELEG_FEHLT");
+  await setzeLagerregeln();
+  return { auftrag, catalogPositionId, mehrarbeitBelegId };
+}
+
+async function mitAusgeschaltetemLager(ablauf: () => Promise<void>) {
+  await sql`UPDATE public.feature_flags SET enabled = false WHERE id = 'p4_lager'`;
+  try {
+    await ablauf();
+  } finally {
+    await sql`UPDATE public.feature_flags SET enabled = true WHERE id = 'p4_lager'`;
+  }
+}
+
 describe("Material am Auftrags- und Rechnungsoriginal", () => {
   test("Die neuen internen Materialfunktionen sind für API-Rollen nicht aufrufbar", async () => {
     const rechte = await sql<{ erlaubt: boolean }[]>`
@@ -109,25 +141,7 @@ describe("Material am Auftrags- und Rechnungsoriginal", () => {
   });
 
   test("Material zur Mehrarbeit erscheint auf Karte und Rechnung mit 8,16 € und bleibt separat berechnet", async () => {
-    const catalogPositionId = randomUUID();
-    const katalog = await withSession(full, () => configureExtraWorkCatalogPositionAction({
-      positionId: catalogPositionId, expectedVersion: 0, name: "TEST Gestellaufwand",
-      standardMinutes: 60, active: true, clientEventId: randomUUID(),
-    }));
-    expect(katalog).toMatchObject({ code: "OK" });
-    let mehrarbeitBelegId: string | undefined;
-    const auftrag = await readyOrderForInvoice("B3-a Material", "pickup", undefined, 10_000, 1,
-      async ({ orderId, itemId, version }) => {
-        const mehrarbeit = await withSession(full, () => changeOrderItemExtraWorkAction({
-          orderId, itemId, catalogPositionId, lineId: randomUUID(), minutes: 60, active: true,
-          expectedLineVersion: 0, expectedOrderVersion: version, clientEventId: randomUUID(),
-        }));
-        if (mehrarbeit.code !== "OK") throw Error("TEST_MEHRARBEIT: " + mehrarbeit.code);
-        mehrarbeitBelegId = mehrarbeit.receipt.eventId;
-        return mehrarbeit.receipt.aggregateVersion;
-      });
-    if (!mehrarbeitBelegId) throw Error("TEST_MEHRARBEIT_BELEG_FEHLT");
-    await setzeLagerregeln();
+    const { auftrag, catalogPositionId, mehrarbeitBelegId } = await bereiteMehrarbeitVor("B3-a Material", 200_000);
     const master = await withSession(full, () => getExtraWorkMasterDataAction());
     if (master.code !== "OK" || !master.data.currentRate) throw Error("TEST_MEHRARBEIT_SATZ_FEHLT");
     const stundenpreisCent = master.data.currentRate.hourlyRateCents;
@@ -185,22 +199,61 @@ describe("Material am Auftrags- und Rechnungsoriginal", () => {
     expect(await withSession(admin, () => leseAuftragsmaterial(anfrage.orderId))).toEqual({ ok: true, data: [] });
   });
 
-  test("Ausgeschaltetes Lager lässt eine Rechnung ohne Materialposition durch", async () => {
-    const anfrage = await bereiteAuftragVor("B3-a ausgeschaltet");
-    const artikelId = await artikel("TEST Preis fehlt bei ausgeschaltetem Lager", "stk");
+  test("Lager aus berechnet gebuchtes Material", async () => {
+    const { auftrag, mehrarbeitBelegId } = await bereiteMehrarbeitVor("LI-5 Material", 10_000);
+    const [einstellung] = await sql<{ spielraum: number | null }[]>`SELECT mehrarbeit_spielraum_basispunkte AS spielraum
+      FROM public.company_settings WHERE tenant_id = ${mandant}`;
+    await sql`UPDATE public.company_settings SET mehrarbeit_spielraum_basispunkte = 0 WHERE tenant_id = ${mandant}`;
+    try {
+      const id = await artikel("TEST Materialaufwand", "stk", "3.40");
+      const buchung = { ...verbrauch(auftrag.orderId, id, "stk", "2"), mehrarbeitBelegId };
+      expect(await withSession(werkstatt, () => bucheAuftragsverbrauchAction(buchung))).toMatchObject({ ok: true });
+
+      await mitAusgeschaltetemLager(async () => {
+        const ausgestellt = await withSession(full, () => issueInvoiceAction({
+          orderId: auftrag.orderId, expectedVersion: auftrag.version, clientEventId: randomUUID(),
+        }));
+        if (ausgestellt.code !== "OK") throw Error("TEST_RECHNUNG_LAGER_AUS: " + ausgestellt.code);
+        const [original] = await sql`SELECT snapshot FROM public.invoices
+          WHERE tenant_id = ${mandant} AND id = ${ausgestellt.receipt.invoiceId}::uuid`;
+        expect(original.snapshot.lines.map((zeile: { type: string }) => zeile.type)).toEqual(["BASE", "MATERIAL"]);
+        expect(original.snapshot.lines[1]).toMatchObject({ articleId: id, lineNetAmountCents: 816 });
+      });
+    } finally {
+      await sql`UPDATE public.company_settings SET mehrarbeit_spielraum_basispunkte = ${einstellung.spielraum}
+        WHERE tenant_id = ${mandant}`;
+    }
+  });
+
+  test("Lager aus sperrt die Rechnung, wenn Material ohne Preis gebucht ist", async () => {
+    const anfrage = await bereiteAuftragVor("LI-5 Preis fehlt");
+    const name = "TEST Preis fehlt bei ausgeschaltetem Lager";
+    const artikelId = await artikel(name, "stk");
     expect(await withSession(werkstatt, () =>
       bucheAuftragsverbrauchAction(verbrauch(anfrage.orderId, artikelId, "stk", "1")))).toMatchObject({ ok: true });
-    await sql`UPDATE public.feature_flags SET enabled = false WHERE id = 'p4_lager'`;
-    try {
+    const liesNummern = () => sql`SELECT invoice_year, last_number FROM private.invoice_number_sequences
+      WHERE tenant_id = ${mandant} ORDER BY invoice_year`;
+    const nummern = await liesNummern();
+    await mitAusgeschaltetemLager(async () => {
       expect(await withSession(admin, () => leseAuftragsmaterial(anfrage.orderId))).toMatchObject({ ok: false, error: "FORBIDDEN" });
+      expect(await withSession(full, () => issueInvoiceAction(anfrage))).toMatchObject({
+        code: "MATERIAL_PREIS_FEHLT", message: LAGER_MATERIAL_COPY.preisFehltLagerAus(name),
+      });
+      expect(await sql`SELECT id FROM public.invoices
+        WHERE tenant_id = ${mandant} AND order_id = ${anfrage.orderId}`).toHaveLength(0);
+      expect(await liesNummern()).toEqual(nummern);
+    });
+  });
+
+  test("Lager aus lässt eine Rechnung für einen Auftrag ohne Materialbuchung zu", async () => {
+    const anfrage = await bereiteAuftragVor("LI-5 ohne Material");
+    await mitAusgeschaltetemLager(async () => {
       const ausgestellt = await withSession(full, () => issueInvoiceAction(anfrage));
-      if (ausgestellt.code !== "OK") throw Error("TEST_RECHNUNG_LAGER_AUS: " + ausgestellt.code);
+      if (ausgestellt.code !== "OK") throw Error("TEST_RECHNUNG_OHNE_MATERIAL: " + ausgestellt.code);
       const [original] = await sql`SELECT snapshot FROM public.invoices
         WHERE tenant_id = ${mandant} AND id = ${ausgestellt.receipt.invoiceId}::uuid`;
       expect(original.snapshot.lines.map((zeile: { type: string }) => zeile.type)).toEqual(["BASE"]);
-    } finally {
-      await sql`UPDATE public.feature_flags SET enabled = true WHERE id = 'p4_lager'`;
-    }
+    });
   });
 
   test.each([1, 2] as const)("Rechnungsoriginal aus Schema %i bleibt lesbar, die Stornosperre bleibt wirksam", async (schemaVersion) => {

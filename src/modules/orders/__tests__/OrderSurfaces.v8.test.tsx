@@ -47,6 +47,16 @@ const card: OrderCardModel = {
 };
 
 describe("Orders V1.1 one-surface truth", () => {
+  it("shows the secured intake photo only on its linked part", () => {
+    const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
+    render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}
+      actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} />);
+    const first = screen.getByText("Haltewinkel").closest(".kr-teil");
+    const second = screen.getByText("TEST zweites Teil").closest(".kr-teil");
+    expect(first?.querySelector(".kr-bild svg")).toBeInTheDocument();
+    expect(first?.querySelector(".kr-bild")).not.toHaveClass("kr-bild--leer");
+    expect(second?.querySelector(".kr-bild")).toHaveClass("kr-bild--leer");
+  });
   it('TEST PL09:37 existing position editor opens after loading, uniquely prefills from the central alias, and preserves stored line values',()=>{
     const save=vi.fn(),ports={...actions,content:{visible:true,enabled:true,reason:null},onSaveContent:save};
     const raw='TEST chrom Spezial';
@@ -239,7 +249,7 @@ describe("Orders V1.1 one-surface truth", () => {
 
   it("keeps a failed payment in the dialog and shows an event-backed payment in history", async () => {
     const onConfirmPayment = vi.fn().mockResolvedValue(false);
-    const paidCard: OrderCardModel = {
+    const paidCard = {
       ...card,
       payment: {
         kind: "available",
@@ -260,9 +270,15 @@ describe("Orders V1.1 one-surface truth", () => {
           goodsOut: null,
         },
       },
+    } satisfies OrderCardModel;
+    const awaitingPayment: OrderCardModel = {
+      ...paidCard,
+      payment: { kind: "available", value: {
+        ...paidCard.payment.value, status: "offen", openAmountCents: 10000,
+        goodsOutAllowed: false, paymentEvent: null,
+      } },
     };
-    render(<OrderCardView actions={{ ...actions, payment: { visible: true, enabled: true, reason: null }, feedback: { kind: "error", message: "Zahlung konnte nicht bestätigt werden." }, onConfirmPayment }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: paidCard }} />);
-    expect(screen.getByText("Zahlung bestätigt · Bar")).toBeInTheDocument();
+    const view = render(<OrderCardView actions={{ ...actions, payment: { visible: true, enabled: true, reason: null }, feedback: { kind: "error", message: "Zahlung konnte nicht bestätigt werden." }, onConfirmPayment }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: awaitingPayment }} />);
     fireEvent.click(screen.getAllByRole("button", { name: "Zahlung" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Zahlung bestätigen" });
     expect(dialog).toHaveTextContent("Zahlung konnte nicht bestätigt werden.");
@@ -270,6 +286,10 @@ describe("Orders V1.1 one-surface truth", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zahlung bestätigen" }));
     await waitFor(() => expect(onConfirmPayment).toHaveBeenCalledWith("bar"));
     expect(screen.getByRole("dialog", { name: "Zahlung bestätigen" })).toBeInTheDocument();
+
+    view.rerender(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: paidCard }} />);
+    expect(screen.queryByRole("dialog", { name: "Zahlung bestätigen" })).not.toBeInTheDocument();
+    expect(screen.getByText("Zahlung bestätigt · Bar")).toBeVisible();
   });
 
   it("keeps a shipment bookable when payment and the existing goods-out contract allow it", async () => {
@@ -304,6 +324,17 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(screen.queryByText("Sendungsnummer fehlt")).toBeNull();
     fireEvent.click(ship);
     await waitFor(() => expect(onRecordGoodsOut).toHaveBeenCalledWith("versand", undefined));
+  });
+
+  it("nennt die nächsten Schritte bei fehlender Zahlung und fehlendem Übergabeweg", () => {
+    const blocked: OrderCardModel = { ...card, station: "fertig", handoverMode: null };
+    render(<OrderCardView actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null } }}
+      onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: blocked }} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" }).at(-1)!);
+    const dialog = screen.getByRole("dialog", { name: "Warenausgang" });
+    expect(dialog).toHaveTextContent("Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.");
+    expect(dialog).toHaveTextContent("Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.");
   });
 
   it("shows the confirmed invoice receipt where the invoice was issued", () => {
@@ -392,6 +423,145 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(screen.getByRole(kind === "denied" ? "status" : "alert")).toHaveTextContent("Sicherer Zustand");
     expect(screen.queryByRole("dialog", { name: /Auftragskarte A-/ })).not.toBeInTheDocument();
   });
+});
+
+it.each([false, true])("bucht Versand auf Absprache nur ohne offenes Paket direkt (Paket: %s)", async (hasOpenParcel) => {
+  const agreement: NonNullable<OrderCardModel["agreement"]> = {
+    id: "11111111-1111-4111-8111-111111111111",
+    customerId: card.customerId, orderId: card.id, position: 1,
+    label: "Rechnung folgt", value: null, type: "ausgabe_ohne_zahlung",
+    targetDays: null, money: true, notice: false, validUntil: null,
+    reason: "TEST Absprache", version: 1, revokedAt: null, revokedBy: null,
+    revokeReason: null, createdAt: card.intakeAt, createdBy: null,
+  };
+  const read: NonNullable<OrderCardActionPorts["manualShipping"]>["read"] = async () => ({
+    code: "OK",
+    data: {
+      orderId: card.id, orderVersion: card.version,
+      fields: {
+        name: "TEST Kunde", street: null, houseNumber: null, zipCode: null, city: null,
+        country: null, phone: null, email: null, reference: null,
+      },
+      copyText: "", missing: [], physicallyReady: true, service: null,
+      numberHint: null, gaps: [], shipmentGroups: [],
+      shipments: hasOpenParcel ? [{
+        id: "TEST-P1", sendungId: null, carrier: null, status: "pending",
+        updatedAt: card.intakeAt, trackingNumber: null, weightKg: null,
+        labelUrl: null, trackingUrl: null,
+      }] : [],
+    },
+  });
+  const send = vi.fn();
+  const record = vi.fn(async () => true);
+  render(<OrderCardView
+    state={{ kind: "data", card: { ...card, station: "fertig", status: "fertig", handoverMode: "shipping", agreement } }}
+    actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null }, onRecordGoodsOut: record, manualShipping: { read, send } }}
+    onOpenCustomer={vi.fn()} onClose={vi.fn()}
+  />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Warenausgang" });
+  await within(dialog).findByLabelText("Sendungsnummer");
+  const submit = within(dialog).getByRole("button", { name: "Versendet · Rechnung folgt" });
+  if (hasOpenParcel) {
+    expect(submit).toBeDisabled();
+    expect(record).not.toHaveBeenCalled();
+  } else {
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(record).toHaveBeenCalledExactlyOnceWith("versand", agreement));
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("verlangt Sendung und Grund, bevor eine abweichende Nummer zum Versand gebucht wird", async () => {
+  const send = vi.fn<NonNullable<OrderCardActionPorts["manualShipping"]>["send"]>()
+    .mockResolvedValueOnce({ code: "FORMAT", message: "TEST Nummer weicht ab." })
+    .mockResolvedValueOnce({ code: "OK", completed: true });
+  const updatedAt = "2026-11-26T10:30:00.000001Z";
+  const read: NonNullable<OrderCardActionPorts["manualShipping"]>["read"] = async () => ({
+    code: "OK",
+    data: {
+      orderId: card.id,
+      orderVersion: card.version,
+      fields: {
+        name: "TEST Kunde", street: "TEST Straße", houseNumber: "1", zipCode: "00000", city: "TEST Ort",
+        country: "Deutschland", phone: null, email: null, reference: "TEST-K1",
+      },
+      copyText: "TEST Kunde · TEST-K1",
+      missing: [],
+      physicallyReady: true,
+      service: "TEST Versanddienst",
+      numberHint: "TEST Beispiel-12345",
+      shipmentGroups: [],
+      shipments: ["TEST-P1", "TEST-P2"].map((id) => ({
+        id, sendungId: null, carrier: null, status: "pending", updatedAt,
+        trackingNumber: null, weightKg: "2", labelUrl: null, trackingUrl: null,
+      })),
+      gaps: [],
+    },
+  });
+  const order: OrderCardModel = {
+    ...card,
+    station: "fertig",
+    status: "fertig",
+    handoverMode: "shipping",
+    payment: { kind: "available", value: {
+      mode: "vorkasse", invoiceState: "issued", status: "bezahlt",
+      openAmountCents: 0, goodsOutAllowed: true, paymentEvent: null, goodsOut: null,
+    } },
+  };
+  const close = vi.fn();
+  render(<OrderCardView state={{ kind: "data", card: order }}
+    actions={{ ...actions, goodsOut: { visible: true, enabled: true, reason: null }, manualShipping: { read, send } }}
+    onOpenCustomer={vi.fn()} onClose={close} />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Ware raus" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Warenausgang" });
+  const select = await within(dialog).findByLabelText("Sendung");
+  const submit = within(dialog).getByRole("button", { name: "Versendet" });
+  expect(submit).toBeDisabled();
+  fireEvent.change(select, { target: { value: "TEST-P2" } });
+  fireEvent.change(within(dialog).getByLabelText("Sendungsnummer"), { target: { value: "TEST-Abweichend" } });
+  fireEvent.click(submit);
+
+  const reason = await within(dialog).findByLabelText("Grund");
+  expect(within(dialog).getByText("TEST Beispiel-12345")).toBeInTheDocument();
+  expect(submit).toBeDisabled();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({
+    shipmentId: "TEST-P2", expectedUpdatedAt: updatedAt, trackingNumber: "TEST-Abweichend", allowFormatMismatch: false, reason: null,
+  }), undefined);
+  fireEvent.change(reason, { target: { value: "TEST Nummer vom Etikett" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({
+    shipmentId: "TEST-P2", allowFormatMismatch: true, reason: "TEST Nummer vom Etikett",
+  }), undefined);
+});
+
+it.each([
+  { entry: "Mehr", dialog: "Mehr zum Auftrag" },
+  { entry: "Ware raus", dialog: "Warenausgang" },
+])("öffnet den Lieferschein über $entry", async ({ entry, dialog }) => {
+  const onPrintDeliveryNote = vi.fn(async () => {});
+  const onRecordGoodsOut = vi.fn(async () => true);
+  render(<OrderCardView
+    state={{ kind: "data", card: { ...card, station: "fertig", handoverMode: "pickup" } }}
+    actions={{
+      ...actions,
+      goodsOut: { visible: true, enabled: true, reason: null },
+      onPrintDeliveryNote,
+      onRecordGoodsOut,
+    }}
+    onOpenCustomer={vi.fn()}
+    onClose={vi.fn()}
+  />);
+
+  fireEvent.click(screen.getAllByRole("button", { name: entry })[0]!);
+  const sheet = await screen.findByRole("dialog", { name: dialog });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Lieferschein drucken" }));
+  expect(onPrintDeliveryNote).toHaveBeenCalledOnce();
+  expect(onRecordGoodsOut).not.toHaveBeenCalled();
 });
 
 it('opens complaint recording from the existing More menu for an eligible delivered order',async()=>{

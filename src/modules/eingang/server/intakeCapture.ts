@@ -5,6 +5,7 @@ import {MAIL_IMPORT_COPY,OFFLINE_RECONCILIATION_COPY} from '@/ui/situationCatalo
 import type {MailImportFailure} from '../mailSelectionContract';
 import {offlinePartition} from "@/lib/server/offlinePartition";
 import {readIntakeActorTraces} from './actorRead';
+import {ohneGeldAnker} from './geldAnker';
 import "server-only";
 import {readExpectedPackageOrders} from "@/lib/server/packageIntakeContextPort";
 import { sql } from "drizzle-orm";
@@ -13,9 +14,8 @@ import {authorizationReadContext,type AuthorizedReadContext} from '@/lib/server/
 import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { recognizeIntakeText } from "@/lib/server/intakeTextRecognition";
 import { readLiveOrderCard } from "@/lib/server/orderCardRead";
-import { recognizeNoteConcerns, type IntakeCapture, type IntakeCaptureResult, type IntakeContext, type IntakeNoteInput, type IntakeCaptureKindInput } from "../captureContract";
-import { CAPTURE_KINDS, captureRecognition } from "../captureRecognition";
-import { intakeInvoiceReviewRequired } from "../intakeLifecycleContract";
+import { recognizeNoteConcerns, type IntakeCapture, type IntakeCaptureResult, type IntakeContext, type IntakeNoteInput } from "../captureContract";
+import { captureRecognition } from "../captureRecognition";
 import {isIntakeOriginalTakeover} from '../captureContract';
 import type {IntakeOriginalTakeover} from '../captureContract';
 import {createHash} from 'node:crypto';
@@ -52,8 +52,10 @@ export async function intakeCaptureSnapshot(auth: AuthorizationSnapshot|Authoriz
     if(row.fortsetzung_von&&!await mayUseContinuationSources(tx,auth,itemId))return failure("FORBIDDEN","Original der Fortsetzung ist für diesen Login nicht freigegeben.");
     if (ctx?.customerId && row.kunde_id !== ctx.customerId || ctx?.orderId && row.vorgang_id !== ctx.orderId) return failure("FORBIDDEN", "Eingang gehört nicht zu diesem Kontext.");
     if(row.importFailure&&!pendingOriginalImport&&!invoiceOnly)return failure("UNAVAILABLE",MAIL_IMPORT_COPY.detail(row.importFailure));
-    const files = await tx.execute<{ id: string; name: string; mime: string; bytes: string; readable: boolean; status: string; secured: boolean; errorCode:string|null; captureOrigin:"warenfoto"|"dokument" }>(sql`
+    const contentAllowed=!invoiceOnly&&(row.kanal!=='mail'||readAuth.canReadArea('mails'));
+    const files = await tx.execute<{ id: string; name: string; mime: string; bytes: string; readable: boolean; status: string; secured: boolean; errorCode:string|null; captureOrigin:"warenfoto"|"dokument"; recognizedText: string | null }>(sql`
       SELECT file.id::text,file.dateiname AS name,file.mime,file.bytes::text,file.lesbar AS readable,file.erkennung_status AS status,file.aufnahme_herkunft AS "captureOrigin",
+        CASE WHEN ${contentAllowed} THEN file.erkannter_text END AS "recognizedText",
         EXISTS(SELECT 1 FROM public.intake_event original WHERE original.tenant_id=file.tenant_id AND original.item_id=file.item_id AND original.art='original_gespeichert' AND original.nachher->>'fileId'=file.id::text) AS secured,
         (SELECT event.nachher->>'code' FROM public.intake_event event WHERE event.tenant_id=file.tenant_id AND event.item_id=file.item_id
           AND event.art='erkannt' AND event.nachher->>'fileId'=file.id::text ORDER BY event.zeit DESC,event.id DESC LIMIT 1) AS "errorCode"
@@ -64,8 +66,12 @@ export async function intakeCaptureSnapshot(auth: AuthorizationSnapshot|Authoriz
       AND (${!invoiceOnly} OR file.art<>'mime' AND file.mime<>'message/rfc822' AND lower(file.dateiname) NOT LIKE '%.eml') ORDER BY file.reihenfolge,file.id`);
     const suggestions=await tx.execute<NonNullable<IntakeCapture["suggestions"]>[number]>(sql`SELECT id::text,file_id::text AS "fileId",order_id AS "orderId",
       feld AS field,wert AS value,sicherheit AS confidence,regel AS rule,grund AS reason,fundstelle AS source,status,geprueft_von::text AS "verifiedBy",geprueft_am::text AS "verifiedAt"
-      FROM public.intake_suggestion WHERE tenant_id=${auth.tenantId} AND item_id=${itemId}::uuid AND (${!invoiceOnly} OR feld LIKE 'rechnung.%') ORDER BY id`);
-    const contentAllowed=!invoiceOnly&&(row.kanal!=='mail'||readAuth.canReadArea('mails'));
+      FROM public.intake_suggestion WHERE tenant_id=${auth.tenantId} AND item_id=${itemId}::uuid
+        AND feld<>'position' AND ${ohneGeldAnker} AND (${!invoiceOnly} OR feld LIKE 'rechnung.%') ORDER BY id`);
+    const documentsWithText = new Set(files.filter(file => file.recognizedText !== null).map(file => file.id));
+    const displaySuggestions = suggestions.filter(suggestion => suggestion.field !== "DOCUMENT_TEXT"
+      || suggestion.fileId === null || !documentsWithText.has(suggestion.fileId));
+    const documentTexts = files.flatMap(file => file.recognizedText === null ? [] : [file.recognizedText]);
     const continuations = await tx.execute<{id:string}>(sql`SELECT id::text FROM public.intake_item WHERE tenant_id=${auth.tenantId} AND fortsetzung_von=${itemId}::uuid ORDER BY erstellt_am,id`);
     const sourceText = row.fortsetzung_von ? await tx.execute<{text:string|null;source_id:string}>(sql`SELECT original.nachher->>'text' AS text,created.nachher->>'textSourceId' AS source_id
       FROM public.intake_event created JOIN public.intake_event original ON original.tenant_id=created.tenant_id
@@ -76,8 +82,15 @@ export async function intakeCaptureSnapshot(auth: AuthorizationSnapshot|Authoriz
     const capture: IntakeCapture = { id: row.id, version: row.version, text: contentAllowed?(row.fortsetzung_von?row.text??sourceText[0]?.text??null:row.text):null, customerId: row.kunde_id,
       continuation:{sourceId:row.fortsetzung_von,childIds:continuations.map(value=>value.id),textSourceId:contentAllowed?sourceText[0]?.source_id??null:null},
       orderId: invoiceOnly?null:row.vorgang_id, assignment: row.zuordnung, usage: row.einsatz, concerns: invoiceOnly?row.anliegen.filter(value=>value==='rechnung'):contentAllowed?row.anliegen:[],dismissedConcerns:contentAllowed?row.anliegen_abgewaehlt:[],openConcerns:contentAllowed?row.anliegen_offen:[],
-      files: files.map(file => ({ ...file, bytes: Number(file.bytes) })),suggestions:contentAllowed||invoiceOnly?suggestions:[] };
-    capture.recognition = invoiceOnly ? { kind: "rechnung", text: "" } : captureRecognition(capture);
+      files: files.map(({ id, name, mime, bytes, readable, status, secured, errorCode, captureOrigin, recognizedText }) =>
+        ({ id, name, mime, bytes: Number(bytes), readable, status, secured, errorCode, captureOrigin, recognizedText })),
+      suggestions:contentAllowed||invoiceOnly?displaySuggestions:[] };
+    const listText = capture.text;
+    const mailOriginalContainsListText = listText !== null && files.some(file =>
+      file.mime === "message/rfc822" && file.recognizedText?.startsWith(listText));
+    capture.recognition = invoiceOnly ? { kind: "rechnung", text: "" } : captureRecognition({
+      ...capture, text: mailOriginalContainsListText ? null : listText, documentTexts,
+    });
     if (!invoiceOnly && readAuth.canReadArea('auftraege') && (capture.recognition.kind === "unklar" || capture.recognition.kind === "ware")) {
       capture.expectedOrders=await readExpectedPackageOrders(tx,auth,row.kunde_id);
     }
@@ -95,48 +108,6 @@ export async function readIntakeCapture(itemId: string, ctx?: IntakeContext): Pr
   if ("code" in auth) return auth;
   try { return await intakeCaptureSnapshot(auth, itemId, ctx); }
   catch{ recordObservedFailure('INTAKE_CAPTURE_READ_FAILED'); return failure("UNAVAILABLE", "Eingang konnte nicht geladen werden. Fehlercode: INTAKE_CAPTURE_READ_FAILED."); }
-}
-/** U-241: one explicit routing decision on the saved intake; the original never changes. */
-export async function chooseIntakeCaptureKind(input: unknown): Promise<IntakeCaptureResult> {
-  if (!record(input) || Object.keys(input).sort().join(",") !== "clientEventId,itemId,kind,version"
-    || typeof input.itemId !== "string" || !UUID.test(input.itemId)
-    || typeof input.clientEventId !== "string" || !UUID.test(input.clientEventId)
-    || !Number.isSafeInteger(input.version) || (input.version as number) < 1
-    || !CAPTURE_KINDS.some(kind => kind === input.kind)) return failure("VALIDATION_ERROR", "Art oder Eingangskennung fehlt.");
-  const value = input as IntakeCaptureKindInput;
-  const auth = await authorizedIntakeContext(); if ("code" in auth) return auth;
-  try {
-    const rejected = await withPrivilegedTenantTransaction(auth, async tx => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake:'||${auth.tenantId}||':'||${value.itemId},0))`);
-      const rows = await tx.execute<{ version: number; kanal: string; erstellt_von: string; einsatz: string; anliegen: string[]; vorgang_art: string | null; vorgang_id: string | null }>(sql`
-        SELECT version, kanal, erstellt_von::text, einsatz, anliegen, vorgang_art, vorgang_id FROM public.intake_item
-        WHERE tenant_id=${auth.tenantId} AND id=${value.itemId}::uuid FOR UPDATE`);
-      if (rows.length !== 1) return failure("NOT_FOUND", "Eingang wurde nicht gefunden.");
-      const row = rows[0];
-      if (!mayAccessCaptureContent(auth, row.kanal) || row.erstellt_von !== auth.userId && !hasAuthorizationArea(auth, "mails")) return failure("FORBIDDEN", "Die Art dieses Eingangs darf nur der Erfasser oder das Büro wählen.");
-      const receipts = await tx.execute<{ von: string; nachher: { command: string; kind: string; inputVersion: number; version: number } }>(sql`
-        SELECT von::text, nachher FROM public.intake_event WHERE tenant_id=${auth.tenantId} AND item_id=${value.itemId}::uuid AND art='erkannt' AND befehl_id=${value.clientEventId}::uuid`);
-      if (receipts.length) {
-        const receipt = receipts[0];
-        return receipts.length === 1 && receipt.von === auth.userId && receipt.nachher.command === "eingang.art" && receipt.nachher.kind === value.kind
-          && receipt.nachher.inputVersion === value.version && receipt.nachher.version === row.version ? null : failure("CONFLICT", "Die Auswahlkennung gehört zu einem anderen Eingangsstand.");
-      }
-      if (row.version !== value.version || row.einsatz !== "offen") return failure("CONFLICT", "Eingang wurde inzwischen weiterbearbeitet. Bitte neu öffnen.");
-      if (value.kind !== "rechnung" && intakeInvoiceReviewRequired(row.anliegen, row.vorgang_art, row.vorgang_id)) return failure("CONFLICT", "Dieser Eingang enthält eine Rechnung. Bitte im Rechnungsweg bearbeiten.");
-      await tx.execute(sql`UPDATE public.intake_suggestion SET status='verworfen',entschieden_von=${auth.userId},entschieden_am=statement_timestamp()
-        WHERE tenant_id=${auth.tenantId} AND item_id=${value.itemId}::uuid AND feld='art' AND status='uebernommen'`);
-      await tx.execute(sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,feld,wert,sicherheit,regel,grund,status,entschieden_von,entschieden_am)
-        VALUES(${auth.tenantId},${value.itemId}::uuid,'art',${JSON.stringify(value.kind)}::jsonb,'sicher','hand','Art vom Erfasser gewählt','uebernommen',${auth.userId},statement_timestamp())`);
-      await tx.execute(sql`UPDATE public.intake_item SET version=version+1,geaendert_von=${auth.userId}::uuid,geaendert_am=statement_timestamp(),updated_at=statement_timestamp(),
-        anliegen=CASE WHEN ${value.kind === "rechnung"} AND NOT ('rechnung'=ANY(anliegen)) THEN array_append(anliegen,'rechnung') ELSE anliegen END,
-        anliegen_offen=CASE WHEN ${value.kind === "rechnung"} AND NOT ('rechnung'=ANY(anliegen_offen)) THEN array_append(anliegen_offen,'rechnung') ELSE anliegen_offen END
-        WHERE tenant_id=${auth.tenantId} AND id=${value.itemId}::uuid`);
-      await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,nachher)
-        VALUES(${auth.tenantId},${value.itemId}::uuid,'erkannt',${value.clientEventId}::uuid,${auth.userId},${JSON.stringify({ command: "eingang.art", kind: value.kind, inputVersion: value.version, version: row.version + 1 })}::jsonb)`);
-      return null;
-    });
-    return rejected ?? await intakeCaptureSnapshot(auth, value.itemId);
-  } catch{ recordObservedFailure('INTAKE_KIND_WRITE_FAILED'); return failure("UNAVAILABLE", "Die gewählte Art wurde nicht bestätigt. Original bleibt erhalten · Code: INTAKE_KIND_WRITE_FAILED."); }
 }
 export async function discardIntakeCapture(input:unknown):Promise<IntakeCaptureResult>{
   if(!record(input)||Object.keys(input).sort().join(",")!=="clientEventId,itemId,version"
@@ -237,8 +208,9 @@ export async function writeIntakeNoteInTransaction(
   if(note.expectedVersion!==undefined&&(existing[0]?.version??0)!==note.expectedVersion){if(existing[0]&&note.deviceCapturedAt&&onConflict)await onConflict(tx,auth,note,existing[0].version,orderCustomerId);return failure("CONFLICT",OFFLINE_RECONCILIATION_COPY.noteChanged);}
   const usage = customerId ? selected.length ? "offen" : "info" : note.concerns?.length === 0 ? "info" : "offen";
   if (!existing.length) {
-    await tx.execute(sql`INSERT INTO public.intake_item(id,tenant_id,client_key,kanal,richtung,quelle,erstellt_von,text,kunde_id,vorgang_art,vorgang_id,zuordnung,einsatz,anliegen,anliegen_offen,anliegen_abgewaehlt)
-      VALUES(${note.itemId}::uuid,${auth.tenantId},${note.itemId},'notiz','intern','geraet',${auth.userId}::uuid,${note.text},${customerId},${note.context?.orderId ? "auftrag" : null},${note.context?.orderId ?? null},${customerId ? "hand" : "offen"},${usage},${selectedSql},${selectedSql},${declinedSql})`);
+    await tx.execute(sql`INSERT INTO public.intake_item(id,tenant_id,client_key,kanal,richtung,quelle,erstellt_von,text,kunde_id,vorgang_art,vorgang_id,zuordnung,einsatz,anliegen,anliegen_offen,anliegen_abgewaehlt,wartet_seit)
+      VALUES(${note.itemId}::uuid,${auth.tenantId},${note.itemId},'notiz','intern','geraet',${auth.userId}::uuid,${note.text},${customerId},${note.context?.orderId ? "auftrag" : null},${note.context?.orderId ?? null},${customerId ? "hand" : "offen"},${usage},${selectedSql},${selectedSql},${declinedSql},
+        CASE WHEN ${usage}='offen' THEN statement_timestamp() END)`);
     await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,nachher) VALUES
       (${auth.tenantId},${note.itemId}::uuid,'angelegt',${note.itemId}::uuid,${auth.userId},${JSON.stringify({ kanal: "notiz", richtung: "intern" })}::jsonb)`);
   } else {

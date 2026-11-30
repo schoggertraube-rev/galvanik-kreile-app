@@ -9,6 +9,7 @@ const ports = vi.hoisted(() => ({
   }),
   readSettings: vi.fn(),
   saveFeature: vi.fn(),
+  saveCompany: vi.fn(),
   changeOwnPin: vi.fn(),
   saveManagedUser: vi.fn(),
   createManagedUser: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("@/app/actions/settings.actions", () => ({
   readSettingsAction: ports.readSettings,
   saveSalesStageFeatureAction: ports.saveFeature,
   saveCatalogServiceAction: vi.fn(),
-  saveCompanySettingsAction: vi.fn(),
+  saveCompanySettingsAction: ports.saveCompany,
   saveManagedUserAction: ports.saveManagedUser,
   createManagedUserAction: ports.createManagedUser,
   setManagedUserAreaAction: ports.setManagedUserArea,
@@ -93,6 +94,30 @@ describe("Gregor system administration composition", () => {
     expect(screen.getByLabelText("USt-IdNr.")).toHaveValue("DE123456789");
     expect(screen.getByLabelText("Steuernummer")).toHaveValue("");
     expect(screen.queryByLabelText("USt-ID / Steuernummer")).not.toBeInTheDocument();
+  });
+
+  it("passes both handset settings to the existing company save", async () => {
+    const source = await ports.readSettings();
+    ports.readSettings.mockResolvedValue({
+      ...source,
+      snapshot: { ...source.snapshot, company: {
+        ...source.snapshot.company,
+        handySession: { abmelden: false, angemeldet_bleiben_tage: 30 },
+        handyInactivityMinutes: 60,
+      } },
+    });
+    ports.saveCompany.mockResolvedValue({ code: "OK" });
+    render(await SettingsAppAdapter());
+    const toggle = screen.getByRole("checkbox", { name: "Handy nach 60 Minuten ohne Bedienung abmelden" });
+    const duration = screen.getByRole("spinbutton", { name: /Handy bleibt angemeldet/ });
+    expect(toggle).not.toBeChecked();
+    expect(duration).toHaveValue(30);
+    fireEvent.click(toggle);
+    fireEvent.change(duration, { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Firmendaten speichern" }));
+    await waitFor(() => expect(ports.saveCompany).toHaveBeenCalledWith(expect.objectContaining({
+      handySession: { abmelden: true, angemeldet_bleiben_tage: 7 },
+    })));
   });
 
   it.each(["meister", "developer"] as const)("renders settings for the %s role", async (role) => {
@@ -248,7 +273,9 @@ describe("Gregor system administration composition", () => {
     render(await SettingsAppAdapter());
     fireEvent.click(screen.getByRole("button", { name: "Logins & Rechte" }));
     fireEvent.click(screen.getByRole("button", { name: "Ändern" }));
-    fireEvent.change(screen.getByLabelText("Neuer Code"), { target: { value: "4321" } });
+    const pinInput = screen.getByLabelText("Neuer Code");
+    expect(pinInput).toHaveAccessibleDescription("Neue PIN meldet Phillip auf allen Geräten ab.");
+    fireEvent.change(pinInput, { target: { value: "4321" } });
     fireEvent.click(screen.getByRole("button", { name: "Übernehmen" }));
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Fehlercode: ACTION_REQUEST_FAILED"));

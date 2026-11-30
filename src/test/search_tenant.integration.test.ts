@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
@@ -83,8 +84,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sql.end({ timeout: 1 });
-  if (originalSecret === undefined) delete process.env.APP_SESSION_SECRET; else process.env.APP_SESSION_SECRET = originalSecret;
+  try {
+    await sql`UPDATE public.app_users SET active = false
+      WHERE tenant_id = ${KREILE_TENANT_SLUG} AND id = ${userId}::uuid`;
+  } finally {
+    await sql.end({ timeout: 1 });
+    if (originalSecret === undefined) delete process.env.APP_SESSION_SECRET; else process.env.APP_SESSION_SECRET = originalSecret;
+  }
 });
 
 describe("Path-1 P3 tenant search real database contract", () => {
@@ -167,7 +173,7 @@ describe("Path-1 P3 tenant search real database contract", () => {
     const { searchOrderIntakeCustomers } = await import("@/lib/server/orderIntakeRead");
     const { searchTenant } = await import("@/modules/suche/public");
     const foreign = await searchTenant(intake.receipt.orderNumber, {
-      readOrders: () => readTenantOperationalOrders({ tenantId: `foreign-${suffix}` }),
+      readOrders: () => readTenantOperationalOrders({ tenantId: `foreign-${suffix}` }, readBetriebsruheInTransaction),
       searchCustomers: async (query) => ({
         records: await searchOrderIntakeCustomers({ tenantId: `foreign-${suffix}` }, { query }),
         exhaustive: true,

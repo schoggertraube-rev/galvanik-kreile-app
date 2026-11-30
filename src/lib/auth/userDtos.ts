@@ -3,7 +3,6 @@ import type { AppRole } from "@/lib/auth/authorizationContract";
 export type StartUserDto = {
   loginHandle: string;
   fullName: string;
-  shortCode: string;
   designation: string;
   role: AppRole;
   emailLoginAvailable: boolean;

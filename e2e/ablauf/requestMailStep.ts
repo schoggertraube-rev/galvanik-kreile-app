@@ -1,9 +1,10 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { KREILE_TENANT_SLUG } from '@/lib/tenant';
-import { sql, full, withSession, nativeFetch } from './replayHarness';
+import { enableOutlookTestFixture, sql, full, withSession, nativeFetch } from './replayHarness';
 
 export async function requestMailStep(chain:string) {
+  await enableOutlookTestFixture();
   const run = randomUUID();
   const graphId = 'TEST-'+chain+'-' + run;
   const internetId = '<TEST-H1-' + run + '@example.invalid>';
@@ -28,7 +29,7 @@ export async function requestMailStep(chain:string) {
   });
   const { importOutlookMailAction } = await import('@/app/actions/communications.actions');
   const { getIntakeCaptureAction } = await import('@/app/actions/eingang.actions');
-  const imported = await withSession(full, () => importOutlookMailAction(graphId));
+  const imported = await withSession(full, () => importOutlookMailAction(graphId), true);
   expect(imported.code).toBe('OK');
   if (imported.code !== 'OK') throw Error('H1_MAIL_IMPORT:' + imported.code);
   const rows = await sql`SELECT id::text, text, anliegen_offen, erstellt_von::text FROM public.intake_item

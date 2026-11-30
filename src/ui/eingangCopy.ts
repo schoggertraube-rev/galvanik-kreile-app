@@ -1,5 +1,85 @@
 /** S54e packet: existing supplier creation keeps the structured original's prefill. */
-export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.'} as const;
+export const INTAKE_FILE_CONTEXT_COPY={contextMismatch:'Eingang gehört nicht zu diesem Kontext.',
+ contextForbidden:'Dokumente und Fotos sind nicht erlaubt.',
+ stationPhoto:'Nur JPG, PNG oder WebP bis 12 MiB sind erlaubt.',
+ releaseOriginal:'Original freigeben',
+ photoDetails:(mime:string,bytes:number,at:string)=>`${mime} · ${bytes.toLocaleString('de-DE')} Byte · ${at}`,
+ pending:'Die Datei bleibt auf diesem Gerät und wartet auf die Übertragung.'} as const;
+export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',confirmIban:'IBAN telefonisch bestätigt',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.',originalAccessMissing:'Dafür fehlt dir das Recht Original'} as const;
+// TODO_PL: Fehlermeldungen zur Paketablage finalisieren.
+export const WARE_OHNE_BEZUG_COPY={
+ ablagesort:'Gib den Ablageort an, damit du das Paket wiederfindest.',
+ eingangFehlt:'Öffne den Eingang erneut. Das Paket wurde hier nicht gefunden.',
+ auftragFehlt:'Wähle einen offenen Auftrag für das Paket.',
+ geaendert:'Öffne den Eingang erneut. Das Paket wurde inzwischen geändert.',
+ schonZugeordnet:'Das Paket gehört bereits zu einem Auftrag. Öffne den gespeicherten Bezug.',
+ recht:'Für die Ablage und Zuordnung brauchst du den Bereich Eingang.',
+ speichern:'Das Paket konnte nicht sicher gespeichert werden. Öffne den Eingang erneut.',
+ sitzung:'Melde dich an, um das Paket zu speichern.',
+ paketLiegt:(ort:string)=>`Paket ohne Bezug liegt in ${ort}`,
+} as const;
+
+export const EINGANG_VORSCHLAG_COPY={
+  sollZuordnen:(kunde:string)=>`Soll ich den Eingang ${kunde} zuordnen?`,
+  jaZuordnen:'Ja, zuordnen',vonWem:'Von wem ist das?',fertig:'Alles aus diesem Eingang ist erledigt',
+  sollKvVorbereiten:(kunde:string)=>`Soll ich für ${kunde} einen KV vorbereiten?`,
+  jaKvVorbereiten:'Ja, KV vorbereiten',
+  weiterMit:(anliegen:string)=>`Weiter mit ${anliegen}`,
+  veraltet:'Eingang wurde inzwischen geändert · bitte neu lesen.',
+  ungueltig:'Eingang oder Vorschlag ist ungültig.',recht:'Vorschläge benötigen Eingang.',
+} as const;
+
+export const eingangCopy = {
+  rechnungswiderspruch: 'PDF und XML widersprechen',
+  rechnungLieferantFest: (nummerIntern:string,status:string) =>
+    `Rechnung ${nummerIntern} ist ${status} – den Lieferanten änderst du nur an einer offenen oder unklaren Rechnung.`,
+  rechnungLieferantGesetzt: (name:string) => `Lieferant gesetzt · ${name}`,
+  rechnungAufgabeFehlt: 'Rechnungsaufgabe fehlt.',
+  rechnungBereichVorschlag: (nummer:string,von:number,bis:number) =>
+    `Rechnung ${nummer} · Seite ${von}–${bis}`,
+  rechnungBereichErfasst: (nummerIntern:string,von:number,bis:number) =>
+    `Seite ${von}–${bis} · erfasst als ${nummerIntern}`,
+  umhaengenRechnungKunde: (datei?:string,nummerIntern?:string) => {
+    if(!nummerIntern)return 'An diesem Eingang hängt eine Lieferantenrechnung. Lass sie zuerst als ungültig ablegen, dann hängst du den Eingang an einen Kunden.';
+    const rechnung=datei?`${datei} trägt Rechnung ${nummerIntern} eines Lieferanten.`:`Rechnung ${nummerIntern} ist eine Lieferantenrechnung an diesem Eingang.`;
+    return `${rechnung} Lege die Rechnung zuerst als ungültig ab, dann hängst du den Eingang an einen Kunden.`;
+  },
+  keinVorgangMitRechnung: (nummerIntern?:string) =>
+    `${nummerIntern?`Rechnung ${nummerIntern}`:'Eine Rechnung'} hängt an diesem Eingang. Klär sie zuerst als doppelt oder ungültig, dann legst du den Eingang ohne Vorgang ab.`,
+  // TODO_PL: Wortlaut für eine Rechnung, deren Lieferantenwechsel der Schreibkern ablehnt.
+  umhaengenRechnungFehlgeschlagen: (nummerIntern?:string) =>
+    nummerIntern?`Rechnung ${nummerIntern} konnte nicht umgehängt werden. Öffne die Rechnung und lies ihren aktuellen Stand.`
+      :'Die Rechnung konnte nicht umgehängt werden. Lass ihren aktuellen Stand prüfen.',
+  rechnungIbanNurAmBeleg: (iban:string,lieferant:string) =>
+    `IBAN ${iban} steht nur an dieser Rechnung – bestätige sie telefonisch, dann übernimmt die App sie für ${lieferant}.`,
+  rechnungSeitenBelegt: (von:number,bis:number,datei:string,nummerIntern:string) =>
+    `Seite ${von}–${bis} von ${datei} gehört schon zu Rechnung ${nummerIntern}. Wähl die übrigen Seiten.`,
+  rechnungDateiBelegt: (datei:string,nummerIntern:string) =>
+    `${datei} ist schon ganz als Rechnung ${nummerIntern} erfasst. Gehört ein Teil zu einer anderen Rechnung, grenz zuerst die Seiten von ${nummerIntern} ein.`,
+  verdaechtigerText: 'Verdächtiger Text',
+  eigeneFirma: 'Eigene Firma',
+  gleicherBeleg: 'Gleicher Aussteller, gleiche Belegart und Nummer',
+  tag: {
+    eingang: 'Eingang',
+    offen: 'Eingang öffnen',
+    wartet: 'Wartet auf Zuordnung',
+    seit: (tage:number) => 'seit '+tage+' Tagen',
+    unklar: 'Vorschlag öffnen',
+    unsicher: 'Zuordnung noch unklar',
+    nachfassen: 'Gegenvorschlag nachfassen',
+    gegenvorschlag: 'Kunde hat noch nicht geantwortet',
+  },
+  kandidatGrund: {
+    ustid: 'USt-ID stimmt',
+    adresse: 'E-Mail-Adresse stimmt',
+    domain: 'E-Mail-Domain stimmt',
+    name: 'Name passt',
+    telefon: 'Telefonnummer stimmt',
+    mailfaden: 'Gleicher Mailfaden',
+    teil: 'Passendes Teil',
+    ware_erwartet: 'Ware erwartet',
+  },
+} as const;
 export const INTAKE_CATALOG_LINK_COPY='Leistungskatalog';
 export const INTAKE_MISSING_LEAD_TIME_COPY=(leistung:string)=>`Durchlaufzeit für ${leistung} fehlt`;
 export const MAIL_IMPORT_COPY={timeUnknown:'Eingangszeit fehlt',failed:'Import fehlgeschlagen',detail:(failure:{reason:string|null;graphMessageId:string|null})=>['Import fehlgeschlagen',failure.reason??MAILBOX_SYNC_COPY.unavailable,failure.graphMessageId??MAILBOX_SYNC_COPY.unavailable].join(' · '),task:(id:string)=>`Mail ${id} importieren – Import fehlgeschlagen`} as const;

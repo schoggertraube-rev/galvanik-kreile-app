@@ -41,12 +41,19 @@ async function withRequest<T>(cookie: string, work: () => Promise<T>): Promise<T
   const { createRequestStoreForAPI } = await import("next/dist/server/async-storage/request-store");
   const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external");
+  const { AfterContext } = await import("next/dist/server/after/after-context");
+  const jobs: Promise<unknown>[] = [], close: (() => void)[] = [], errors: unknown[] = [];
+  const afterContext = new AfterContext({
+    waitUntil: job => { jobs.push(job); },
+    onClose: done => { close.push(done); },
+    onTaskError: error => { errors.push(error); },
+  });
   const request = new NextRequest("http://127.0.0.1/h18-invoice-actions", { headers: { cookie } });
   const workStore = {
     isStaticGeneration: false,
     page: "/h18-invoice-actions",
     route: "/h18-invoice-actions",
-    afterContext: {},
+    afterContext,
     previouslyRevalidatedTags: [],
     refreshTagsByCacheKind: new Map(),
     shouldTrackFetchMetrics: false,
@@ -64,7 +71,11 @@ async function withRequest<T>(cookie: string, work: () => Promise<T>): Promise<T
     undefined,
     undefined as never,
   );
-  return workAsyncStorage.run(workStore, () => workUnitAsyncStorage.run(requestStore, work));
+  const result=await workAsyncStorage.run(workStore, () => workUnitAsyncStorage.run(requestStore, work));
+  for(const done of close)done();
+  await Promise.all(jobs);
+  if(errors.length)throw new AggregateError(errors,'H18_INVOICE_AFTER_RESPONSE_FAILED');
+  return result;
 }
 
 async function withSession<T>(fixture: Fixture, work: () => Promise<T>): Promise<T> {
@@ -178,7 +189,9 @@ describe('AP-EIN incoming invoice real UI actions -> rows/events -> same read mo
   await sql`DELETE FROM public.app_user_rights WHERE tenant_id=${KREILE_TENANT_SLUG} AND user_id=${actor.actorId}::uuid AND bereich<>'buchhaltung'`;
   await sql`UPDATE public.intake_item SET kanal='mail',text='SYNTHETISCH Mailinhalt bleibt geschützt',kunde_id=NULL,zuordnung='offen' WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.itemId}::uuid`;
   const {getIncomingInvoiceAction,openIntakeOriginalAction,confirmIntakeOriginalAction,createCustomerForIntakeAction,getIntakeCaptureAction,prepareIntakeFileAction,finishIntakeFileAction,saveIncomingInvoiceAction}=await import('@/app/actions/eingang.actions');
+  const missingOriginal={code:'FORBIDDEN',message:'Dafür fehlt dir das Recht Original'};
   expect(await withSession(actor,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:'FORBIDDEN'});
+  expect(await withSession(actor,()=>getIncomingInvoiceAction({id:input.itemId}))).toEqual(missingOriginal);
   const opened=await withLocalReplayStorage(()=>withSession(actor,()=>openIntakeOriginalAction({fileId:input.fileId,clientEventId:randomUUID()})));
   expect(opened).toMatchObject({code:'OK',original:{invoiceOnly:true,restricted:false,itemId:input.itemId,orderId:null,sha256:expect.any(String),url:expect.any(String)}});
   expect(await sql`SELECT geoeffnet FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`).toEqual([{geoeffnet:true}]);
@@ -191,7 +204,7 @@ describe('AP-EIN incoming invoice real UI actions -> rows/events -> same read mo
   const saved=await withSession(actor,()=>createCustomerForIntakeAction(create));if(saved.code!=='OK')throw Error('INCOMING_SUPPLIER:'+JSON.stringify(saved));
   expect(await sql`SELECT type FROM public.customers WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${saved.customer.id}`).toEqual([{type:'lieferant'}]);
   expect(await sql`SELECT kunde_id,version FROM public.intake_item WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.itemId}::uuid`).toEqual([{kunde_id:saved.customer.id,version:2}]);
-  expect(await withSession(actor,()=>getIncomingInvoiceAction({id:input.itemId}))).toMatchObject({code:'OK',view:{supplier:{id:saved.customer.id},item:{version:2},uncertain:0}});
+  expect(await withSession(actor,()=>getIncomingInvoiceAction({id:input.itemId}))).toEqual(missingOriginal);
   await sql`DELETE FROM public.app_user_rights WHERE tenant_id=${KREILE_TENANT_SLUG} AND user_id=${actor.actorId}::uuid AND bereich IN ('eingang','kunden')`;
   const [original]=await sql`SELECT sha256,bytes::int AS bytes FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`,proofId=randomUUID();
   const finished=await withLocalReplayStorage(async()=>{
@@ -200,10 +213,18 @@ describe('AP-EIN incoming invoice real UI actions -> rows/events -> same read mo
    return withSession(actor,()=>finishIntakeFileAction(proofId));
   });expect(finished).toMatchObject({code:'OK',capture:{text:null,orderId:null,files:expect.arrayContaining([expect.objectContaining({id:proofId})])}});
   expect(await sql`SELECT nachher->>'fileId' AS file FROM public.intake_event WHERE tenant_id=${KREILE_TENANT_SLUG} AND item_id=${input.itemId}::uuid AND art='original_gespeichert' AND befehl_id=${proofId}::uuid`).toEqual([{file:proofId}]);
-  const booked=await withSession(actor,()=>saveIncomingInvoiceAction({...input,version:2,fields:{...input.fields,lieferantId:saved.customer.id},status:'bezahlt',paidDate:'2026-11-01',proofFileId:proofId}));
-  if(booked.code!=='OK')throw Error('INCOMING_BOOKKEEPING_ONLY_PROOF:'+JSON.stringify(booked));
+  const payment={...input,version:2,fields:{...input.fields,lieferantId:saved.customer.id},status:'bezahlt' as const,paidDate:'2026-11-01',proofFileId:proofId};
+  expect(await withSession(actor,()=>saveIncomingInvoiceAction(payment))).toEqual(missingOriginal);
+  expect(await sql`SELECT id FROM public.supplier_invoice WHERE tenant_id=${KREILE_TENANT_SLUG} AND item_id=${input.itemId}::uuid`).toEqual([]);
+  await sql`INSERT INTO public.app_user_rights(tenant_id,user_id,bereich,granted_by) SELECT ${KREILE_TENANT_SLUG},${actor.actorId}::uuid,area,${actor.actorId}::uuid FROM unnest(ARRAY['eingang','mails']::text[]) area`;
+  const booked=await withSession(actor,()=>saveIncomingInvoiceAction(payment));
+  if(booked.code!=='OK')throw Error('INCOMING_FULL_ORIGINAL_PROOF:'+JSON.stringify(booked));
   expect(await sql`SELECT nachweis_file_id::text,zahlstatus FROM public.supplier_invoice WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${booked.invoice.id}::uuid`).toEqual([{nachweis_file_id:proofId,zahlstatus:'bezahlt'}]);
   expect(await withSession(actor,()=>getIncomingInvoiceAction({id:booked.invoice.id}))).toMatchObject({code:'OK',view:{invoice:{nachweis_file_id:proofId,zahlstatus:'bezahlt'}}});
+  await sql`DELETE FROM public.app_user_rights WHERE tenant_id=${KREILE_TENANT_SLUG} AND user_id=${actor.actorId}::uuid AND bereich IN ('eingang','mails')`;
+  expect(await withSession(actor,()=>getIncomingInvoiceAction({id:booked.invoice.id}))).toEqual(missingOriginal);
+  const invoiceOnly=await withLocalReplayStorage(()=>withSession(actor,()=>openIntakeOriginalAction({fileId:input.fileId,invoiceId:booked.invoice.id,clientEventId:randomUUID()})));
+  expect(invoiceOnly).toMatchObject({code:'OK',original:{invoiceId:booked.invoice.id,invoiceOnly:true,sha256:original.sha256}});
  },60000);
  it('R02/R08/R11 captures once, updates status on the same row, persists IBAN through the customer writer, and rereads',async()=>{
   const {actor,input}=await incomingFixture();
@@ -557,7 +578,7 @@ describe('P55 structured electronic invoice originals',()=>{
    const input={itemId:randomUUID(),fileId:randomUUID(),name:'synthetisch-xrechnung.xml',mime:'application/xml',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
    const grant=await withSession(fixture,()=>prepareIntakeFileAction(input));if(grant.code!=='OK')throw Error('XML_GRANT:'+grant.message);
    if(grant.upload)expect((await uploadIntakeOriginal(grant.upload,new File([Uint8Array.from(bytes).buffer],input.name,{type:input.mime}))).ok).toBe(true);
-   const saved=await withSession(fixture,()=>finishIntakeFileAction(input.fileId));expect(saved).toMatchObject({code:'OK',capture:{recognition:{kind:'rechnung'},files:[{id:input.fileId,status:'fertig'}]}});
+   const saved=await withSession(fixture,()=>finishIntakeFileAction(input.fileId));expect(saved).toMatchObject({code:'OK',capture:{files:[{id:input.fileId,secured:true,status:'wartet'}]}});
    expect(await withSession(fixture,()=>getIntakeCaptureAction(input.itemId))).toMatchObject({code:'OK',capture:{recognition:{kind:'rechnung'},concerns:['rechnung']}});
    expect(ocr).not.toHaveBeenCalled();
    expect(await sql`SELECT erkennung_status FROM public.intake_file WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${input.fileId}::uuid`).toEqual([{erkennung_status:'fertig'}]);

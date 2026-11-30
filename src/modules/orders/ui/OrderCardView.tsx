@@ -1,14 +1,18 @@
 "use client";
 import {formatEuro} from '@/lib/domain/formatEuro';
 import {ORDER_POSITION_SURFACES,orderPositionSurfaceLabel,suggestOrderPositionSurface} from '@/lib/orderPositionContract';
+import { ORDER_TERM_COPY } from "@/ui/ordersCopy";
+import { DELIVERY_NOTE_PRINT_LABEL, GOODS_OUT_DIALOG_COPY, MANUAL_SHIPPING_DIALOG_COPY as versandCopy } from "@/ui/ausgangCopy";
 import {ACTOR_COPY,QUOTE_CANCELLED_ORDER_COPY as cancelledCopy,ORDER_HANDOVER_COPY,CUSTOMER_CREDIT_COPY,E_INVOICE_COPY,E_INVOICE_CORRECTION_COPY} from "@/ui/situationCatalog";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   goodsOutAgreementButtonText,
   type OrderCardActionPorts,
   type OrderCardEvidence,
   type OrderCardGoodsOutMode,
+  type OrderCardModel,
+  type OrderCardShippingData,
   type OrderCardState,
 } from "../server/types";
 import {
@@ -61,19 +65,6 @@ function dueLabel(value: string | null) {
   if (!value) return "Kein Termin belegt";
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date.toLocaleDateString("de-DE", { day: "2-digit", month: "long", year: "numeric" }) : "Termin nicht lesbar";
-}
-
-function dueStatus(value: string | null) {
-  if (!value) return { relative: "Kein Termin belegt", overdue: false };
-  const target = new Date(`${value.slice(0, 10)}T12:00:00`);
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
-  if (!Number.isFinite(target.getTime())) return { relative: "Termin nicht lesbar", overdue: false };
-  const days = Math.round((target.getTime() - today.getTime()) / 86_400_000);
-  if (days < 0) return { relative: `${Math.abs(days)} ${Math.abs(days) === 1 ? "Tag" : "Tage"} überfällig`, overdue: true };
-  if (days === 0) return { relative: "Heute fällig", overdue: false };
-  if (days === 1) return { relative: "Morgen fällig", overdue: false };
-  return { relative: `In ${days} Tagen`, overdue: false };
 }
 
 function readDevice(): Geraet {
@@ -157,6 +148,11 @@ function evidenceLabel(entry: OrderCardEvidence): string {
   return `${EVIDENCE_SOURCE_LABEL[entry.source]} · ${EVIDENCE_STATE_LABEL[entry.state]}`;
 }
 
+function photoMissing(card: OrderCardModel, itemId: string): boolean | null {
+  if (card.intakePhotoParts?.includes(itemId) || card.evidence.some(entry => entry.itemIds.includes(itemId))) return false;
+  return card.intakePhotoParts === null ? null : true;
+}
+
 function OrderHandoverPanel({card}:{card:OrderCardData}){
  const[error,setError]=useState<string|null>(null);
  const notice=card.handoverNotice;
@@ -228,8 +224,11 @@ export function OrderCardView({
     ? actions.feedback
     : null;
   const payment = card.payment.kind === "available" ? card.payment.value : null;
+  if (paymentOpen && !actions.payment.visible && payment?.status === "bezahlt") {
+    setPaymentOpen(false);
+    setPaymentMethod("");
+  }
   const current = card.station === "abgeholt" ? 4 : payment?.status === "bezahlt" ? 3 : Math.max(0, STATIONS.indexOf(card.station as (typeof STATIONS)[number]));
-  const deadline = dueStatus(card.dueAt);
   const paymentFree = payment?.status === "bezahlt" || payment?.mode === "rechnung" || payment?.mode === "keiner";
   const missingInvoicePrices = card.items.filter((item) => item.unitPriceCents === null || item.unitPriceCents === undefined);
   const contentEnabled = Boolean(actions.content?.enabled && actions.onSaveContent);
@@ -308,13 +307,15 @@ export function OrderCardView({
     { key: "intake", zeit: formatMoment(card.intakeAt), text: `Angenommen · ${card.items.length} ${card.items.length === 1 ? "Position" : "Positionen"}`, icon: "box" as IconName },
   ];
 
+  const termin = card.terminAnzeige;
+  const terminText = termin && termin.dueValue !== ORDER_TERM_COPY.notRecorded ? termin.dueValue : ORDER_TERM_COPY.deliveryDate;
   const head = (
     <Kartenkopf
       nummer={card.orderNumber}
       titel={card.title}
       sub={`${card.items.length} ${card.items.length === 1 ? "Position" : "Positionen"} · ${card.status}`}
-      meta={<><Chip text={card.station} ton={deadline.overdue ? "rot" : "info"} /><button type="button" className="kr-pill kr-pill--kunde" onClick={() => onOpenCustomer(card.customerId)}><Icon name="user" />{card.customerName} · Kundenakte <Icon name="arrow" /></button></>}
-      termin={<><TerminBox relativ={deadline.relative} datum={dueLabel(card.dueAt)} status={<Chip text={deadline.overdue ? "überfällig" : "bestätigt"} ton={deadline.overdue ? "rot" : "ok"} />} dringend={deadline.overdue} />{actions.dueDate?.visible ? <Button art="leise" icon="calendar" text="Termin ändern" disabled={!actions.dueDate.enabled} onClick={() => setDueOpen(true)} /> : null}</>}
+      meta={<><Chip text={card.station} ton="info" /><button type="button" className="kr-pill kr-pill--kunde" onClick={() => onOpenCustomer(card.customerId)}><Icon name="user" />{card.customerName} · Kundenakte <Icon name="arrow" /></button></>}
+      termin={<><TerminBox relativ={terminText} datum={dueLabel(card.dueAt)} status={card.dueAt ? termin?.statusText : undefined} />{actions.dueDate?.visible ? <Button art="leise" icon="calendar" text="Termin ändern" disabled={!actions.dueDate.enabled} onClick={() => setDueOpen(true)} /> : null}</>}
       onSchliessen={onClose}
     />
   );
@@ -346,7 +347,7 @@ export function OrderCardView({
     {complaintsPanel}
     {next ? <KartenBlock><NaechsteAktion titel={next.title} aktionen={<Button art={actions.freeze.visible ? "erledigen" : "primaer"} icon={next.icon} text={next.text} disabled={!next.enabled} onClick={next.onClick} />} /></KartenBlock> : null}
     <KartenBlock label="Teile" rechts={<Button art="leise" icon="plus" text="Teil hinzufügen" disabled={!contentEnabled || card.items.length >= 20} onClick={() => contentEnabled ? setItemOpen("new") : unavailable(actions.content?.reason)} />}>
-      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={!card.evidence.some((entry) => entry.itemIds.includes(item.id))} geraet={device} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<><Button art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? undefined : "fertig"} label={`Teil ${item.finished ? "wieder öffnen" : "fertig melden"}`} disabled={!actions.onToggleItemFinished || !actions.itemStatus?.enabled || current >= 2} onClick={() => void actions.onToggleItemFinished?.(item.id, !item.finished)} /><Button art="sekundaer" icon="edit" label="Teil bearbeiten" disabled={!contentEnabled} onClick={() => contentEnabled ? setItemOpen(item.id) : unavailable(actions.content?.reason)} /></>} />)}</div>
+      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<><Button art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? undefined : "fertig"} label={`Teil ${item.finished ? "wieder öffnen" : "fertig melden"}`} disabled={!actions.onToggleItemFinished || !actions.itemStatus?.enabled || current >= 2} onClick={() => void actions.onToggleItemFinished?.(item.id, !item.finished)} /><Button art="sekundaer" icon="edit" label="Teil bearbeiten" disabled={!contentEnabled} onClick={() => contentEnabled ? setItemOpen(item.id) : unavailable(actions.content?.reason)} /></>} />)}</div>
       {card.items.length === 0 ? <Zustand art="leer" text="Für diesen Auftrag sind noch keine Positionen erfasst." /> : null}
       {actions.evidence.visible && attachmentPanel ? <div className="kr-stapel">{attachmentPanel}</div> : null}
     </KartenBlock>
@@ -408,7 +409,9 @@ export function OrderCardView({
     {dueOpen ? <Dialog titel="Liefertermin ändern" icon="calendar" groesse="schmal" onSchliessen={() => setDueOpen(false)}><form className="kr-stapel" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); void actions.onChangeDueDate?.(String(form.get("dueDate") ?? ""), String(form.get("reason") ?? "")); setDueOpen(false); }}><Feld label="Neuer Liefertermin"><Eingabe type="date" name="dueDate" defaultValue={card.dueAt?.slice(0, 10) ?? ""} required /></Feld><Feld label="Grund der Änderung"><Textfeld name="reason" minLength={3} maxLength={500} required /></Feld><Button art="primaer" icon="calendar" text="Termin mit Grund speichern" type="submit" /></form></Dialog> : null}
     {noteOpen ? <Dialog titel="Auftragsnotiz bearbeiten" icon="edit" groesse="schmal" onSchliessen={() => setNoteOpen(false)}><form className="kr-stapel" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const value = String(form.get("note") ?? "").trim(); void actions.onSaveContent?.({ note: value || null, items: contentItems }); setNoteOpen(false); }}><Feld label="Notiz"><Textfeld name="note" defaultValue={card.note ?? ""} maxLength={2000} /></Feld><Button art="primaer" icon="check" text="Notiz speichern" type="submit" /></form></Dialog> : null}
     {activeItemEditor ? <OrderItemDialog card={card} itemId={activeItemEditor} onClose={closeItemEditor} onSave={(items) => { void actions.onSaveContent?.({ note: card.note, items }); closeItemEditor(); }} /> : null}
-    {moreOpen ? <Dialog titel="Mehr zum Auftrag" icon="more" groesse="schmal" onSchliessen={() => setMoreOpen(false)}><div className="kr-stapel">{device !== "desktop" && actions.label.visible ? <Button art="sekundaer" icon="file" text="Laufzettel drucken" disabled={!actions.label.enabled} onClick={() => { void actions.onPrintLabel(); setMoreOpen(false); }} /> : null}<Button art="sekundaer" icon="file" text="KV anlegen" onClick={() => { actions.onOpenQuote?.(); setMoreOpen(false); }} /><Button art="sekundaer" icon="copy" text="Duplizieren" onClick={() => { void actions.onDuplicate?.(); setMoreOpen(false); }} /><Button art="sekundaer" icon="upload" text="Dokument hinzufügen" onClick={() => { actions.onOpenDocument?.(); setMoreOpen(false); }} />{actions.onRecordComplaint?<Button data-spec-id="auftrag.reklamation" art="sekundaer" icon="alert" text="Reklamation" onClick={()=>{setMoreOpen(false);actions.onRecordComplaint?.();}}/>:null}</div></Dialog> : null}
+    {moreOpen ? <Dialog titel="Mehr zum Auftrag" icon="more" groesse="schmal" onSchliessen={() => setMoreOpen(false)}><div className="kr-stapel">
+      {actions.onPrintDeliveryNote ? <Button art="sekundaer" icon="file" text={DELIVERY_NOTE_PRINT_LABEL} onClick={() => { setMoreOpen(false); void actions.onPrintDeliveryNote?.(); }} /> : null}
+      {device !== "desktop" && actions.label.visible ? <Button art="sekundaer" icon="file" text="Laufzettel drucken" disabled={!actions.label.enabled} onClick={() => { void actions.onPrintLabel(); setMoreOpen(false); }} /> : null}<Button art="sekundaer" icon="file" text="KV anlegen" onClick={() => { actions.onOpenQuote?.(); setMoreOpen(false); }} /><Button art="sekundaer" icon="copy" text="Duplizieren" onClick={() => { void actions.onDuplicate?.(); setMoreOpen(false); }} /><Button art="sekundaer" icon="upload" text="Dokument hinzufügen" onClick={() => { actions.onOpenDocument?.(); setMoreOpen(false); }} />{actions.onRecordComplaint?<Button data-spec-id="auftrag.reklamation" art="sekundaer" icon="alert" text="Reklamation" onClick={()=>{setMoreOpen(false);actions.onRecordComplaint?.();}}/>:null}</div></Dialog> : null}
   </>;
 }
 
@@ -428,10 +431,42 @@ function GoodsOutDialog({
   const mode = goodsOutMode(card);
   const agreement = card.agreement ?? null;
   const payment = card.payment.kind === "available" ? card.payment.value : null;
-  const busy = actions.feedback.kind === "submitting";
+  const manualShipping = mode === "versand" ? actions.manualShipping : undefined;
+  const readShipping = manualShipping?.read;
+  const [shipping, setShipping] = useState<OrderCardShippingData | null>(null);
+  const [parcelId, setParcelId] = useState("");
+  const [trackingDraft, setTrackingDraft] = useState<string | null>(null);
+  const [shippingReason, setShippingReason] = useState("");
+  const [formatRequired, setFormatRequired] = useState(false);
+  const [shippingFailure, setShippingFailure] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const shippingText = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    if (!readShipping) return;
+    let active = true;
+    void readShipping().then((result) => {
+      if (!active) return;
+      if (result.code === "OK") setShipping(result.data);
+      else setShippingFailure(result.message);
+    });
+    return () => { active = false; };
+  }, [card.id, readShipping]);
+
+  const openParcels = shipping?.shipments.filter((row) => row.status === "pending" || row.status === "created") ?? [];
+  const parcel = openParcels.length === 1 ? openParcels[0] : openParcels.find((row) => row.id === parcelId);
+  const shipmentGroup = parcel && shipping?.shipmentGroups.find((group) => group.members.some((row) => row.shipmentId === parcel.id));
+  const storedTrackingNumber = parcel?.trackingNumber ?? shipmentGroup?.members.find((row) => row.trackingNumber)?.trackingNumber ?? null;
+  const trackingNumber = (trackingDraft ?? storedTrackingNumber ?? "").trim();
+  const reasonRequired = formatRequired || Boolean(storedTrackingNumber && trackingNumber !== storedTrackingNumber);
+  const shipOnAgreement = Boolean(shipping && agreement?.type === "ausgabe_ohne_zahlung"
+    && openParcels.length === 0 && !trackingNumber);
+  const shippingReady = !manualShipping || shipOnAgreement || Boolean(shipping && (openParcels.length <= 1 || parcel) && trackingNumber && (!reasonRequired || shippingReason.trim()));
+  const copyText = [shipping?.copyText, parcel?.weightKg && (versandCopy.weight + ": " + parcel.weightKg + " kg")].filter(Boolean).join("\n");
+  const busy = actions.feedback.kind === "submitting" || sending;
   const failure = actions.feedback.kind === "error" || actions.feedback.kind === "conflict"
     ? actions.feedback.message
-    : null;
+    : shippingFailure;
   const paymentAtPickup = mode === "abholung"
     && payment?.mode === "abholung"
     && payment.invoiceState === "issued"
@@ -449,8 +484,62 @@ function GoodsOutDialog({
 
   const record = async () => {
     if (!mode) return;
+    if (manualShipping && !shipOnAgreement) {
+      if (!shipping || !shippingReady || sending) return;
+      setSending(true);
+      setShippingFailure(null);
+      try {
+        const result = await manualShipping.send({
+          shipmentId: parcel?.id ?? null,
+          expectedUpdatedAt: parcel?.updatedAt ?? null,
+          groupId: shipmentGroup ? shipmentGroup.id : null,
+          groupOrderVersions: shipmentGroup
+            ? Object.fromEntries(shipmentGroup.members.map((row) => [row.orderId, row.orderVersion]))
+            : { [card.id]: shipping.orderVersion },
+          trackingNumber,
+          storedTrackingNumber,
+          reason: shippingReason.trim() || null,
+          allowFormatMismatch: formatRequired,
+        }, agreement ?? undefined);
+        if (result.code !== "OK") {
+          setFormatRequired(result.code === "FORMAT");
+          setShippingFailure(result.message);
+          return;
+        }
+        if (result.completed) {
+          onComplete();
+          return;
+        }
+        const remaining = await manualShipping.read();
+        if (remaining.code === "OK") {
+          setShipping(remaining.data);
+          setParcelId("");
+          setTrackingDraft(null);
+          setShippingReason("");
+          setFormatRequired(false);
+        } else {
+          setShipping(null);
+          setShippingFailure(remaining.message);
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const completed = await actions.onRecordGoodsOut(mode, agreement ?? undefined);
     if (completed) onComplete();
+  };
+  const copyShipping = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText);
+    } catch {
+      if (!shippingText.current) return;
+      const range = document.createRange();
+      range.selectNodeContents(shippingText.current);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
   };
   const confirmAndRecord = async (method: "bar" | "karte") => {
     if (!mode) return;
@@ -459,7 +548,7 @@ function GoodsOutDialog({
     const completed = await actions.onRecordGoodsOut(mode);
     if (completed) onComplete();
   };
-  const genericButton = mode === "versand" ? "Versendet" : "Übergeben";
+  const genericButton = mode === "versand" ? versandCopy.sent : "Übergeben";
   const agreementValid = Boolean(agreement && agreementButton);
   const noPaymentPath = !agreementValid && !paymentAllowsGoodsOut && !paymentAtPickup;
 
@@ -468,6 +557,7 @@ function GoodsOutDialog({
     icon="truck"
     groesse="breit"
     onSchliessen={onClose}
+    vorSchliessen={() => !busy}
     meldung={failure ? { text: failure, ton: "fehler" } : null}
     fuss={<>
       <Button text="Abbrechen" disabled={busy} onClick={onClose} />
@@ -479,21 +569,55 @@ function GoodsOutDialog({
         data-spec-id={agreementSpecId}
         art={paymentAtPickup ? "sekundaer" : "primaer"}
         icon="truck"
-        text={agreementButton ?? ""}
-        disabled={busy || mode === null}
+        text={manualShipping && agreement?.type !== "ausgabe_ohne_zahlung"
+          ? versandCopy.sent : agreementButton ?? ""}
+        disabled={busy || mode === null || !shippingReady}
         onClick={() => void record()}
       /> : null}
       {!agreementValid && paymentAllowsGoodsOut && mode ? <Button
         art="primaer"
         icon="truck"
         text={genericButton}
-        disabled={busy}
+        disabled={busy || !shippingReady}
         onClick={() => void record()}
       /> : null}
     </>}
   >
     <div data-spec-id="rauspruefen" className="kr-stapel">
       <OrderHandoverPanel card={card}/>
+      {manualShipping && shipping ? <div className="kr-stapel">
+        {openParcels.length > 1 ? <Feld label={versandCopy.parcel}>
+          <Auswahl value={parcelId} disabled={busy}
+            optionen={[{ wert: "", text: versandCopy.chooseParcel }, ...openParcels.map((row, index) => {
+              const group = shipping.shipmentGroups.find((entry) => entry.members.some((member) => member.shipmentId === row.id));
+              const numbers = [...new Set(group?.members.map((member) => member.orderNumber))].join(", ");
+              return { wert: row.id, text: row.trackingNumber || ((index + 1) + " · " + (numbers || card.orderNumber)) };
+            })]}
+            onChange={(event) => {
+              setParcelId(event.currentTarget.value);
+              setTrackingDraft(null);
+              setShippingReason("");
+              setFormatRequired(false);
+              setShippingFailure(null);
+            }}
+          />
+        </Feld> : null}
+        <Feld label={versandCopy.number}>
+          <Eingabe value={trackingDraft ?? storedTrackingNumber ?? ""} disabled={busy || (openParcels.length > 1 && !parcel)}
+            maxLength={120} onChange={(event) => {
+              setTrackingDraft(event.currentTarget.value);
+              setFormatRequired(false);
+              setShippingFailure(null);
+            }}
+          />
+        </Feld>
+        {shipping.numberHint ? <p>{shipping.numberHint}</p> : null}
+        {reasonRequired ? <Feld label={versandCopy.reason}>
+          <Textfeld value={shippingReason} disabled={busy} maxLength={300} onChange={(event) => setShippingReason(event.currentTarget.value)} />
+        </Feld> : null}
+        <pre ref={shippingText} style={{ whiteSpace: "pre-wrap" }}>{copyText}</pre>
+        <Button art="sekundaer" icon="copy" text={versandCopy.copyData} disabled={busy} onClick={() => void copyShipping()} />
+      </div> : null}
       <div data-spec-id="rauspruefen.kopf" className="kr-stapel">
         <Fakten zeilen={[
           { k: "Auftrag", v: card.orderNumber },
@@ -502,6 +626,7 @@ function GoodsOutDialog({
         <div className="kr-schnellleiste">
           <Button art="sekundaer" icon="file" text="Auftrag ansehen" disabled={busy} onClick={onClose} />
           <Button art="sekundaer" icon="user" text="Kunde ansehen" disabled={busy} onClick={onOpenCustomer} />
+          {actions.onPrintDeliveryNote ? <Button art="sekundaer" icon="file" text={DELIVERY_NOTE_PRINT_LABEL} disabled={busy} onClick={() => void actions.onPrintDeliveryNote?.()} /> : null}
         </div>
       </div>
       <div data-spec-id="rauspruefen.zahlung" className="kr-stapel">
@@ -513,8 +638,8 @@ function GoodsOutDialog({
           angelegt {formatMoment(agreement.createdAt)} von {agreement.createdBy ?? "Login fehlt"} · Grund {agreement.reason}
         </Hinweis> : null}
         {inactiveText ? <Hinweis ton="warn"><span data-spec-id="rauspruefen.absprache-hinweis">{inactiveText}</span></Hinweis> : null}
-        {noPaymentPath ? <Hinweis ton="warn">Zahlung fehlt</Hinweis> : null}
-        {mode === null ? <Hinweis ton="warn">Übergabeweg fehlt</Hinweis> : null}
+        {noPaymentPath ? <Hinweis ton="warn">{GOODS_OUT_DIALOG_COPY.paymentMissing}</Hinweis> : null}
+        {mode === null ? <Hinweis ton="warn">{GOODS_OUT_DIALOG_COPY.handoverModeMissing}</Hinweis> : null}
         {noPaymentPath && actions.agreement?.visible ? <Button
           data-spec-id="rauspruefen.absprache-festlegen"
           art="sekundaer"

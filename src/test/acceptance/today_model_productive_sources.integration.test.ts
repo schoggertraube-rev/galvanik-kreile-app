@@ -16,7 +16,7 @@ import {rebuildTodayModel,refreshTodayModel} from '@/lib/server/todayProjection'
 import {getOperationalOrders} from '@/lib/server/operationalOrders';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {readLiveOrderCard} from '@/lib/server/orderCardRead';
-import {changeOrderPromisedDueDateAction} from '@/app/actions/orders.actions';
+import {changeOrderPromisedDueDateAction,readOfficeHomeModelAction} from '@/app/actions/orders.actions';
 import {getComplaints} from '@/app/actions/complaints.actions';
 import {getQuoteFollowupsForTodayAction} from '@/app/actions/quotes.actions';
 import {readTodayDashboard,todayDashboardListKinds} from '@/lib/server/todayDashboard';
@@ -27,7 +27,7 @@ import {NextRequest} from 'next/server';
 import {proxy} from '@/proxy';
 import {pruefeTaktZugriff} from '@/modules/takt/server-public';
 import {berlinCalendarDay} from '@/lib/domain/workingDays';
-import {readPageReadSettings,readCompanyLetterSettings} from '@/modules/fundament/server-public';
+import {readBetriebsruheInTransaction, readPageReadSettings,readCompanyLetterSettings} from '@/modules/fundament/server-public';
 
 
 
@@ -48,7 +48,7 @@ it('rebuilds all nine real list sources and both real order sources without any 
  ]);
  for(const row of rows)expect(row,`${row.kind}:${row.source_id}`).toMatchObject({status:'OK',fresh:true});
  const resolved=await withSession(full,()=>resolveAuthorization());if(!resolved.ok)throw Error('TEST_REAL_AUTH_REQUIRED');
- const orders=await getOperationalOrders(resolved.data,{purpose:'today'});
+ const orders=await getOperationalOrders(resolved.data,{purpose:'today'}, readBetriebsruheInTransaction);
  expect(rows.find(row=>row.kind==='quelle:orders.liste')?.payload).toEqual(JSON.parse(JSON.stringify(orders)));
  for(const order of [pickup,shipping]){
   const live=await readLiveOrderCard(resolved.data,{orderId:order.orderId});if(live.code!=='OK')throw Error('TEST_LIVE_CARD_REQUIRED');
@@ -138,6 +138,62 @@ it('uses fresh background firm settings after the real RSC cache already read th
  });
 });
 
+it('OW-9a shows the prepared day before reading changed order actions for the first view',async()=>{
+ const order=await readyInvoiceOrder('TEST OW-9a vorbereiteter Tag','shipping');
+ expect((await rebuildTodayModel(tenant)).code).toBe('OK');
+ const changed=await withSession(full,()=>changeOrderPromisedDueDateAction({
+  orderId:order.orderId,expectedVersion:order.version,dueDate:'2027-07-23',
+  reason:'TEST OW-9a Termin geändert',clientEventId:globalThis.crypto.randomUUID(),
+ }));
+ expect(changed.code).toBe('OK');
+ // Isolated TEST boundary: force the existing invoice source behind its snapshot.
+ const dirtyMoney=await sql`UPDATE private.today_source_v1 SET source_seq=source_seq+1
+  WHERE tenant_id=${tenant} AND kind='quelle:accounting.geld' AND source_id='*' RETURNING source_id`;
+ expect(dirtyMoney).toEqual([{source_id:'*'}]);
+
+ const first=await withSession(full,()=>readOfficeHomeModelAction({deferLive:true}));
+ expect(first).toMatchObject({
+  modelRead:{source:'modell',pending:true,deferredReads:true,preparedAt:expect.any(String)},
+  dashboard:{
+   orderActions:{code:'SOURCE_INCOMPLETE',missingOrderIds:expect.arrayContaining([order.orderId])},
+   invoiceMoney:{code:'SOURCE_INCOMPLETE'},
+  },
+ });
+ if(!('dashboard'in first))throw Error('TEST_PREPARED_DAY_REQUIRED');
+ const built=await sql`SELECT built_at::text AS built_at FROM private.today_source_v1
+  WHERE tenant_id=${tenant} AND built_at IS NOT NULL`;
+ expect(built.map(row=>new Date(String(row.built_at)).toISOString())).toContain(first.modelRead?.preparedAt);
+
+ const updated=await withSession(full,()=>readOfficeHomeModelAction());
+ if(!('dashboard'in updated)||!updated.dashboard.orderActions)throw Error('TEST_ORDER_ACTIONS_REQUIRED');
+ expect(updated.modelRead?.deferredReads).toBeUndefined();
+ expect(updated.dashboard.invoiceMoney).toMatchObject({code:'OK'});
+ expect(updated.dashboard.orderActions.missingOrderIds).not.toContain(order.orderId);
+ expect(updated.dashboard.orderActions.rows).toEqual(expect.arrayContaining([expect.objectContaining({orderId:order.orderId})]));
+});
+
+it('OW-9a keeps the real order list available when the live mode defers its details',async()=>{
+ const order=await readyInvoiceOrder('TEST OW-9a Live-Erstblick','shipping');
+ await withRestoredTestSource({label:'TEST forced live mode',read:async()=>{
+  const [settings]=await sql`SELECT today_read_source FROM public.company_settings WHERE tenant_id=${tenant}`;
+  if(!settings)throw Error('TEST_COMPANY_REQUIRED');
+  return String(settings.today_read_source);
+ },restore:async source=>{await sql`UPDATE public.company_settings SET today_read_source=${source} WHERE tenant_id=${tenant}`;}},async()=>{
+  await sql`UPDATE public.company_settings SET today_read_source='live' WHERE tenant_id=${tenant}`;
+  const first=await withSession(full,()=>readOfficeHomeModelAction({deferLive:true}));
+  expect(first).toMatchObject({kind:'data',projection:{orders:expect.arrayContaining([expect.objectContaining({id:order.orderId})])},
+   modelRead:{source:'live',pending:true,incomplete:true,deferredReads:true},
+   dashboard:{orderActions:{code:'SOURCE_INCOMPLETE',missingOrderIds:expect.arrayContaining([order.orderId])},invoiceMoney:{code:'SOURCE_INCOMPLETE'}},
+  });
+  if(!('dashboard'in first))throw Error('TEST_LIVE_DAY_REQUIRED');
+  expect(first.modelRead?.preparedAt).toBeUndefined();
+  const later=await withSession(full,()=>readOfficeHomeModelAction());
+  expect(later).toMatchObject({modelRead:{source:'live',pending:false},
+   dashboard:{orderActions:{rows:expect.arrayContaining([expect.objectContaining({orderId:order.orderId})])},invoiceMoney:{code:'OK'}},
+  });
+ });
+});
+
 it('keeps a TEST-only order outside canonical Today membership without a page-triggered rebuild',async()=>{
  const order=await readyInvoiceOrder('TEST canonical excluded source');
  expect((await rebuildTodayModel(tenant)).code).toBe('OK');
@@ -148,13 +204,13 @@ it('keeps a TEST-only order outside canonical Today membership without a page-tr
  expect(await withSession(full,()=>changeOrderPromisedDueDateAction(input))).toMatchObject({code:'OK'});
  expect(await withSession(full,()=>changeOrderPromisedDueDateAction(JSON.parse(JSON.stringify(input))))).toMatchObject({code:'OK',replayed:true});
  const resolved=await withSession(full,()=>resolveAuthorization());if(!resolved.ok)throw Error('TEST_MEMBERSHIP_AUTH');
- const listed=await getOperationalOrders(resolved.data,{purpose:'today'});
+ const listed=await getOperationalOrders(resolved.data,{purpose:'today'}, readBetriebsruheInTransaction);
  expect(listed.some(row=>row.id===order.orderId)).toBe(false);
  expect((await refreshTodayModel(tenant)).code).toBe('OK');
  expect(await sql`SELECT status,listed,payload FROM private.today_source_v1 WHERE tenant_id=${tenant} AND kind='quelle:orders.auftrag' AND source_id=${order.orderId}`).toEqual([{status:'GONE',listed:false,payload:null}]);
  const output=vi.spyOn(console,'info');
  try{
-  await withSession(full,()=>readTodayDashboard(resolved.data,getComplaints,getQuoteFollowupsForTodayAction),true);
+  await withSession(full,()=>readTodayDashboard(resolved.data,getComplaints,getQuoteFollowupsForTodayAction, readBetriebsruheInTransaction),true);
   const records=output.mock.calls.filter(call=>call[0]==='[TODAY_MODEL_SHADOW]').map(call=>JSON.parse(String(call[1])));
   expect(records).toEqual([]);
   expect(await sql`SELECT status,listed,payload FROM private.today_source_v1 WHERE tenant_id=${tenant} AND kind='quelle:orders.auftrag' AND source_id=${order.orderId}`).toEqual([{status:'GONE',listed:false,payload:null}]);
@@ -199,12 +255,12 @@ it('requires the exact runtime bearer proof even for a diagnostic session and ne
 
 it('uses only the real existing diagnostic permission when no Cron credential is configured',async()=>{
  vi.stubEnv('CRON_SECRET','');
- const operator=await createFixture(['wartung'],'developer');
  await readyInvoiceOrder('TEST eigener Diagnoseaufbau');
  const now=Date.now(),nachZweiUhr=Date.parse(berlinCalendarDay(new Date(now))+'T06:00:00Z');
  vi.useFakeTimers({toFake:['Date']});
  try{
   vi.setSystemTime(Math.max(now,nachZweiUhr));
+  const operator=await createFixture(['wartung'],'developer');
   const accepted=await withSession(operator,()=>rebuildRoute(request()));
   expect(accepted.status).toBe(204);expect(await accepted.text()).toBe('');
   expect(accepted.headers.get('Cache-Control')).toBe('private, no-store');

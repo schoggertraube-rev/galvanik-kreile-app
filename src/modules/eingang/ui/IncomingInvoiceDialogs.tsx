@@ -3,19 +3,26 @@ import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Button,Dialog,Hinweis,KrApp,Toast,useKrGeraet} from '@/ui/kr';
-import type {InvoicePorts,InvoiceView} from '../invoiceContract';
+import type {InvoicePageRange,InvoicePorts,InvoiceView} from '../invoiceContract';
 import {IncomingInvoiceDialog} from './IncomingInvoiceDialog';
 
 export function IncomingInvoiceDialogs({ports,allowed,onRefresh}:{ports:InvoicePorts;allowed:boolean;onRefresh:()=>void}){
  const [entry,setEntry]=useState<{key:string;view:InvoiceView}|null>(null),[loading,setLoading]=useState(false),[failure,setFailure]=useState<string|null>(null);
  const [message,setMessage]=useState<{text:string;taskId?:string}|null>(null),device=useKrGeraet(),generation=useRef(0);
- const open=useCallback(async(arg:string)=>{
-  if(!allowed){setMessage({text:FINANCIAL_ACCESS_COPY.bookkeepingMissing});return;}
-  const id=arg.split('#',2)[0];if(!id)return;const current=++generation.current;setLoading(true);setFailure(null);
-  try{const result=await ports.read({id});if(current!==generation.current)return;
-   if(result.code!=='OK'){if(result.code==='FORBIDDEN'){setMessage({text:FINANCIAL_ACCESS_COPY.bookkeepingMissing});return;}setFailure(result.message);return;}
+ const open=useCallback(async(arg:string,fileId?:string,pages?:InvoicePageRange)=>{
+  if(!allowed){setMessage({text:FINANCIAL_ACCESS_COPY.bookkeepingMissing});return false;}
+  const id=arg.split('#',2)[0];if(!id)return false;const current=++generation.current;setLoading(true);setFailure(null);
+  try{const result=await ports.read({id,...(fileId&&{fileId}),...(pages&&{pages})});if(current!==generation.current)return false;
+   if(result.code!=='OK'){if(result.code==='FORBIDDEN'||fileId)setMessage({text:result.message});else setFailure(result.message);return false;}
    setEntry({key:crypto.randomUUID(),view:result.view});
-  }catch(error){console.error('[INVOICE_DIALOG_OPEN_FAILED]',error);if(current===generation.current)setFailure('Rechnung konnte nicht gelesen werden · Fehlercode: INVOICE_DIALOG_OPEN_FAILED.');}
+   const saved=result.view.invoice;
+   if(fileId&&saved?.file_id===fileId)ports.openOriginal(result.view.item.id,fileId,saved.id);
+   else if(fileId&&!pages)ports.openOriginal(result.view.item.id,fileId);
+   return true;
+  }catch(error){console.error('[INVOICE_DIALOG_OPEN_FAILED]',error);if(current===generation.current){
+   const text='Rechnung konnte nicht gelesen werden · Fehlercode: INVOICE_DIALOG_OPEN_FAILED.';
+   if(fileId)setMessage({text});else setFailure(text);
+  }return false;}
   finally{if(current===generation.current)setLoading(false);}
  },[allowed,ports]);
  useEffect(()=>{
@@ -28,7 +35,8 @@ export function IncomingInvoiceDialogs({ports,allowed,onRefresh}:{ports:InvoiceP
  const notify=(text:string,taskId?:string)=>{setMessage({text,taskId});onRefresh();};
  return <>{message?<Toast text={message.text} aktion={message.taskId?{text:'Aufgabe ansehen',onClick:()=>ports.openTask(message.taskId!)}:undefined}/>:null}
   {(entry||loading||failure)&&typeof document!=='undefined'?createPortal(<KrApp geraet={device} portal>
-   {entry?<IncomingInvoiceDialog key={entry.key} initial={entry.view} ports={ports} onClose={close} onMessage={notify}/>:<Dialog titel="Rechnung prüfen" onSchliessen={close} fuss={<Button text="Schließen" onClick={close}/>}>
+   {entry?<IncomingInvoiceDialog key={entry.key} initial={entry.view} ports={ports} onClose={close} onMessage={notify}
+    selectingOriginal={loading} onSelectOriginal={({fileId,pages,invoiceId})=>open(invoiceId??entry.view.item.id,fileId,pages)}/>:<Dialog titel="Rechnung prüfen" onSchliessen={close} fuss={<Button text="Schließen" onClick={close}/>}>
     {loading?<p role="status">Rechnung wird geladen …</p>:<Hinweis ton="warn">{failure}</Hinweis>}</Dialog>}
   </KrApp>,document.body):null}</>;
 }

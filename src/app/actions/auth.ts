@@ -9,7 +9,7 @@ import {
   setAppSession,
   SESSION_TTL_MS,
 } from "@/lib/server/appSession";
-import { hasAuthorizationArea, resolveAuthorization, resolveLoginIdentityByEmail } from "@/lib/server/authorization";
+import { hasAuthorizationArea, readLoginSessionSettings, resolveAuthorization, resolveLoginIdentityByEmail } from "@/lib/server/authorization";
 import { readCacheLoginScope } from '@/lib/server/authBootstrap';
 import type { SessionInactivity } from '@/lib/auth/sessionInactivity';
 import {
@@ -81,7 +81,8 @@ export async function login(formData: FormData) {
     displayName: dbUser.fullName,
     issuedAt: now,
     expiresAt: now + SESSION_TTL_MS,
-  }, formData.get('tabletInput') === 'tablet' ? 'tablet' : undefined);
+    pinFingerprint: dbUser.pinFingerprint,
+  }, formData.get('tabletInput') === 'tablet' ? 'tablet' : undefined, readLoginSessionSettings);
 
   const lastSeen = await recordUserLastSeenForLogin();
   if (lastSeen.code !== "OK") {

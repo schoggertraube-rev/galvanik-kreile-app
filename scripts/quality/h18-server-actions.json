@@ -1,7 +1,10 @@
 {
   "version": 1,
-  "inventorySha256": "9e7ed24794f87668bde2dad8760a35b66a5317833742ae3f825ee5ed80be7e1d",
+  "inventorySha256": "72ff46d2226d0bb0e56ebe0344769f34fc026c52cedb7122f7fd883abfc7f0d5",
   "testedWriteActions": {
+    "src/app/actions/orders.actions.ts#readDelayedWorkOrdersAction": [
+      "src/test/acceptance/werkstatt1_daten.integration.test.ts"
+    ],
     "src/app/actions/lager-material.actions.ts#leseAuftragsmaterial": [
       "src/test/acceptance/material_rechnung.integration.test.ts"
     ],
@@ -42,9 +45,6 @@
     "src/app/actions/auth.actions.ts#recordAppSessionActivity": [
       "src/test/acceptance/l_g6c_session_activity.integration.test.ts"
     ],
-    "src/app/actions/domainAttachments.actions.ts#analyzeDomainAttachmentAction": [
-      "src/test/acceptance/s20_recognition_protocol.integration.test.ts"
-    ],
     "src/app/actions/logging.actions.ts#getProtocolLogAction": [
       "src/test/acceptance/s20_technical_protocol.integration.test.ts",
       "src/test/acceptance/s20_review_corrections.integration.test.ts"
@@ -67,6 +67,9 @@
     "src/app/actions/today.actions.ts#getTodayDeviceAction": [
       "src/test/acceptance/offline_workshop_sync.browser.integration.test.ts"
     ],
+    "src/app/actions/orders.actions.ts#getFixedStationOrdersAction": [
+      "src/test/acceptance/werkstatt1_daten.integration.test.ts"
+    ],
     "src/app/actions/orders.actions.ts#getProductionWeekAction": [
       "src/test/acceptance/production_snapshot_storage.integration.test.ts",
       "src/test/acceptance/production_snapshot_history.integration.test.ts"
@@ -76,7 +79,13 @@
     ],
     "src/app/actions/eingang.actions.ts#saveIncomingInvoiceAction": [
       "src/test/h18_invoice_actions.integration.test.ts",
-      "src/test/acceptance/supplier_bank_access.integration.test.ts"
+      "src/test/acceptance/supplier_bank_access.integration.test.ts",
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
+    ],
+    "src/app/actions/eingang.actions.ts#getIncomingInvoiceAction": [
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#changeIncomingInvoiceStatusAction": [
       "src/test/h18_invoice_actions.integration.test.ts"
@@ -121,6 +130,7 @@
       "src/test/h18_workshop_actions.integration.test.ts"
     ],
     "src/app/actions/goodsOut.actions.ts#recordGoodsOutAction": [
+      "src/test/acceptance/b7l6_goods_out_signature.integration.test.ts",
       "src/test/acceptance/s09_shipping_cost_invoice.integration.test.ts",
       "src/test/h18_workshop_actions.integration.test.ts",
       "src/test/acceptance/dispatch_call.integration.test.ts",
@@ -129,6 +139,9 @@
       "src/test/acceptance/s10_shipment_queue.browser.integration.test.ts",
       "src/test/acceptance/s10_release_credit.integration.test.ts",
       "src/test/acceptance/s10_partial_agreement.integration.test.ts"
+    ],
+    "src/app/actions/goodsOut.actions.ts#prepareGoodsOutSignatureUploadAction": [
+      "src/test/acceptance/b7l6_goods_out_signature.integration.test.ts"
     ],
     "src/app/actions/quotes.actions.ts#convertQuoteToOrderAction": [
       "src/test/h18_quote_actions.integration.test.ts"
@@ -279,6 +292,15 @@
     "src/app/actions/eingang.actions.ts#saveIntakeDraftAction": [
       "src/test/h18_customer_actions.integration.test.ts"
     ],
+    "src/app/actions/eingang.actions.ts#loeseEntwurfskonfliktAction": [
+      "src/test/acceptance/s23a_entwurf.integration.test.ts"
+    ],
+    "src/app/actions/eingang.actions.ts#fuehreEingangVorschlagAusAction": [
+      "src/test/acceptance/s23a_vorschlag.integration.test.ts"
+    ],
+    "src/app/actions/eingang.actions.ts#leseEingangVorschlagAction": [
+      "src/test/acceptance/s23a_vorschlag.integration.test.ts"
+    ],
     "src/app/actions/eingang.actions.ts#discardIntakeDraftAction": [
       "src/test/h18_customer_actions.integration.test.ts"
     ],
@@ -300,11 +322,22 @@
     "src/app/actions/eingang.actions.ts#saveGoodsReceiptAction": [
       "src/test/h18_customer_actions.integration.test.ts"
     ],
+    "src/app/actions/eingang.actions.ts#legePaketOhneBezugAbAction": [
+      "src/test/i3_ware_ohne_bezug.integration.test.ts"
+    ],
+    "src/app/actions/eingang.actions.ts#verknuepfePaketOhneBezugAction": [
+      "src/test/i3_ware_ohne_bezug.integration.test.ts"
+    ],
     "src/app/actions/eingang.actions.ts#openIntakeOriginalAction": [
-      "src/test/h18_customer_actions.integration.test.ts"
+      "src/test/h18_customer_actions.integration.test.ts",
+      "src/test/acceptance/i01_invoice_sources.integration.test.ts",
+      "src/test/acceptance/i02_invoice_original.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#confirmIntakeOriginalAction": [
-      "src/test/h18_customer_actions.integration.test.ts"
+      "src/test/h18_customer_actions.integration.test.ts",
+      "src/test/acceptance/i02_invoice_original.integration.test.ts",
+      "src/test/acceptance/i01_testgegenproben.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#saveIntakeTaskAction": [
       "src/test/h18_customer_actions.integration.test.ts",
@@ -323,9 +356,6 @@
       "src/test/h18_customer_actions.integration.test.ts"
     ],
     "src/app/actions/eingang.actions.ts#createCustomerForIntakeAction": [
-      "src/test/h18_customer_actions.integration.test.ts"
-    ],
-    "src/app/actions/eingang.actions.ts#chooseIntakeCaptureKindAction": [
       "src/test/h18_customer_actions.integration.test.ts"
     ],
     "src/app/actions/orders.actions.ts#changeOrderPickupNoticeAction": [
@@ -474,9 +504,6 @@
       "src/test/acceptance/evidence_visibility_change.integration.test.ts",
       "src/test/acceptance/evidence_visibility_capture.browser.integration.test.ts"
     ],
-    "src/app/actions/domainAttachments.actions.ts#finalizeDomainAttachmentAction": [
-      "src/test/acceptance/evidence_visibility_upload.integration.test.ts"
-    ],
     "src/app/warendurchlauf/actions.ts#finalizeGalvanikHandoffAttachmentAction": [
       "src/test/acceptance/evidence_visibility_sources.integration.test.ts"
     ],
@@ -513,6 +540,33 @@
     "src/app/actions/lager.actions.ts#bestaetigeLagerEtikettZuordnungAction": [
       "src/test/acceptance/lager_stammdaten.integration.test.ts"
     ],
+    "src/app/actions/lager-inventur.actions.ts#starteLagerInventurAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#leseLagerInventurZaehllisteAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#speichereLagerInventurZaehlungAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#leseLagerInventurwerteAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#schliesseLagerInventurAbAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#starteLagerInventurNachtragAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#leseLagerInventurOriginalAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#leseLagerInventurVergleichAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#setzeLagerInventurGrundAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
     "src/app/actions/takt.actions.ts#starteTaktJobNeu": [
       "src/test/acceptance/s38b_takt_outage.integration.test.ts"
     ]
@@ -527,7 +581,6 @@
     "src/app/actions/customers.actions.ts#createCustomerDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/customers.actions.ts#updateCustomerDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/domainAttachments.actions.ts#attachIntakeDraftAttachmentAction": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/actions/domainAttachments.actions.ts#reserveDomainAttachmentAction": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/items.actions.ts#createItemDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/items.actions.ts#deleteItemDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/items.actions.ts#updateItemDb": "H18.8 Bestand ohne Replay-Action-Test",

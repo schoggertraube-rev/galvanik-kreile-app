@@ -1,0 +1,125 @@
+name: TEST-Monat
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 03:10 in Europe/Berlin, once at the applicable UTC offset.
+    - cron: '10 1,2 * * *'
+
+permissions:
+  contents: read
+
+concurrency: testmonat
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  berlin-clock:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.clock.outputs.run }}
+    steps:
+      - id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" != schedule || "$(TZ=Europe/Berlin date +%H)" == 03 ]]; then
+            echo 'run=yes' >> "$GITHUB_OUTPUT"
+          fi
+
+  testmonat:
+    needs: berlin-clock
+    if: needs.berlin-clock.outputs.run == 'yes'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      H18_EXPECTED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+
+      - name: Lokale TEST-Umgebung mit allen Migrationen starten
+        id: start
+        run: |
+          mkdir -p out/logs
+          bash scripts/testmonat/start.sh 2>&1 | tee out/logs/start.log
+
+      - name: November-Treiber
+        id: treiber
+        run: |
+          if [[ ! -f e2e/testmonat/vitest.config.ts || ! -f e2e/testmonat/november.test.ts ]]; then
+            echo 'vorhanden=no' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'vorhanden=yes' >> "$GITHUB_OUTPUT"
+          ./node_modules/.bin/vitest run --config e2e/testmonat/vitest.config.ts 2>&1 | tee out/logs/treiber.log
+
+      - name: Browser-Wege
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          if [[ ! -f e2e/testmonat/playwright.config.ts ]]; then
+            exit 0
+          fi
+          ./node_modules/.bin/playwright install --with-deps chromium
+          ./node_modules/.bin/playwright test --config e2e/testmonat/playwright.config.ts 2>&1 | tee out/logs/browser.log
+
+      - name: Rücksicherung in zweite lokale Instanz
+        id: restore
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: bash scripts/testmonat/restore.sh 2>&1 | tee out/logs/restore.log
+
+      - name: Soll-Ist und Startstatus schreiben
+        if: always()
+        env:
+          START_OUTCOME: ${{ steps.start.outcome }}
+          TREIBER_PRESENT: ${{ steps.treiber.outputs.vorhanden }}
+          TREIBER_OUTCOME: ${{ steps.treiber.outcome }}
+          RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+        run: |
+          mkdir -p out
+          status=baustein_fehlt
+          if [[ "$START_OUTCOME" != success ]]; then
+            hinweis='Umgebung fehlt'
+          elif [[ "$TREIBER_PRESENT" != yes ]]; then
+            hinweis='Treiber fehlt'
+          elif [[ "$TREIBER_OUTCOME" != success ]]; then
+            status=abweichung
+            hinweis='Treiber abgebrochen'
+          else
+            hinweis='Auswertung fehlt'
+          fi
+          if [[ ! -f out/soll-ist.json ]]; then
+            printf '[{"fall":"TEST-Monat","soll":null,"ist":null,"status":"%s","hinweis":"%s"}]\n' "$status" "$hinweis" > out/soll-ist.json
+          fi
+          if [[ ! -f out/soll-ist.md ]]; then
+            printf '# TEST-Monat\n\n%s\n' "$hinweis" > out/soll-ist.md
+          fi
+          if [[ "$START_OUTCOME" == success && "$RESTORE_OUTCOME" != success ]]; then
+            printf '\nRücksicherung fehlgeschlagen.\n' >> out/soll-ist.md
+          fi
+          cat out/soll-ist.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testmonat
+          if-no-files-found: error
+          path: |
+            out/*.zip
+            out/soll-ist.json
+            out/soll-ist.md
+            out/logs/
+
+      - name: Lokale TEST-Instanzen beenden
+        if: ${{ always() && steps.start.outcome == 'success' }}
+        run: |
+          ./node_modules/.bin/supabase --workdir e2e/testmonat/restore stop --no-backup >/dev/null
+          ./node_modules/.bin/supabase stop --no-backup >/dev/null

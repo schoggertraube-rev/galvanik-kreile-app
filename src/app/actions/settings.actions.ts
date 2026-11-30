@@ -6,7 +6,7 @@ import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
 import {applyPinChangeRateLimit} from "@/lib/server/pinRateLimit";
 
 import { revalidatePath, unstable_noStore as noStore } from "next/cache";
-import { resolveAuthorization,hasAuthorizationArea } from "@/lib/server/authorization";
+import { resolveAuthorization, hasAuthorizationArea, readLoginSessionSettings } from "@/lib/server/authorization";
 import {
   changeOwnPin,
   createManagedUser,
@@ -23,7 +23,7 @@ import { listCatalogServices, saveCatalogService } from "@/modules/katalog/serve
 import type { CompanySettingsInput, ProtocolSettings, CreateManagedUserInput, SetUserAreaInput, UpdateManagedUserInput } from "@/modules/fundament/public";
 import type { SalesStageFeatureId } from "@/modules/fundament/public";
 import type { SaveCatalogServiceInput } from "@/modules/katalog/public";
-import { setAppSession, SESSION_TTL_MS } from "@/lib/server/appSession";
+import { readAppSession, setAppSession, SESSION_TTL_MS } from "@/lib/server/appSession";
 
 async function settingsContext() {
   const result = await resolveAuthorization();
@@ -86,7 +86,10 @@ async function refreshSettingsSession(authorization: {
   tenantId: string;
   role: string;
   displayName: string;
-}): Promise<void> {
+}, sessionPinFingerprint?: string): Promise<void> {
+  const previous = await readAppSession();
+  if (!previous.ok || previous.session.userId !== authorization.userId
+    || previous.session.tenantId !== authorization.tenantId) return;
   const now = Date.now();
   await setAppSession({
     userId: authorization.userId,
@@ -95,7 +98,9 @@ async function refreshSettingsSession(authorization: {
     displayName: authorization.displayName,
     issuedAt: now,
     expiresAt: now + SESSION_TTL_MS,
-  });
+    device: previous.session.device,
+    pinFingerprint: sessionPinFingerprint ?? previous.session.pinFingerprint,
+  }, undefined, readLoginSessionSettings);
 }
 
 function presentShippingSettings<T extends object>(result:T,canReadPrices:boolean,canReadPayments:boolean):T{
@@ -208,14 +213,14 @@ export async function saveManagedUserAction(input: UpdateManagedUserInput) {
     const resolved = await settingsContext();
     if (!resolved?.authorization.areas?.includes("logins")) return { code: "FORBIDDEN" as const, message: "Logins dürfen nicht geändert werden." };
     const result = await updateManagedUser(resolved.context, input,(tx,phase,userId)=>applyPinChangeRateLimit(tx,resolved.context.tenantId,userId,phase));
-    if (result.code === "OK") {
-      if (input.userId === resolved.authorization.userId) {
-        await refreshSettingsSession({ ...resolved.authorization, displayName: input.fullName });
-      }
-      revalidatePath("/settings");
-      revalidatePath("/start");
+    if (result.code !== "OK") return result;
+    const { sessionPinFingerprint, ...response } = result;
+    if (input.userId === resolved.authorization.userId) {
+      await refreshSettingsSession({ ...resolved.authorization, displayName: input.fullName }, sessionPinFingerprint);
     }
-    return result;
+    revalidatePath("/settings");
+    revalidatePath("/start");
+    return response;
   } catch (error) {
     console.error("[SETTINGS_USER_ACTION_FAILED]", error);
     return { code: "UNAVAILABLE" as const, message: "Login konnte nicht gespeichert werden. Fehlercode: SETTINGS_USER_ACTION_FAILED." };
@@ -255,10 +260,10 @@ export async function changeOwnPinAction(input: { pin: string }) {
     const resolved = await settingsContext();
     if (!resolved) return { code: "FORBIDDEN" as const, message: "Der eigene Code kann momentan nicht geändert werden." };
     const result = await changeOwnPin({ tenantId: resolved.authorization.tenantId, actorId: resolved.authorization.userId }, input,(tx,phase,userId)=>applyPinChangeRateLimit(tx,resolved.authorization.tenantId,userId,phase));
-    if (result.code === "OK") {
-      await refreshSettingsSession(resolved.authorization);
-    }
-    return result;
+    if (result.code !== "OK") return result;
+    const { sessionPinFingerprint, ...response } = result;
+    await refreshSettingsSession(resolved.authorization, sessionPinFingerprint);
+    return response;
   } catch (error) {
     console.error("[SETTINGS_OWN_PIN_ACTION_FAILED]", error);
     return { code: "UNAVAILABLE" as const, message: "Code konnte nicht gespeichert werden. Fehlercode: SETTINGS_OWN_PIN_ACTION_FAILED." };

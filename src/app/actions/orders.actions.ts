@@ -1,8 +1,9 @@
 "use server";
 // E-C: Today model is composed at the existing Today/Orders Action seam.
 import 'server-only';
+import {headers} from 'next/headers';
 import type {QuoteReadback} from '@/modules/quotes/public';
-import {hasAnyAuthorizationArea} from '@/lib/server/authorization';
+import {hasAnyAuthorizationArea,hasAuthorizationArea} from '@/lib/server/authorization';
 import type {TodayModelReadPorts,TodayDashboardSources} from '@/lib/server/todayDashboard';
 import type {OfficeHomeModel} from '@/components/home/OfficeHomeClient';
 import {PAGE_READ_COPY} from '@/ui/situationCatalog';
@@ -24,7 +25,9 @@ async function todayModelPorts():Promise<TodayModelReadPorts>{
  liveComplaints:getComplaints,
  liveFollowups:getQuoteFollowupsForTodayAction,
  liveCompanyLetter:readAuthorizedCompanyLetter,
+ liveOrderRows:readAuthorizedTodayOrderRows,
  readSettings:readModelPageSettingsInTransaction,
+  readTerminEinstellungen:readBetriebsruheInTransaction,
  messages:(auth,value)=>{
   const source=modelRecord(value);if(!source)throw Error('TODAY_MODEL_MESSAGES_INVALID');
   if(source.code!=='OK'){
@@ -70,9 +73,13 @@ async function todayModelPorts():Promise<TodayModelReadPorts>{
  },
 };}
 
+// Only this request may prioritize an order it just committed in a deferred read.
+const committedOrdersByRequest=new WeakMap<Awaited<ReturnType<typeof headers>>,Set<string>>();
+
 async function readModelTodayHome(auth:AuthorizationSnapshot,readAt=new Date(),deferLive=false){
  const {readTodaySourcesFromModel,composeTodayDashboard}=await import('@/lib/server/todayDashboard');
- const result=await readTodaySourcesFromModel(auth,await todayModelPorts(),readAt,deferLive);
+ const recentlyCommitted=deferLive?committedOrdersByRequest.get(await headers()):undefined;
+ const result=await readTodaySourcesFromModel(auth,await todayModelPorts(),readAt,deferLive,recentlyCommitted);
  if(result.code!=='OK')return result;
  const dashboard=await withPageReadPhase('today.model.compose',async()=>composeTodayDashboard(auth,result.sources,result.sources.calendar),value=>({rows:value.items.length,missing:value.orderActions?.missingOrderIds.length??0}));
  return {...result,dashboard};
@@ -87,7 +94,7 @@ export async function readOfficeHomeModelAction(input?:{deferLive?:boolean}):Pro
  if(!current.ok)return {kind:'denied',message:PAGE_READ_COPY.sourceIncomplete};
  if(!hasAnyAuthorizationArea(current.data))return {kind:'no_areas'};
  const {loadOfficeHome}=await import('@/lib/server/officeHomeRead');
- return loadOfficeHome(current.data,input?.deferLive===true,readModelTodayHome);
+ return loadOfficeHome(current.data,input?.deferLive===true,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction});
 }
 
 /** Cheap conditional read: the same settings/qualification SQL, no JSON payload,
@@ -119,7 +126,7 @@ export async function readTodayHomePart(part:import('@/components/home/OfficeHom
   return result.code==='OK'?{code:'OK',part,data:result.data}:{code:'SOURCE_INCOMPLETE',part};
  }
  const {loadOfficeHome,todayHomePartFromModel}=await import('@/lib/server/officeHomeRead');
- const model=await loadOfficeHome(auth,false,readModelTodayHome);
+ const model=await loadOfficeHome(auth,false,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction});
  return todayHomePartFromModel(model,part);
  }catch{console.error('[TODAY_REGION_SOURCE_FAILED]',{part,code:'SOURCE_INCOMPLETE'});return {code:'SOURCE_INCOMPLETE',part};}
 }
@@ -128,7 +135,7 @@ export async function readTodayHomePart(part:import('@/components/home/OfficeHom
 import {withPageReadBudget,hasPageReadBudget,configurePageReadBudget,withPageReadPhase,logPageReadPhase} from '@/db/readBudget';
 import {DEFAULT_PAGE_READ_SETTINGS} from '@/db/readBudget';
 import {observeAction,subjectForAction} from '@/modules/logging/server-public';
-import {readLoggingSettings,readPageReadSettings,readCompanyLetterSettings} from '@/modules/fundament/server-public';
+import {readLoggingSettings,readPageReadSettings,readCompanyLetterSettings,readBetriebsruheInTransaction} from '@/modules/fundament/server-public';
 import {canTransportInvoiceDocument} from '@/lib/server/authorization';
 import {canReadOrderPaymentCredit} from '@/lib/server/paymentSummaryRead';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
@@ -171,6 +178,7 @@ import {
   type AuthorizationSnapshot,
 } from "@/lib/server/authorization";
 import type { OperationalOrder } from "@/lib/types/operationalOrder";
+import type { WarendurchlaufActionResult } from "@/app/warendurchlauf/actions";
 import {
   transitionWareneingangToGalvanik,
   correctGalvanikToWareneingang,
@@ -351,7 +359,14 @@ export async function changeOrderPromisedDueDateAction(
   const { changeOrderPromisedDueDate } = await import(
     "@/lib/server/commands/orderPromiseCommand"
   );
-  return changeOrderPromisedDueDate(input);
+  const request=await headers();
+  const result=await changeOrderPromisedDueDate(input, readBetriebsruheInTransaction);
+  if(result.code==='OK'&&!result.replayed){
+   const committed=committedOrdersByRequest.get(request)??new Set<string>();
+   committed.add(result.receipt.orderId);
+   committedOrdersByRequest.set(request,committed);
+  }
+  return result;
 
  },readLoggingSettings);
 }
@@ -524,12 +539,16 @@ export async function getTodayOrderReadAction(input:{orderIds:string[]}):Promise
   if(!inherited){const settings=await readPageReadSettingsAction();if(settings.code==='OK')configurePageReadBudget(settings.settings.queryTimeoutMs);}
   const authorization=await withPageReadPhase('action.auth',()=>resolveOrderCardAuthorization());if(!authorization.ok)return authorization.result;
   const auth=authorization.data;
-  const {readTodayOrderSources,projectTodayOrderSources}=await import('@/lib/server/todayOrderRead');
-  const sources=await readTodayOrderSources(auth,input.orderIds,await todayOrderSourcePorts());
-  const rows=projectTodayOrderSources(auth,sources);
+  const rows=await readAuthorizedTodayOrderRows(auth,input.orderIds);
   logPageReadPhase('action.model',diagnosticStarted,{requested:input.orderIds.length,ok:rows.filter(row=>row.result.code==='OK').length,failed:rows.filter(row=>row.result.code!=='OK').length});
   return {code:'OK',data:{rows}};
  },DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+}
+
+async function readAuthorizedTodayOrderRows(auth:AuthorizationSnapshot,orderIds:string[]){
+ const {readTodayOrderSources,projectTodayOrderSources}=await import('@/lib/server/todayOrderRead');
+ const sources=await readTodayOrderSources(auth,orderIds,await todayOrderSourcePorts());
+ return projectTodayOrderSources(auth,sources);
 }
 
 export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<typeof readLiveOrderCardForPage>{
@@ -545,12 +564,12 @@ export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<
 
 async function readLiveOrderCardForPage(
   input: { orderId: string },
-): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>> }>> {
+): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>> }>> {
   noStore();
   try {
     const authorization = await resolveOrderCardAuthorization();
     if (!authorization.ok) return authorization.result;
-    const [{ readLiveOrderCard }, { readEvidenceRecordsByTarget }] = await Promise.all([
+    const [{ readLiveOrderCard }, { readOrderEvidenceBatch }] = await Promise.all([
       import("@/lib/server/orderCardRead"),
       import("@/lib/server/evidenceRead"),
     ]);
@@ -567,26 +586,61 @@ async function readLiveOrderCardForPage(
       const [{readCustomerCreditInTransaction},{readCustomerProfile}]=await Promise.all([import('@/modules/accounting/server-public'),import('@/modules/customers/server-public')]);
       return readCustomerCreditInTransaction(tx,tenantId,customerId,readCustomerProfile);
     }:undefined;
-    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope]=await Promise.all([
+    const terminAnzeigeLesen = withPageReadPhase("cards.fertigtermin", async () => {
+      const { dueAt, handoverMode, status } = card.data;
+      const [{ zeigeFertigtermin }, { berlinCalendarDay }] = await Promise.all([
+        import("@/modules/orders/public"), import("@/lib/domain/workingDays"),
+      ]);
+      const dueDate = dueAt ? berlinCalendarDay(new Date(dueAt)) : null;
+      const gesperrt = status === "blocked";
+      const heute = berlinCalendarDay();
+      const auftrag = { dueDate, handoverMode };
+      if (!dueDate || !handoverMode || gesperrt) return zeigeFertigtermin(auftrag, null, heute, gesperrt);
+
+      const [{ withPrivilegedTenantTransaction }, { leseFertigterminKalender }] = await Promise.all([
+        import("@/lib/server/privilegedDb"), import("@/lib/server/orderStationRead"),
+      ]);
+      const kalender = await withPrivilegedTenantTransaction(authorization.data, tx =>
+        leseFertigterminKalender(tx, authorization.data.tenantId, fundament.readBetriebsruheInTransaction));
+      return zeigeFertigtermin(auftrag, kalender, heute, gesperrt);
+    });
+    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige]=await Promise.all([
       card.data.handoverNotice?.taskId?(async()=>{const {withPrivilegedTenantTransaction}=await import('@/lib/server/privilegedDb');return withPrivilegedTenantTransaction(authorization.data,tx=>tasks.readOrderHandoverTaskState(tx,authorization.data,{orderId:card.data.id,taskId:card.data.handoverNotice!.taskId!}));})():Promise.resolve(undefined),
       card.data.handoverMode==='shipping'?fundament.readShippingSettings({tenantId:authorization.data.tenantId,actorId:authorization.data.userId,canRead:true}):Promise.resolve(undefined),
       readInvoiceShippingConsequences(authorization.data,{orderId:card.data.id,expectedVersion:card.data.version,manualHandoverEventId:card.data.handoverNotice?.manualEventId},readInvoiceVat,fundament.readShippingSettingsInTransaction),
-      readEvidenceRecordsByTarget(authorization.data,{targetType:'ORDER',targetId:input.orderId}),
+      readOrderEvidenceBatch(authorization.data,[input.orderId]).then(results=>results.get(input.orderId)),
       orders.readOrderActors(authorization.data,{orderId:input.orderId,version:card.data.version}),
       card.data.handoverMode==='shipping'?readManualShippingForOrder(authorization.data,input.orderId):Promise.resolve(undefined),
       readOrderInformed(authorization.data,input.orderId),orders.readOrderPrintQueue(authorization.data,input.orderId),
       readOrderPickupAppointment(authorization.data,input.orderId),
       card.data.station==='fertig'?getPaymentState(authorization.data,input.orderId,readCredit):Promise.resolve(undefined),
       readCacheLoginScope(),
+      terminAnzeigeLesen,
     ]);
     if(card.data.handoverNotice?.taskId)card.data.handoverNotice.taskState=handoverTask?.status??'nicht_verfuegbar';
     if(shippingSettings){
       card.data.shippingService=shippingSettings.code==='OK'?shippingSettings.settings.service:null;
       if(shippingSettings.code!=='OK')card.data.shippingServiceError=shippingSettings.message;
     }
+    if(!evidence)return {code:'UNAVAILABLE',message:'Nachweise konnten nicht sicher geladen werden.'};
     if(evidence.code!=='OK')return evidence;
     if(customerInformed.code==='OK'&&customerInformed.orderVersion!==card.data.version)return {code:'UNAVAILABLE',message:'Der Auftrag wurde während des Lesens geändert. Lade die Auftragskarte erneut.'};
-    return { code: "OK", data: { ...(handoverConsequences?{handoverConsequences}:{}),serverReadAt:new Date().toISOString(),cacheLoginScope,nextActionRule:readV45OrderRule(authorization.data,card.data,{orderId:input.orderId,value:customerInformed},{orderId:input.orderId,records:evidence.data},{shipping:handoverConsequences,payment,shipment:manualShipping}),card: {...card.data,...(actors.code==='OK'?{actors:actors.actors}:{actorReadError:actors.message})}, evidence: evidence.data,customerInformed,printQueue,pickupAppointment,...(manualShipping?{manualShipping}:{}) } };
+    return {
+      code: "OK",
+      data: {
+        ...(handoverConsequences ? { handoverConsequences } : {}),
+        serverReadAt: new Date().toISOString(),
+        cacheLoginScope,
+        nextActionRule: readV45OrderRule(authorization.data, card.data, { orderId:input.orderId, value:customerInformed },
+          { orderId:input.orderId, records:evidence.data, intakePhotoParts:evidence.intakePhotoParts },
+          { shipping:handoverConsequences, payment, shipment:manualShipping }),
+        card: { ...card.data, terminAnzeige, ...(actors.code === "OK" ? { actors:actors.actors } : { actorReadError:actors.message }) },
+        evidence: evidence.data,
+        intakePhotoParts: evidence.intakePhotoParts,
+        customerInformed, printQueue, pickupAppointment,
+        ...(manualShipping ? { manualShipping } : {}),
+      },
+    };
   } catch (error) {
     console.error("[ORDER_CARD_ACTION_ERROR]", {
       orderId: input.orderId,
@@ -805,6 +859,39 @@ async function resolveOperationalReadAuthorization(): Promise<ActionResult<Autho
   return { ok: true, data: authorization.data };
 }
 
+export async function getFixedStationOrdersAction(station: "angenommen" | "galvanik"): Promise<WarendurchlaufActionResult<OperationalOrder[]>> {
+  return observeAction<WarendurchlaufActionResult<OperationalOrder[]>>("getFixedStationOrdersAction", subjectForAction("getFixedStationOrdersAction", { station }), async () => {
+    if (station !== "angenommen" && station !== "galvanik") {
+      return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Generische Stationslisten sind nicht verfügbar." };
+    }
+    noStore();
+    let authorization;
+    try {
+      authorization = await resolveAuthorization();
+    } catch {
+      return { ok: false, error: "UNAVAILABLE", message: "Berechtigungen sind derzeit nicht verfügbar." };
+    }
+
+    if (!authorization.ok) {
+      if (authorization.reason === "AUTHORIZATION_UNAVAILABLE") {
+        return { ok: false, error: "UNAVAILABLE", message: "Berechtigungen sind derzeit nicht verfügbar." };
+      }
+      return { ok: false, error: "AUTH_ERROR", message: "Sitzung oder Berechtigung ist nicht verfügbar." };
+    }
+
+    if (!authorization.data.permissions.includes("perm_view_leitstand")) {
+      return { ok: false, error: "FORBIDDEN", message: "Stationsliste ist nicht erlaubt." };
+    }
+
+    try {
+      const { readTenantStationOrders } = await import("@/lib/server/orderStationRead");
+      return { ok: true, data: await readTenantStationOrders(authorization.data, station, readBetriebsruheInTransaction) };
+    } catch {
+      return { ok: false, error: "QUERY_ERROR", message: "Stationsliste konnte nicht sicher geladen werden." };
+    }
+  }, readLoggingSettings);
+}
+
 export async function getOrdersDb(): Promise<ActionResult<OrderResponse[]> & {serverReadAt?:string;cacheLoginScope?:string}> {
  return observeAction('getOrdersDb',subjectForAction('getOrdersDb',undefined),async()=>{
   noStore();
@@ -815,7 +902,7 @@ export async function getOrdersDb(): Promise<ActionResult<OrderResponse[]> & {se
     const { getOperationalOrders } = await import("@/lib/server/operationalOrders");
     const [{ readTodayOrderCards }, orders] = await Promise.all([
       import("@/lib/server/orderCardRead"),
-      withPageReadPhase('orders.list.source',()=>getOperationalOrders(authorization.data)),
+      withPageReadPhase('orders.list.source',()=>getOperationalOrders(authorization.data,undefined,readBetriebsruheInTransaction)),
     ]);
     const cardReads = await withPageReadPhase('orders.list.cards',()=>readTodayOrderCards(authorization.data,orders.map(order=>order.id)));
     const finished=orders.some(order=>order.station==='fertig')?await withPageReadPhase('orders.list.dispatch',async()=>{
@@ -827,7 +914,15 @@ export async function getOrdersDb(): Promise<ActionResult<OrderResponse[]> & {se
      let profiles:Awaited<ReturnType<typeof readCustomerProfiles>>|null=null;
      try{profiles=await withPrivilegedTenantTransaction(authorization.data,tx=>readCustomerProfiles(tx,authorization.data.tenantId,customerIds));}
      catch(error){console.error('[DISPATCH_CUSTOMER_MAIL_READ_FAILED]',error instanceof Error?error.name:'UnknownError');}
-     return readFinishedDispatchQueue(authorization.data,orders,settings.code==='OK'?settings.settings.dispatchPolicy??null:null,{readHasMail:async id=>{const customer=profiles?.get(id);if(!customer)throw Error('DISPATCH_CUSTOMER_NOT_FOUND');return !!customer.email?.trim();}});
+     return readFinishedDispatchQueue(authorization.data,orders,settings.code==='OK'?settings.settings.dispatchPolicy??null:null,{
+      readHasMail:async id=>{const customer=profiles?.get(id);if(!customer)throw Error('DISPATCH_CUSTOMER_NOT_FOUND');return !!customer.email?.trim();},
+      readBilledWork:async(tx,tenantId,orderIds)=>{
+       const [{leseBerechneteMehrarbeitInTransaction},{readInvoiceVat}]=await Promise.all([
+        import('@/lib/server/commands/immutableInvoiceCommand'),import('@/modules/accounting/server-public'),
+       ]);
+       return leseBerechneteMehrarbeitInTransaction(tx,tenantId,orderIds,readInvoiceVat);
+      },
+     });
     }):{code:'OK' as const,rows:[]};
     const projections=new Map(finished.code==='OK'?finished.rows.map((row,rank)=>[row.orderId,{state:row.unavailable?'unavailable' as const:'available' as const,rank,...row}]):[]);
     const data: OrderResponse[] = orders.map((order) => {
@@ -863,13 +958,53 @@ export async function getOrdersBaseDb(): Promise<ActionResult<OrderResponse[]> &
   if(!authorization.ok)return authorization.error==='FORBIDDEN'||authorization.error==='UNAUTHORIZED'?{...authorization,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:authorization;
   try{
    const {getOperationalOrders}=await import('@/lib/server/operationalOrders');
-   const data=await withPageReadPhase('orders.list.base',()=>getOperationalOrders(authorization.data,{purpose:'today'}));
+   const data=await withPageReadPhase('orders.list.base',()=>getOperationalOrders(authorization.data,{purpose:'today'},readBetriebsruheInTransaction));
    return {ok:true,data,serverReadAt:new Date().toISOString()};
   }catch(error:unknown){
    console.error('[ORDER_BASE_READ_ERROR]',{name:error instanceof Error?error.name:'UnknownError',code:'ORDER_BASE_READ_FAILED'});
    return {ok:false,error:'DB_ERROR',message:'Auftragsdaten konnten nicht sicher geladen werden.'};
   }
  },readLoggingSettings);
+}
+
+export async function readDelayedWorkOrdersAction() {
+  return observeAction('readDelayedWorkOrdersAction', subjectForAction('readDelayedWorkOrdersAction', undefined), async () => {
+    noStore();
+    const { readAuthorizedArea } = await import('@/lib/server/authHelper');
+    const authorization = await readAuthorizedArea('buchhaltung');
+    if (!authorization.ok) return authorization;
+    const { tenantId } = authorization.data;
+    const mayReadCustomerName = hasAuthorizationArea(authorization.data, 'kunden');
+    const [{ withPrivilegedTenantTransaction }, { leseFertigterminKalender }, { fertigtermin }, { berlinCalendarDay }, { sql }] = await Promise.all([
+      import('@/lib/server/privilegedDb'), import('@/lib/server/orderStationRead'), import('@/modules/orders/public'),
+      import('@/lib/domain/workingDays'), import('drizzle-orm'),
+    ]);
+    const today = berlinCalendarDay();
+    const data = await withPrivilegedTenantTransaction(authorization.data, async tx => {
+      const calendar = await leseFertigterminKalender(tx, tenantId, readBetriebsruheInTransaction);
+      const rows = await tx.execute<{
+        id: string; order_number: string; title: string | null; customer_id: string; customers: { name: string | null } | null;
+        station: string | null; due_date: string; completed_date: null; status: string | null;
+        handover_mode: Parameters<typeof fertigtermin>[0]['handoverMode'];
+      }>(sql`
+        SELECT orders.id, orders.order_number, orders.title, orders.customer_id, orders.station,
+          orders.due_date::date::text AS due_date, orders.completed_date, orders.status, orders.handover_mode,
+          CASE WHEN customer.id IS NOT NULL THEN jsonb_build_object('name', customer.name) END AS customers
+        FROM public.orders orders
+        LEFT JOIN public.customers customer ON ${mayReadCustomerName}
+          AND customer.tenant_id = orders.tenant_id AND customer.id = orders.customer_id
+        WHERE orders.tenant_id = ${tenantId} AND orders.due_date IS NOT NULL
+          AND orders.completed_date IS NULL AND orders.status IS DISTINCT FROM 'storniert'
+      `);
+      const delayed = rows.flatMap(order => {
+        const term = fertigtermin({ dueDate: order.due_date, handoverMode: order.handover_mode }, calendar, today);
+        return term?.stufe === 'ueberfaellig' && term.fertigtermin ? [{ order, fertigAm: term.fertigtermin }] : [];
+      });
+      delayed.sort((a, b) => a.fertigAm.localeCompare(b.fertigAm) || a.order.id.localeCompare(b.order.id));
+      return { today, count: delayed.length, orders: delayed.slice(0, 10) };
+    });
+    return { ok: true as const, data };
+  }, readLoggingSettings);
 }
 
 /**
@@ -902,7 +1037,7 @@ export async function getOrderRegisterDb(
     const readQuotes = input.filter !== "ORDER";
     const [orderRows, quoteResult] = await Promise.all([
       readOrders
-        ? import("@/lib/server/operationalOrders").then(({ getOperationalOrders }) => getOperationalOrders(authorization.data))
+        ? import("@/lib/server/operationalOrders").then(({ getOperationalOrders }) => getOperationalOrders(authorization.data,undefined,readBetriebsruheInTransaction))
         : Promise.resolve([]),
       readQuotes
         ? import("@/modules/quotes/server-public").then(({ listOpenQuotesCommand }) => listOpenQuotesCommand({
@@ -1008,11 +1143,6 @@ export async function updateOrderDb(id: string, changes: {
     error: "CONFLICT",
     message: "NOT_AVAILABLE: Auftragsänderungen sind bis zum serverseitigen Command-Vertrag nicht verfügbar.",
   };
-}
-
-export async function getRiskOrders(_limit = 3): Promise<{ ok: false; error: "NOT_AVAILABLE"; message: string }> {
-  void _limit;
-  return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Terminrisiken benötigen eine kanonische, quellgestützte Berechnung." };
 }
 
 // F0-W2C quarantine: transitionOrderProcess is an unsafe transition port without

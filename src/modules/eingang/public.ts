@@ -2,7 +2,7 @@ import dynamic from 'next/dynamic';
 export type {TaskPorts} from '@/modules/tasks/public';
 export type {IntakeOriginalTakeover} from './captureContract';
 export const IntakeMessages=dynamic(()=>import('./ui/IntakeMessages').then(module=>module.IntakeMessages));
-export type {IntakeMessagesPorts} from './messageContract';
+export type {EingangTagFakten,IntakeMessagesPorts} from './messageContract';
 export type {AssignmentPorts} from './assignmentContract';
 export {
   GLOBAL_CREATE_OPEN_EVENT,
@@ -12,7 +12,7 @@ export {INTAKE_MAIL_ADOPT_EVENT} from './mailSelectionContract';
 export type {MailImportFailure,IntakeMailSummary,IntakeMailSelectionResult} from './mailSelectionContract';
 export {IntakeMessageDialogs} from './ui/IntakeMessageDialogs';
 export type {MailSelectionPorts} from './ui/MailSelectionDialog';
-export type { IntakeCapture, IntakeCaptureResult, IntakeNoteInput, IntakeNoteReading, IntakeContext, IntakeConcern, IntakeCaptureKindInput } from "./captureContract";
+export type { IntakeCapture, IntakeCaptureResult, IntakeNoteInput, IntakeNoteReading, IntakeContext, IntakeFileContext, IntakeConcern } from "./captureContract";
 export { uploadIntakeOriginal } from "./intakeOriginalUpload";
 export type {
   GlobalCreateIntent,

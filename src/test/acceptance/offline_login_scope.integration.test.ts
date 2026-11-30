@@ -4,6 +4,7 @@ const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {full,withSession,createFixture,sql} from '../../../e2e/ablauf/replayHarness';
 import {getAuthBootstrapState} from '@/lib/server/authBootstrap';
+import {recordAppSessionActivity} from '@/app/actions/auth.actions';
 import {logout} from '@/app/actions/auth';
 import {readAppSession,setAppSession} from '@/lib/server/appSession';
 import {cookies} from 'next/headers';
@@ -47,7 +48,11 @@ it('the real logout clears the actual session before any browser-cache work',asy
 it('projects a non-authoritative cache scope from the real validated credential while keeping the original queue bound to its actor',async()=>{
  const first=await withSession(full,async()=>{
   const a=await getAuthBootstrapState(),b=await getAuthBootstrapState();
-  expect(a).toEqual(b);return a;
+  if(a.status!=='authenticated'||b.status!=='authenticated'||!a.user.inactivity||!b.user.inactivity)throw Error('TEST_REAL_AUTH');
+  expect(Number.isSafeInteger(a.user.inactivity.serverAt)).toBe(true);
+  expect(b.user.inactivity.serverAt).toBeGreaterThanOrEqual(a.user.inactivity.serverAt!);
+  expect(a).toEqual({...b,user:{...b.user,inactivity:{...b.user.inactivity,serverAt:a.user.inactivity.serverAt}}});
+  return a;
  });
  expect(first.status).toBe('authenticated');if(first.status!=='authenticated')throw Error('TEST_REAL_AUTH');
  expect(first.user.offlineScope).toMatch(/^[0-9a-f]{64}$/);
@@ -67,4 +72,23 @@ it('projects a non-authoritative cache scope from the real validated credential 
  expect(switched.user.offlineLoginScope).not.toBe(first.user.offlineLoginScope);
  expect(JSON.stringify([first,renewed,switched])).not.toContain(full.actorId);
  expect(JSON.stringify([first,renewed,switched])).not.toContain('TEST-ein34-local-only');
+});
+
+it('uses the confirmed server timestamp for both the activity cookie and its reply',async()=>{
+ const actor=await createFixture(['auftraege']);
+ const issuedAt=actor.actorIssuedAt-61_000;
+ await sql`UPDATE public.app_users SET updated_at=${new Date(issuedAt-1000).toISOString()}::timestamptz
+  WHERE tenant_id=${tenant} AND id=${actor.actorId}::uuid`;
+ await withSession({...actor,actorIssuedAt:issuedAt},async()=>{
+  const before=await getAuthBootstrapState();
+  if(before.status!=='authenticated'||!before.user.offlineLoginScope)throw Error('TEST_ACTIVE_LOGIN_REQUIRED');
+  expect(before.user.inactivity?.lastSeen).toBe(issuedAt);
+
+  const activity=await recordAppSessionActivity(before.user.offlineLoginScope);
+  if(activity.code!=='OK')throw Error('TEST_ACTIVITY_'+activity.code);
+  const stored=await readAppSession();
+  if(!stored.ok||stored.session.lastSeen===undefined)throw Error('TEST_SIGNED_ACTIVITY_REQUIRED');
+  expect(stored.session.lastSeen).toBeGreaterThan(issuedAt);
+  expect(activity.inactivity).toMatchObject({serverAt:stored.session.lastSeen,lastSeen:stored.session.lastSeen});
+ });
 });

@@ -23,7 +23,14 @@ describe('AP-NEU P52 reading marker and real navigation boundary',()=>{
   expect(screen.getByRole('dialog').closest('.kr-app')).toBe(first.container.firstElementChild);
   expect(document.body.querySelectorAll('.kr-app')).toHaveLength(1);
   expect(screen.getByRole('button',{name:/^Was ist neu(?: · \d+ ungelesen)?$/})).not.toHaveTextContent(String(entries.length));
-  expect(within(screen.getByRole('dialog')).getAllByRole('heading',{level:3})[0]).toHaveTextContent('#'+newestEntry.pr);
+  const headings=within(screen.getByRole('dialog')).getAllByRole('heading',{level:3});
+  const newestDate=new Intl.DateTimeFormat('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(newestEntry.datum+'T12:00:00Z'));
+  expect(headings[0].textContent).toBe(newestDate);
+  expect(headings.map(heading=>heading.textContent).join(' ')).not.toContain('#');
+  expect(headings).toHaveLength(new Set(entries.map(entry=>entry.datum)).size);
+  const newestSection=headings[0].closest('section')!;
+  expect(within(newestSection).getAllByRole('button')).toHaveLength(
+   entries.filter(entry=>entry.datum===newestEntry.datum).flatMap(entry=>entry.punkte).length);
   const marker=localStorage.getItem('kreile:was-ist-neu:synthetic-public-login-A');expect(marker).toBeTruthy();first.unmount();
   render(<WasIstNeu {...props} loginHandle="synthetic-public-login-B"/>);expect(screen.getByRole('button',{name:/Was ist neu/})).toHaveTextContent(String(entries.length));
   expect(localStorage.getItem('kreile:was-ist-neu:synthetic-public-login-B')).toBeNull();
@@ -37,14 +44,14 @@ describe('AP-NEU P52 reading marker and real navigation boundary',()=>{
   expect(vorher).toHaveFocus();
   fireEvent.click(oeffner);
   const dialog=screen.getByRole('dialog',{name:'Was ist neu'});
-  fireEvent.click(within(dialog).getAllByRole('button',{name:/^Schließen$/}).at(-1)!);
+  fireEvent.click(within(dialog).getByRole('button',{name:/^Schließen$/}));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(oeffner).toHaveFocus();
  });
  it('uses the canonical requested target and closes after navigation, while an unavailable future target stays visible',()=>{
   const navigate=vi.fn(()=>false);render(<WasIstNeu {...props} onNavigate={navigate}/>);fireEvent.click(screen.getByRole('button',{name:/Was ist neu/}));
   fireEvent.click(screen.getByRole('button',{name:/Vorschau: Nachrichten lassen/}));expect(navigate).toHaveBeenCalledWith('/nachrichten');
-  expect(screen.getByText(/in diesem Stand noch nicht freigegeben/)).toBeVisible();expect(screen.getByRole('dialog')).toBeVisible();
+  expect(screen.getByText('Diese Neuerung ist bei dir noch nicht eingeschaltet.')).toBeVisible();expect(screen.getByRole('dialog')).toBeVisible();
   navigate.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:/Vorschau: Nachrichten lassen/}));expect(screen.queryByRole('dialog')).toBeNull();
  });
  it('keeps the header usable with blocked storage and counts only the last seven days',()=>{

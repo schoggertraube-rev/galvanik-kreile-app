@@ -1,11 +1,11 @@
 // @vitest-environment node
 import {createHash,randomUUID} from 'node:crypto';
-import {expect,it,vi} from 'vitest';
+import {beforeAll,expect,it,vi} from 'vitest';
 
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 
-import {createFixture,full,nativeFetch,sql,withSession} from '../../../e2e/ablauf/replayHarness';
+import {enableOutlookTestFixture,createFixture,full,nativeFetch,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {customerFixture,intakeOrderFixture,readyInvoiceOrder,readyOrderForInvoice} from '../../../e2e/ablauf/orderFixture';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {berlinCalendarDay,plusWorkingDays} from '@/lib/domain/workingDays';
@@ -20,6 +20,8 @@ import {readCustomerProfile} from '@/modules/customers/server-public';
 import {leseLagerAuftragsmaterialInTransaction} from '@/modules/lager/server-public';
 import {MAIL_PROMISE_COPY} from '@/ui/eingangMailCopy';
 import {pruefeZusage as zusage,type ZusageLeser} from '@/modules/eingang/server-public';
+
+beforeAll(enableOutlookTestFixture);
 
 const leser:ZusageLeser={
   termin:(auth,input,options)=>readIntakeSuggestions(auth,input,readBetriebsruheInTransaction,options),
@@ -405,7 +407,7 @@ it('only offers a new customer from a secured inquiry and checks the confirmed d
     if(url.pathname.endsWith('/$value'))return new Response(`From: ${address}\r\nMessage-ID: ${original.internetMessageId}\r\nSubject: ${original.subject}\r\n\r\n${body}`);
     return Response.json(original);
   });
-  try{expect(await withSession(full,()=>getOpenIntakeMailsAction())).toMatchObject({code:'OK'});}finally{provider.mockRestore();}
+  try{expect(await withSession(full,()=>getOpenIntakeMailsAction(),true)).toMatchObject({code:'OK'});}finally{provider.mockRestore();}
   const [row]=await sql<{id:string;version:number;anliegen_offen:string[]}[]>`SELECT id::text,version,anliegen_offen
     FROM public.intake_item WHERE tenant_id=${tenant} AND graph_message_id=${id}`;
   if(!row)throw Error('TEST_S1_INQUIRY_ORIGINAL_MISSING');

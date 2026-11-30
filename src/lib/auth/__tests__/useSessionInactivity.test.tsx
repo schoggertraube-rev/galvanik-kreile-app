@@ -6,7 +6,9 @@ import { captureIdleClock } from '@/lib/offline/pendingStore';
 import { useSessionInactivity } from '../useSessionInactivity';
 
 const ports = vi.hoisted(() => ({
-  logout: vi.fn(() => new Promise(() => {})),
+  logout: vi.fn<(reason: string, scope: string | undefined, wait: {
+    signal: AbortSignal; readOfflineTime?: () => Promise<number | null>;
+  }) => Promise<unknown>>(() => new Promise(() => {})),
   authorization: vi.fn(),
   readDeadline: vi.fn(),
   rememberDeadline: vi.fn(async () => {}),
@@ -26,6 +28,7 @@ afterEach(() => {
   ports.authorization.mockReset();
   ports.readDeadline.mockReset();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   const root = document.documentElement;
   root.removeAttribute('data-offline-24h');
@@ -43,6 +46,30 @@ function enableOfflineView() {
   document.documentElement.dataset.offlineLoginScope = sessionScope;
   document.cookie = `kreile_offline_cache_scope=${sessionScope}; Path=/`;
 }
+
+function observeNavigation() {
+  const browser = window;
+  const replace = vi.fn();
+  vi.stubGlobal('window', {
+    location: { replace },
+    setTimeout: browser.setTimeout.bind(browser), clearTimeout: browser.clearTimeout.bind(browser),
+    addEventListener: browser.addEventListener.bind(browser), removeEventListener: browser.removeEventListener.bind(browser),
+  });
+  return replace;
+}
+
+it('keeps a mobile session open when its deadline exceeds one browser timer', async () => {
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(window, 'setTimeout');
+  const now = Date.now();
+  const minutes = 30 * 24 * 60;
+  const initial = { minutes, lastSeen: now, expiresAt: now + minutes * 60_000, serverAt: now, sessionScope };
+  const { result } = renderHook(() => useSessionInactivity(initial));
+  expect(timeout).toHaveBeenCalledWith(expect.any(Function), 2 ** 31 - 1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(result.current).toBe(false);
+  expect(ports.logout).not.toHaveBeenCalled();
+});
 
 it('keeps an old tab closed when another login replaces its marker during authorization', async () => {
   enableOfflineView();
@@ -77,7 +104,7 @@ it('opens an online view with the newly confirmed shorter deadline', async () =>
   expect(ports.readDeadline).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
   expect(result.current).toBe(true);
-  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope);
+  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 });
 
 it('uses the remaining confirmed time when the device has Wi-Fi but cannot contact the app', async () => {
@@ -99,8 +126,11 @@ it('uses the remaining confirmed time when the device has Wi-Fi but cannot conta
   expect(result.current).toBe(true);
 });
 
-it('hides the current shell at the deadline even when the sign-out response never arrives', async () => {
+it('hides the expired shell and opens Start after eight seconds without a logout confirmation', async () => {
   vi.useFakeTimers();
+  const replace = observeNavigation();
+  let complete: (value: unknown) => void = () => {};
+  ports.logout.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
   const now = Date.now();
   const initial = {
     minutes: 1, lastSeen: now, expiresAt: now + 60_000, serverAt: now, sessionScope,
@@ -109,7 +139,51 @@ it('hides the current shell at the deadline even when the sign-out response neve
   expect(result.current).toBe(false);
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
   expect(result.current).toBe(true);
-  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope);
+  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_999); });
+  expect(replace).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(replace).toHaveBeenCalledExactlyOnceWith('/start');
+  expect(ports.logout.mock.calls[0][2].signal.aborted).toBe(true);
+  await act(async () => { complete({ ok: true }); });
+  expect(replace).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a valid offline view of the same login after a gateway failure', async () => {
+  vi.useFakeTimers();
+  const replace = observeNavigation();
+  enableOfflineView();
+  const now = Date.now();
+  const clock = captureIdleClock();
+  if (!clock) throw Error('TEST_READING_CLOCK_REQUIRED');
+  const initial = { minutes: 1, lastSeen: now, expiresAt: now + 60_000, serverAt: now, sessionScope };
+  ports.authorization.mockResolvedValueOnce({ ok: true, data: { offlineScope, offline24h: true, inactivity: initial } });
+  ports.readDeadline.mockResolvedValueOnce({ code: 'OK', metadata: { scope: sessionScope, idleDeadline: {
+    serverAt: now + 50_000, localAt: clock.localAt + 50_000, monotonicAt: clock.monotonicAt + 50_000,
+    expiresAt: now + 110_000,
+  } } });
+  ports.logout.mockImplementationOnce(async (_reason, _scope, wait) => ({
+    ok: false, code: 'OFFLINE_ACTIVE', remainingMs: await wait.readOfflineTime?.(),
+  }));
+  const { result } = renderHook(() => useSessionInactivity(initial));
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(ports.readDeadline).toHaveBeenCalledExactlyOnceWith(offlineScope, sessionScope);
+  expect(result.current).toBe(false);
+  expect(replace).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(49_999); });
+  expect(ports.logout).toHaveBeenCalledOnce();
+});
+
+it('opens Start without claiming logout when a gateway response has no valid offline reading', async () => {
+  vi.useFakeTimers();
+  const replace = observeNavigation();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const now = Date.now();
+  const initial = { minutes: 1, lastSeen: now, expiresAt: now + 60_000, serverAt: now, sessionScope };
+  ports.logout.mockRejectedValueOnce(Error('TEST gateway 503'));
+  renderHook(() => useSessionInactivity(initial));
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(replace).toHaveBeenCalledExactlyOnceWith('/start');
 });
 
 it('only reopens the view after the server confirms its own renewed deadline', async () => {
@@ -143,5 +217,5 @@ it('does not restart the deadline when retained HTML is opened with an older ser
   const { result } = renderHook(() => useSessionInactivity(initial));
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(result.current).toBe(true);
-  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope);
+  expect(ports.logout).toHaveBeenCalledExactlyOnceWith('inactivity', sessionScope, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 });

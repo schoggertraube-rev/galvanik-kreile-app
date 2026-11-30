@@ -45,6 +45,12 @@ async function prepare(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot
  if(before&&(before.client_key!==input.clientKey||before.auftrag_id!==input.orderId||before.modus!==input.mode||before.item_id!==null&&before.item_id!==input.itemId))fail('CONFLICT','Die Prüfkennung gehört zu einem anderen Vorgang.');
  if(before&&before.status!=='entwurf')fail('CONFLICT','Diese Warenannahme ist bereits bestätigt. Erneut öffnen liest den gespeicherten Beleg.');
  if((before?.version??0)!==input.expectedVersion)fail('CONFLICT','Warenprüfung wurde inzwischen geändert. Eingaben bleiben erhalten.');
+ if(input.itemId){
+  // Recognition locks the file before it writes events for the intake item.
+  for(const fileId of input.photos.map(photo=>photo.fileId).sort()){
+   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake-file:'||${auth.tenantId}||':'||${fileId},0))`);
+  }
+ }
  const order=await readGoodsReceiptOrder(tx,auth,input.orderId);
  if(!order)fail('NOT_FOUND','Auftrag nicht verfügbar.');
  if(order.version!==input.expectedOrderVersion)fail('CONFLICT','Auftrag wurde inzwischen geändert. Bitte abgleichen.');
@@ -124,7 +130,8 @@ export async function readGoodsReceipts(orderId:string):Promise<GoodsReceiptRead
  if(!hasAuthorizationArea(auth.data,'eingang')&&!hasAuthorizationArea(auth.data,'auftraege'))return {code:'FORBIDDEN' as const,message:'Warenprüfung ist nicht freigegeben.'};
  try{return await withPrivilegedTenantTransaction(auth.data,async tx=>{
   const order=await readGoodsReceiptOrder(tx,auth.data,orderId);if(!order)return {code:'NOT_FOUND' as const,message:'Auftrag nicht verfügbar.'};
-  const receipts=await tx.execute<ReceiptRow>(sql`SELECT ${receiptProjection} FROM public.goods_receipt WHERE tenant_id=${auth.data.tenantId} AND auftrag_id=${orderId} ORDER BY erstellt_am,id`);
+  const receipts=await tx.execute<ReceiptRow>(sql`SELECT ${receiptProjection} FROM public.goods_receipt
+   WHERE tenant_id=${auth.data.tenantId} AND auftrag_id=${orderId} AND modus IN ('erwartet','erfassung') ORDER BY erstellt_am,id`);
   return {code:'OK' as const,order,receipts,canStartGalvanik:hasAuthorizationArea(auth.data,'auftraege')};
  });}
  catch(error){console.error('[GOODS_RECEIPT_READ_FAILED]',error);return {code:'UNAVAILABLE' as const,message:'Warenprüfung konnte nicht geladen werden. Fehlercode: GOODS_RECEIPT_READ_FAILED.'};}

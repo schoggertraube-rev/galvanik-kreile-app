@@ -10,6 +10,8 @@ import json
 import re
 import shutil
 import subprocess
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -28,12 +30,26 @@ def require(condition, message):
 def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
+def open_validator(url):
+    try:
+        return urllib.request.urlopen(url, timeout=60)
+    except urllib.error.HTTPError as error:
+        if error.code != 429:
+            raise
+        delay = error.headers.get('Retry-After', '5')
+        if not delay.isdecimal() or int(delay) > 30:
+            raise
+        error.close()
+        time.sleep(max(1, int(delay)))
+    return urllib.request.urlopen(url, timeout=60)
+
+
 def download_tools(directory):
     directory.mkdir(parents=True, exist_ok=True)
     for name, (url, sha) in TOOLS.items():
         file = directory / name
         if not file.exists():
-            with urllib.request.urlopen(url, timeout=60) as response, file.open('wb') as target:
+            with open_validator(url) as response, file.open('wb') as target:
                 shutil.copyfileobj(response, target)
         require(digest(file) == sha, 'VALIDATOR_PIN_MISMATCH: ' + name)
     config = directory / 'kosit-config'

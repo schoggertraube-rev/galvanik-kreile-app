@@ -8,16 +8,18 @@ export type {
   OrderStationAttachmentPanelProps,
   OrderStationAttachmentPorts,
 } from "./ui/OrderStationAttachmentPanel";
-export { getUrgency } from "./domain/getUrgency";
-export type { Urgency } from "./domain/getUrgency";
+export { fertigtermin, zeigeFertigtermin } from "./domain/termin";
 export { leseMehrarbeitsfreigabe, verteileMehrarbeit, type Auftragsmehrarbeit } from "./domain/mehrarbeitSpielraum";
 export { buildOrdersHomeProjection } from "./domain/buildOrdersHomeProjection";
 export type { OrdersHomeProjection, OrdersHomeSource } from "./domain/buildOrdersHomeProjection";
 export {
+  assertOrderTransition,
   isOrderLifecycleStatus,
+  istErlaubterUebergang,
   ORDER_ACCOUNTING_STATUS,
   ORDER_LIFECYCLE_STATUS,
   ORDER_LIFECYCLE_STATUS_SEQUENCE,
+  ORDER_LIFECYCLE_TRANSITIONS,
 } from "./domain/orderLifecycleContract";
 export type {
   OrderAccountingStatus,

@@ -1,6 +1,10 @@
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
 // PL14Nov18:09: one payment line per real existing invoice payment.
-export const DELIVERY_NOTE_COPY={title:'Lieferschein',date:'Datum:',order:'Auftrag',description:'Beschreibung',quantity:'Anzahl Teile',payment:(date:string,amount:string)=>`Bezahlt am ${date}: ${amount}`,invalid:'Wähle den Auftrag erneut.',sourceMissing:'Für diesen Auftrag ist noch keine Rechnung bezahlt. Öffne die Zahlung am Auftrag.',changed:'Die Zahlung hat sich geändert. Lade den Auftrag neu und erzeuge den Lieferschein erneut.',unavailable:'Geht nur mit Netz'} as const;
+export const DELIVERY_NOTE_COPY={title:'Lieferschein',date:'Datum:',order:'Auftrag',description:'Beschreibung',quantity:'Anzahl Teile',payment:(date:string,amount:string)=>`Bezahlt am ${date}: ${amount}`,invalid:'Wähle den Auftrag erneut.',sourceMissing:'Für diesen Auftrag ist noch keine Rechnung bezahlt. Öffne die Zahlung am Auftrag.',changed:'Die Zahlung hat sich geändert. Lade den Auftrag neu und erzeuge den Lieferschein erneut.',unavailable:'Geht nur mit Netz',popupBlocked:'Dein Browser hat das Fenster blockiert. Erlaube das PDF-Fenster für diese Seite und öffne den Lieferschein erneut.'} as const;
+export const DELIVERY_NOTE_PRINT_LABEL = 'Lieferschein drucken';
+export const DELIVERY_NOTE_PREVIEW_COPY = {
+  'delivery_note.preview_payment_required': 'Vorab-Lieferschein – Ware erst nach Zahlung',
+} as const;
 export const DELIVERY_NOTE_SOURCE_COPY={companyMissing:'Firmendaten fehlen. Trag sie in den Einstellungen ein.',addressMissing:(field:string)=>`${field} fehlt beim Kunden. Trag es in den Kundendaten ein.`,mixedCustomers:'Ein Lieferschein gilt für einen Kunden. Wähle nur dessen Aufträge.',orderChanged:'Der Auftrag hat sich geändert. Lade ihn neu und erzeuge den Lieferschein erneut.',handoverSignature:'Übergabe (Firma)',takeoverSignature:'Übernahme (Kunde)',phone:'Tel:'} as const;
 export const GOODS_OUT_DEBT_COPY = {
   overrideRecorded: 'Du hast die Ware trotz der Kundensperre herausgegeben.',
@@ -11,8 +15,31 @@ export const GOODS_OUT_DEBT_COPY = {
     ? `Du kannst die Ware noch nicht herausgeben: Rechnung ${invoiceNumber} ist überfällig. Buche zuerst die Zahlung.`
     : 'Ausgabe gesperrt – Rechnung offen',
 } as const;
+const releaseProofMissing = 'Freigabebeleg fehlt';
+export const DISPATCH_BOARD_COPY = {
+  complaint: { status: 'Reklamation offen', action: 'Reklamation bearbeiten' },
+  releaseProofMissing: { status: releaseProofMissing, action: 'Freigabebeleg klären' },
+  handoverMissing: { status: 'Übergabeart fehlt', action: 'Abholung oder Versand festlegen' },
+  overdue: 'Gesperrt',
+  notify: { status: 'Nicht informiert', action: (customer: string | null) => `${customer ?? 'Kunden'} Bescheid geben` },
+  payment: { status: 'Geld fehlt', action: 'Zahlung am Auftrag öffnen' },
+  ready: { status: 'Darf raus', pickup: 'Übergeben', shipping: 'Einpacken' },
+} as const;
 export const MANUAL_SHIPPING_FIELDS={name:'Name / Firma',street:'Straße',houseNumber:'Hausnummer',zipCode:'PLZ',city:'Ort',country:'Land',phone:'Telefon',email:'E-Mail',reference:'Referenz'} as const;
 export const MANUAL_SHIPPING_HANDOVER_LABEL='Paket mit manuell übernommener Sendungsnummer übergeben';
+export const GOODS_OUT_DIALOG_COPY = {
+  paymentMissing: 'Buche zuerst die Zahlung am Auftrag, bevor du die Ware übergibst.',
+  handoverModeMissing: 'Wähle am Auftrag Abholung oder Versand, bevor du die Ware übergibst.',
+} as const;
+export const MANUAL_SHIPPING_DIALOG_COPY = {
+  number: 'Sendungsnummer',
+  parcel: 'Sendung',
+  chooseParcel: 'Wähle die Sendung.',
+  copyData: 'Daten kopieren',
+  weight: 'Gewicht',
+  reason: 'Grund',
+  sent: 'Versendet',
+} as const;
 export const MANUAL_SHIPPING_COPY={
  SHIPPING_FORBIDDEN:'Du hast für diesen Versand keine Freigabe.',ORDER_ID_INVALID:'Wähle den Auftrag erneut.',ORDER_NOT_FOUND:'Der Auftrag ist nicht verfügbar. Lade ihn erneut.',
  ORDER_NOT_SHIPPING:'Dieser Auftrag wird abgeholt. Öffne die Abholkarte.',SHIPPING_SETTINGS_MISSING:'Trag den Versanddienst in den Einstellungen ein.',
@@ -121,7 +148,7 @@ export const CUSTOMER_COLLECTION_COPY={
 };
 // S09: package text is fixed; additional failure copy stays in the same catalog (R8).
 export const SHIPPING_FEE_COPY={
- proposalMissing:(number:string,invoice:boolean,reason:'freigabe'|'einstellungen'|'original'|'quelle')=>`Versandvorschlag für ${invoice?'Rechnung':'Auftrag'} ${number.length>24?number.slice(0,23)+'…':number} fehlt: ${{freigabe:'Freigabebeleg fehlt',einstellungen:'Versandangaben fehlen',original:'Originalbeleg ist unklar',quelle:'Quelle nicht lesbar'}[reason]}.`,
+ proposalMissing:(number:string,invoice:boolean,reason:'freigabe'|'einstellungen'|'original'|'quelle')=>`Versandvorschlag für ${invoice?'Rechnung':'Auftrag'} ${number.length>24?number.slice(0,23)+'…':number} fehlt: ${{freigabe:releaseProofMissing,einstellungen:'Versandangaben fehlen',original:'Originalbeleg ist unklar',quelle:'Quelle nicht lesbar'}[reason]}.`,
  orderQuoteMissing:(number:string)=>`Preisbeleg zu Auftrag ${number.length>24?number.slice(0,23)+'…':number} ist nicht lesbar.`,
  noAdditionalInvoiceNeeded:'Versandkosten sind 0 € – keine Zusatzrechnung nötig',
  groupAlreadyCharged:(number:string,other:string)=>`${number} und ${other} sind schon einzeln mit Versand berechnet – verschick sie getrennt.`,

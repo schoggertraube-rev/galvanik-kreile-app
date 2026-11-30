@@ -181,7 +181,7 @@ export async function saveManualTracking(auth:AuthorizationSnapshot,input:unknow
   // A10-3b: an empty configured format disables only the format check.
   // The nonempty-number, source, actor and parcel checks remain mandatory.
   let matches:boolean;try{matches=!settings.numberPattern.trim()||new RegExp(settings.numberPattern).test(value.trackingNumber);}catch{return error('VALIDATION_ERROR','TRACKING_PATTERN_INVALID');}
-  if(!matches&&!value.allowFormatMismatch)return error('VALIDATION_ERROR','TRACKING_FORMAT_CONFIRMATION_REQUIRED');
+  if(!matches&&(!value.allowFormatMismatch||!value.reason))return error('VALIDATION_ERROR','TRACKING_FORMAT_CONFIRMATION_REQUIRED');
   const unlocked=await readOrder(tx,auth,value.orderId);if(!unlocked)return error('NOT_FOUND','ORDER_NOT_FOUND');
   await tx.execute(sql`SELECT private.lock_shipping_customer_v1(${auth.tenantId},${unlocked.customer_id})`);
   // The same configured carrier/number cannot be claimed concurrently by two parcels.
@@ -215,14 +215,23 @@ export async function saveManualTracking(auth:AuthorizationSnapshot,input:unknow
    const candidates=await readShipments(tx,auth.tenantId,{orderId:targetOrder.id},true);
    const selected=value.withOrder.shipmentId===null?null:candidates.find(row=>row.id===value.withOrder!.shipmentId);
    if(value.withOrder.shipmentId===null&&candidates.length||value.withOrder.shipmentId!==null&&!selected||selected&&selected.updatedAt!==value.withOrder.expectedUpdatedAt)return {...error('CONFLICT','SHIPMENT_CHANGED'),candidates:candidates.map(row=>({shipmentId:row.id,updatedAt:row.updatedAt,carrier:row.carrier,trackingNumber:row.trackingNumber,status:row.status}))};
+   if(groupId&&selected?.sendungId&&groupId!==selected.sendungId)return error('CONFLICT','SHIPMENT_CHANGED');
    if(selected&&!['pending','created'].includes(selected.status))return error('CONFLICT','SHIPMENT_ALREADY_RELEASED');
    if(selected?.labelUrl)return error('CONFLICT','SHIPMENT_PROVIDER_LABEL_EXISTS');
    if(selected?.carrier&&selected.carrier!==settings.service)return error('CONFLICT','SHIPMENT_CARRIER_CHANGED');
    if(selected?.trackingNumber&&selected.trackingNumber!==value.trackingNumber)return {...error('CONFLICT','TRACKING_ALREADY_ASSIGNED'),shipmentId:selected.id,orderId:targetOrder.id};
-   groupId=selected?.sendungId??randomUUID();
+   groupId??=selected?.sendungId??randomUUID();
    groupTarget={orderId:targetOrder.id,shipmentId:selected?.id??randomUUID(),old:selected??null};
    const allocation=await ports.readAllocation(tx,auth.tenantId,order.customer_id,{orderId:order.id,shipmentId:value.shipmentId,otherOrderId:targetOrder.id,otherShipmentId:selected?.id??null,sendungId:groupId});
    if(allocation.chargedOrderNumbers.length>1)return {code:'CONFLICT' as const,message:SHIPPING_FEE_COPY.groupAlreadyCharged(allocation.chargedOrderNumbers[0],allocation.chargedOrderNumbers[1])};
+  }
+  if(groupId){
+   const [abweichendesPaket]=await tx.execute<{id:string}>(sql`SELECT id::text FROM public.shipments
+    WHERE tenant_id=${auth.tenantId} AND sendung_id=${groupId}::uuid AND id<>${value.shipmentId}::uuid
+     AND status<>'cancelled' AND tracking_number IS NOT NULL
+     AND (tracking_number IS DISTINCT FROM ${value.trackingNumber} OR carrier IS DISTINCT FROM ${settings.service})
+    LIMIT 1`);
+   if(abweichendesPaket)return error('CONFLICT','SHIPMENT_CHANGED');
   }
   const duplicate=await tx.execute<{id:string;order_id:string}>(sql`SELECT id::text,order_id FROM public.shipments WHERE tenant_id=${auth.tenantId}
    AND lower(carrier)=lower(${settings.service}) AND upper(tracking_number)=upper(${value.trackingNumber}) AND id<>${value.shipmentId}::uuid

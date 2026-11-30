@@ -136,12 +136,28 @@ it.each([{vat:1900,extra:false,outside:false,unpriced:false},{vat:700,extra:true
  const master=await withSession(full,()=>getExtraWorkMasterDataAction());
  expect(master.code).toBe('OK');if(master.code!=='OK')throw Error('H1_MASTER:'+master.code);
  if(!master.data.currentRate)expect(await withSession(full,()=>setExtraWorkHourlyRateAction({rateId:randomUUID(),expectedVersion:0,hourlyRateCents:14000,clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
+ let extraApprovalEventId:string|undefined;
  if(scenario.extra){
-  const {configureExtraWorkCatalogPositionAction,changeOrderItemExtraWorkAction}=await import('@/app/actions/orders.actions');
+  const {configureExtraWorkCatalogPositionAction,changeOrderItemExtraWorkAction,recordPhoneExtraWorkApprovalAction}=await import('@/app/actions/orders.actions');
   const positionId=randomUUID();
   expect(await withSession(full,()=>configureExtraWorkCatalogPositionAction({positionId,expectedVersion:0,name:scenario.outside?'TEST A4 Zusatz am eigenen Teil':'TEST A4 KV Zusatz',standardMinutes:60,active:true,clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
-  const extra=await withSession(full,()=>changeOrderItemExtraWorkAction({lineId:randomUUID(),orderId,itemId:outsideItemId??actualParts[0].id,catalogPositionId:positionId,minutes:60,active:true,expectedLineVersion:0,expectedOrderVersion:orderVersion,clientEventId:randomUUID()}));
+  const lineId=randomUUID();
+  const extra=await withSession(full,()=>changeOrderItemExtraWorkAction({lineId,orderId,itemId:outsideItemId??actualParts[0].id,catalogPositionId:positionId,minutes:60,active:true,expectedLineVersion:0,expectedOrderVersion:orderVersion,clientEventId:randomUUID()}));
   expect(extra).toMatchObject({code:'OK'});if(extra.code!=='OK')throw Error('TEST_A4_KV_EXTRA:'+extra.code);orderVersion=extra.receipt.aggregateVersion;
+  // The fixture bills the full €140 only once the customer has approved the booked work.
+  const [workshopFlag]=await sql<{enabled:boolean}[]>`SELECT enabled FROM public.feature_flags WHERE id='p3_werkstatt'`;
+  expect(workshopFlag).toBeDefined();
+  try{
+   await sql`UPDATE public.feature_flags SET enabled=true WHERE id='p3_werkstatt'`;
+   const approval=await withSession(full,()=>recordPhoneExtraWorkApprovalAction({
+    orderId,clientEventId:randomUUID(),positions:[{lineId,lineVersion:extra.receipt.lineVersion}],
+    approvedNetAmountCents:14000,confirmationText:'TEST: Ich bestätige 140 Euro netto für die Mehrarbeit.',
+   }));
+   if(approval.code!=='OK')throw Error('H1_EXTRA_WORK_APPROVAL:'+approval.code);
+   extraApprovalEventId=approval.eventId;
+  }finally{
+   await sql`UPDATE public.feature_flags SET enabled=${workshopFlag.enabled} WHERE id='p3_werkstatt'`;
+  }
  }
  let outsideFinish:Parameters<typeof setOrderItemFinishedAction>[0]|undefined;
  for(const part of actualParts){
@@ -195,6 +211,9 @@ it.each([{vat:1900,extra:false,outside:false,unpriced:false},{vat:700,extra:true
   expect(issued.receipt).toMatchObject(scenario.outside?{netAmountCents:27000,vatAmountCents:3930,grossAmountCents:30930}:{netAmountCents:24000,vatAmountCents:1680,grossAmountCents:25680});
   const [original]=await sql`SELECT snapshot FROM public.invoices WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${issued.receipt.invoiceId}::uuid`;
   expect(original.snapshot.lines.map((line:{vat_rate_basis_points:number})=>line.vat_rate_basis_points)).toEqual(scenario.outside?[700,1900,1900]:[700,700]);
+  expect(original.snapshot.lines).toContainEqual(expect.objectContaining({
+   type:'EXTRA_WORK',minutes:60,amountCents:14000,approvalEventIds:[extraApprovalEventId],
+  }));
  }
  expect(await withSession(full,()=>getInvoiceReceiptAction({orderId,clientEventId:issue.clientEventId}))).toMatchObject({code:'OK'});
  expect(await withSession(full,()=>issueInvoiceAction(structuredClone(issue)))).toMatchObject({code:'OK',replayed:true});

@@ -17,8 +17,10 @@ export const EMPTY_INVOICE_FIELDS: InvoiceFields = {
 export type InvoiceSupplier = {
   id: string; name: string; iban: string | null; paymentTermDays: number | null;
 };
+export type InvoicePageRange = { from: number; to: number };
 export type IncomingInvoice = {
   id: string; nummer_intern: string; item_id: string; file_id: string;
+  seite_von: number | null; seite_bis: number | null;
   lieferant_id: string | null; nummer: string | null; datum: string | null;
   netto: string | null; ust: string | null; brutto: string | null;
   ust_saetze: InvoiceTaxRate[] | null;
@@ -29,7 +31,13 @@ export type IncomingInvoice = {
   aufgabe_id: string | null; ungueltig_grund: string | null;
   erfasst_von: string; erfasst_am: string; version: number;
 };
-export type InvoiceOriginal = { id: string; name: string; mime: string; sha256: string };
+export type Rechnungsbereich = {
+  von: number;
+  bis: number;
+  nummer: string;
+  erfasstAls: { id: string; nummerIntern: string } | null;
+};
+export type InvoiceOriginal = { id: string; name: string; mime: string; sha256: string; bereiche?: Rechnungsbereich[] };
 export type InvoiceDuplicate = {
   id: string; number: string | null; internalNumber: string;
   date: string | null; gross: string | null; exact: boolean;
@@ -40,7 +48,8 @@ export type InvoiceView = {
   taxRateWarning?: string | null;
   item: { id: string; version: number; at: string; channel: string; sender: string | null };
   invoice: IncomingInvoice | null; supplier: InvoiceSupplier | null;
-  originals: InvoiceOriginal[]; fileId: string | null; fields: InvoiceFields;
+  rechnungen?: { id:string; nummerIntern:string; fileId:string; pages:InvoicePageRange|null; brutto:string|null; status:IncomingInvoiceStatus }[];
+  originals: InvoiceOriginal[]; fileId: string | null; pages?: InvoicePageRange; fields: InvoiceFields;
   uncertain: number; conflict: string | null; duplicate: InvoiceDuplicate | null;
 };
 export type InvoiceFailure = {
@@ -50,6 +59,7 @@ export type InvoiceFailure = {
 export type InvoiceReadResult = { code: 'OK'; view: InvoiceView } | InvoiceFailure;
 export type InvoiceSaveInput = {
   itemId: string; fileId: string; version: number; clientKey: string;
+  pages?: InvoicePageRange | null;
   fields: InvoiceFields; status: Exclude<IncomingInvoiceStatus, 'ungueltig'>;
   paidDate: string | null; proofFileId: string | null;
   duplicateId: string | null; duplicateReason: string | null; unclearReason: string | null;
@@ -64,13 +74,13 @@ export type InvoiceResult = {
   code: 'OK'; invoice: IncomingInvoice; replayed: boolean;
 } | { code: 'DUPLICATE'; message: string; duplicate: InvoiceDuplicate } | InvoiceFailure;
 export type InvoicePorts = {
-  read: (request: { id: string }) => Promise<InvoiceReadResult>;
+  read: (request: { id: string; fileId?: string; pages?: InvoicePageRange }) => Promise<InvoiceReadResult>;
   save: (input: InvoiceSaveInput) => Promise<InvoiceResult>;
   status: (input: InvoiceChangeInput) => Promise<InvoiceResult>;
   clarify: (input: InvoiceChangeInput) => Promise<InvoiceResult>;
   searchSuppliers: (query: string) => Promise<{ code: 'OK'; suppliers: InvoiceSupplier[] } | InvoiceFailure>;
-  openOriginal: (itemId: string, fileId: string) => void;
-  createSupplier: (itemId: string) => Promise<{ code: 'OK' } | InvoiceFailure>;
+  openOriginal: (itemId: string, fileId: string, invoiceId?: string) => void;
+  createSupplier: (request: { id: string; fileId?: string; pages?: InvoicePageRange }) => Promise<{ code: 'OK' } | InvoiceFailure>;
   prepareFile: (input:IntakeFileInput) => Promise<IntakeFileGrant>;
   finishFile: (fileId:string) => Promise<IntakeCaptureResult>;
   openTask: (taskId: string) => void;

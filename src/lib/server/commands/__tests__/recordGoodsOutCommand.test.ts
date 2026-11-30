@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
+import { recordGoodsOut } from "../recordGoodsOutCommand";
 
 const { execute, randomUUID, resolveAuthorization, withTransaction } = vi.hoisted(() => ({
   execute: vi.fn(),
@@ -35,6 +36,12 @@ const EVENT = "event-goods-out";
 const ORDER = "order-goods-out";
 const INVOICE = "44444444-4444-4444-8444-444444444444";
 const OCCURRED_AT = "2026-09-09T10:15:00.000Z";
+const trackedParcel = { id: "66666666-6666-4666-8666-666666666666", tracked: true };
+const releaseAgreement = {
+  id: "77777777-7777-4777-8777-777777777777",
+  type: "ausgabe_ohne_zahlung",
+  version: 1,
+} as const;
 
 const authorization = {
   ok: true as const,
@@ -176,6 +183,9 @@ function configureSuccess(options: {
   items?: number;
   malformedReadback?: boolean;
   invoiceIssued?: boolean;
+  parcels?: ReadonlyArray<{ id: string; tracked: boolean }>;
+  foreignItem?: boolean;
+  releaseOnAgreement?: boolean;
 } = {}) {
   const mode = options.mode ?? "versand";
   const paymentMode = options.paymentMode ?? "vorkasse";
@@ -187,19 +197,37 @@ function configureSuccess(options: {
   execute.mockImplementation((query: Query) => {
     const text = queryText(query);
     if (text.includes("pg_advisory_xact_lock")) return Promise.resolve([]);
-    if (text.includes("UPDATE public.shipments")) return Promise.resolve([]);
-    // Synthetic secured parcel for the positive shipping cases. Real source
-    // qualification and missing-number rejection are exercised against Replay.
-    if (text.includes("FROM public.shipments own JOIN") || text.includes("FROM public.shipments shipment") && text.includes("AND NOT (")) return Promise.resolve([]);
-    if (text.includes("FROM public.shipments shipment")) return Promise.resolve([{id:"66666666-6666-4666-8666-666666666666"}]);
+    if (text.includes("UPDATE public.shipments")) return Promise.resolve([
+      { id: trackedParcel.id, tracking_number: "TEST-SENDUNGSNUMMER", carrier: "dhl" },
+    ]);
+    if (text.includes("FROM public.shipments own JOIN")) return Promise.resolve([]);
+    if (text.includes("FROM public.shipments shipment")) return Promise.resolve(options.parcels ?? [trackedParcel]);
     if (text.includes("FROM public.events audit")) return Promise.resolve([]);
     // Synthetic SQL fixture: no pending invoice reissue in these output cases.
     if (text.includes("payload ? 'reissue'")) return Promise.resolve([]);
     if (text.includes("FROM public.complaints")) return Promise.resolve([{batch_order_id:ORDER,records:[]}]);
+    if (text.includes("FROM public.customer_agreements")) return Promise.resolve(options.releaseOnAgreement ? [{
+      id: releaseAgreement.id, version: releaseAgreement.version, typ: releaseAgreement.type,
+      tenant_id: KREILE_TENANT_SLUG, customer_id: finishedOrder.customer_id, order_id: ORDER,
+      position: 1, bezeichnung: "Rechnung folgt", wert: null, ziel_tage: null, geld: true,
+      hinweis: false, gueltig_bis: null, grund: "TEST Versandabsprache",
+      created_at: OCCURRED_AT, created_by_name: null,
+    }] : []);
     if (text.includes("FROM public.events")) {
       eventReads += 1;
+      const event = invoiceIssued ? eventRow(mode, paymentMode, paymentStatus) : eventRowV2(mode);
+      const readback = options.releaseOnAgreement ? {
+        ...event,
+        event_schema_version: 3,
+        event_type: "ORDER_PICKED_UP_V3",
+        payload: {
+          orderId: ORDER, mode, orderVersion: 4, paymentMode, gateAllowed: true,
+          agreementId: releaseAgreement.id, agreementType: releaseAgreement.type,
+          agreementVersion: releaseAgreement.version, settlement: "invoice",
+        },
+      } : event;
       return Promise.resolve(eventReads === 1 ? [] : [{
-        ...(invoiceIssued ? eventRow(mode, paymentMode, paymentStatus) : eventRowV2(mode)),
+        ...readback,
         ...(options.malformedReadback ? { aggregate_version: 5 } : {}),
       }]);
     }
@@ -214,7 +242,7 @@ function configureSuccess(options: {
     if (text.includes("FROM private.v_payment_summary_v1")) return Promise.resolve([summary(paymentMode, paymentStatus)]);
     if (text.includes("FROM public.items")) return Promise.resolve(Array.from({ length: itemCount }, (_, index) => ({
       id: `item-${index}`,
-      tenant_id: KREILE_TENANT_SLUG,
+      tenant_id: options.foreignItem ? "TEST-fremd" : KREILE_TENANT_SLUG,
       customer_id: finishedOrder.customer_id,
       current_station_id: "fertig",
     })));
@@ -234,7 +262,6 @@ describe("recordGoodsOut", () => {
   });
 
   it("rejects malformed input before authorization and accepts only the exact runtime shape", async () => {
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     for (const candidate of [
       null,
       { ...input, mode: "pickup" },
@@ -249,7 +276,6 @@ describe("recordGoodsOut", () => {
   });
 
   it("allows permitted employees and fails closed for session, tenant, missing permission, and developer", async () => {
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "NO_SESSION", message: "none" });
     await expect(recordGoodsOut(input)).resolves.toMatchObject({ code: "UNAUTHENTICATED" });
     resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "AUTHORIZATION_UNAVAILABLE", message: "down" });
@@ -279,7 +305,6 @@ describe("recordGoodsOut", () => {
   });
 
   it("atomically persists both transport modes and returns only exact event/order readback", async () => {
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     for (const mode of ["versand", "abholung"] as const) {
       execute.mockReset();
       configureSuccess({ mode, paymentMode: mode === "versand" ? "vorkasse" : "abholung" });
@@ -310,6 +335,9 @@ describe("recordGoodsOut", () => {
       const insert = queries.find((query) => queryText(query).includes("INSERT INTO public.events"));
       expect(orderUpdate?.text).toContain("version = version + 1");
       expect(itemUpdate).toBeDefined();
+      const shipmentUpdate = queries.find((query) => queryText(query).includes("UPDATE public.shipments"));
+      if (mode === "versand") expect(shipmentUpdate?.values).toContain(trackedParcel.id);
+      else expect(shipmentUpdate).toBeUndefined();
       expect(JSON.parse(insert?.values.find((value) => typeof value === "string" && value.startsWith("{")) as string))
         .toMatchObject({ orderId: ORDER, mode, orderVersion: 4, gateAllowed: true });
       expect(queries.findIndex((query) => queryText(query).includes("FROM public.orders") && queryText(query).includes("FOR UPDATE")))
@@ -318,7 +346,6 @@ describe("recordGoodsOut", () => {
   });
 
   it("enforces all three payment modes from the canonical view and requires one active invoice", async () => {
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     for (const [paymentMode, paymentStatus] of [
       ["vorkasse", "offen"],
       ["vorkasse", "teilbezahlt"],
@@ -371,8 +398,8 @@ describe("recordGoodsOut", () => {
       execute.mockReset();
       execute.mockImplementation((query: Query) => {
         const text = queryText(query);
-        if (text.includes("FROM public.shipments own JOIN") || text.includes("FROM public.shipments shipment") && text.includes("AND NOT (")) return Promise.resolve([]);
-    if (text.includes("FROM public.shipments shipment")) return Promise.resolve([{id:"66666666-6666-4666-8666-666666666666"}]);
+        if (text.includes("FROM public.shipments own JOIN")) return Promise.resolve([]);
+        if (text.includes("FROM public.shipments shipment")) return Promise.resolve([trackedParcel]);
         if (text.includes("pg_advisory_xact_lock") || text.includes("FROM public.events")) return Promise.resolve([]);
         if (text.includes("FROM public.orders")) return Promise.resolve([{ ...finishedOrder, payment_mode: "vorkasse" }]);
         if (text.includes("FROM public.complaints")) return Promise.resolve([{batch_order_id:ORDER,records:[]}]);
@@ -387,7 +414,6 @@ describe("recordGoodsOut", () => {
   });
 
   it("rejects stale versions, non-finished state and invalid linked items with exactly zero writes", async () => {
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     for (const order of [
       { ...finishedOrder, version: 4 },
       { ...finishedOrder, station: "galvanik" },
@@ -404,20 +430,37 @@ describe("recordGoodsOut", () => {
     }
 
     execute.mockReset();
-    configureSuccess();
-    execute.mockImplementationOnce(() => Promise.resolve([]))
-      .mockImplementationOnce(() => Promise.resolve([]))
-      .mockImplementationOnce(() => Promise.resolve([finishedOrder]))
-      .mockImplementationOnce(() => Promise.resolve([])) // No pending cancellation/reissue.
-      .mockImplementationOnce(() => Promise.resolve([])) // No overdue customer debt.
-      .mockImplementationOnce(() => Promise.resolve([{batch_order_id:ORDER,records:[]}])) // No open complaint, canonical set-reader envelope.
-      .mockImplementationOnce(() => Promise.resolve([{id:"66666666-6666-4666-8666-666666666666"}])) // Secured TEST parcel.
-      .mockImplementationOnce(() => Promise.resolve([invoice]))
-      .mockImplementationOnce(() => Promise.resolve([summary("vorkasse", "bezahlt")]))
-      .mockImplementationOnce(() => Promise.resolve([{
-        id: "foreign-item", tenant_id: "foreign", customer_id: finishedOrder.customer_id, current_station_id: "fertig",
-      }]));
+    configureSuccess({ foreignItem: true });
     await expect(recordGoodsOut(input)).resolves.toMatchObject({ code: "VALIDATION_ERROR" });
+    const queries = execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n");
+    expect(queries).toContain("FROM public.items");
+    expect(queries).not.toContain("UPDATE public");
+  });
+
+  it.each([{ parcels: [] }, { parcels: [{ ...trackedParcel, tracked: false }] }])("sperrt Versand ohne nachgewiesene Sendungsnummer ($parcels)", async ({ parcels }) => {
+    configureSuccess({ parcels });
+    await expect(recordGoodsOut(input)).resolves.toEqual({
+      code: "VALIDATION_ERROR",
+      message: "Sendungsnummer fehlt – trag sie ein",
+    });
+    expect(execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n")).not.toContain("UPDATE public");
+  });
+
+  it("bucht den Versand bei wirksamer Absprache nur ohne offenes Paket ungekennzeichnet", async () => {
+    configureSuccess({ parcels: [], paymentStatus: "offen", releaseOnAgreement: true });
+    await expect(recordGoodsOut({ ...input, agreement: releaseAgreement })).resolves.toMatchObject({
+      code: "OK",
+      receipt: { mode: "versand", agreement: releaseAgreement, settlement: "invoice" },
+    });
+    const booked = execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n");
+    expect(booked).toContain("UPDATE public.orders");
+    expect(booked).not.toContain("UPDATE public.shipments");
+
+    execute.mockReset();
+    configureSuccess({ parcels: [{ ...trackedParcel, tracked: false }], paymentStatus: "offen", releaseOnAgreement: true });
+    await expect(recordGoodsOut({ ...input, agreement: releaseAgreement })).resolves.toMatchObject({
+      code: "VALIDATION_ERROR", message: "Sendungsnummer fehlt – trag sie ein",
+    });
     expect(execute.mock.calls.map(([query]) => queryText(query as Query)).join("\n")).not.toContain("UPDATE public");
   });
 
@@ -432,7 +475,6 @@ describe("recordGoodsOut", () => {
       if (text.includes("FROM public.orders")) return Promise.resolve([pickedUpOrder]);
       throw new Error(`Unexpected SQL: ${text}`);
     });
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     await expect(recordGoodsOut(input)).resolves.toMatchObject({ code: "OK", replayed: true, receipt: { eventId: EVENT } });
     for (const changed of [{ mode: "abholung" as const }, { expectedVersion: 4 }, { orderId: "another-order" }]) {
       execute.mockClear();
@@ -447,7 +489,6 @@ describe("recordGoodsOut", () => {
   it("rolls back on write/readback failures, logs diagnostics and leaks no internals to the result", async () => {
     configureSuccess({ malformedReadback: true });
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { recordGoodsOut } = await import("../recordGoodsOutCommand");
     await expect(recordGoodsOut(input)).resolves.toEqual({
       code: "UNAVAILABLE",
       message: "Warenausgang konnte nicht sicher gebucht werden.",

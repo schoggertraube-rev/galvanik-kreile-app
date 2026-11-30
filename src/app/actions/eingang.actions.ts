@@ -2,10 +2,12 @@
 import {leseLagerMaterialpositionenInTransaction} from '@/modules/lager/server-public';
 import {repairCancelledCollectionRouting} from '@/lib/server/commands/immutableInvoiceCommand';
 import {FINANCIAL_ACCESS_COPY} from '@/ui/financialAccessCopy';
+import { KALENDER_COPY } from "@/ui/kalenderCopy";
 import {recordObservedFailure} from '@/lib/server/actionObservation';
 import {observeAction,subjectForAction,logTechnical} from '@/modules/logging/server-public';
 import {readObservedAuthorization} from '@/lib/server/actionObservation';
-import {readBetriebsruheInTransaction,readLoggingSettings,readPageReadSettings} from '@/modules/fundament/server-public';
+import {readBetriebsruheInTransaction,readCompanyLetterSettings,readErkennungsEinstellungenInTransaction,readLoggingSettings,readPageReadSettings,readTodayReadSettings} from '@/modules/fundament/server-public';
+import {bindIntakeCandidatePorts} from '@/lib/server/intakeSuggestions';
 import {repairInvoiceReissueTask} from '@/lib/server/commands/immutableInvoiceCommand';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
 import {canSynchronizeIntakeMailbox} from "@/lib/auth/authorizationContract";
@@ -65,16 +67,26 @@ export async function getOrderIntakeSuggestionsAction(
     const { readIntakeSuggestions } = await import("@/lib/server/intakeSuggestions");
     return { ok: true, data: await readIntakeSuggestions(authorization.data, input, readBetriebsruheInTransaction) };
   } catch (error) {
+    if (error instanceof Error && error.message === "BETRIEBSRUHE_FORMAT_UNGUELTIG") {
+      return { ok: false, error: "QUERY_ERROR", message: KALENDER_COPY.format };
+    }
     console.error("getOrderIntakeSuggestionsAction failed", error);
     return { ok: false, error: "QUERY_ERROR", message: "Vorschläge sind derzeit nicht verfügbar." };
   }
 }
 
-export async function getIntakeMessagesAction(filter:unknown='offen'){const device=!!filter&&typeof filter==='object'&&!Array.isArray(filter)&&Object.keys(filter).length===1&&'purpose' in filter&&filter.purpose==='device';const result=await readIntakeMessages(device?'alle':filter,undefined,device?new Date(Date.now()-24*60*60*1000).toISOString():undefined);return result.code==='OK'||device&&result.code==='FORBIDDEN'?{...result,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:result;}
+export async function getIntakeMessagesAction(filter:unknown='offen'){
+ const tagZeit=filter&&typeof filter==='object'&&Object.keys(filter).length===2&&'purpose'in filter&&filter.purpose==='tag'
+  &&'jetzt'in filter&&filter.jetzt instanceof Date&&Number.isFinite(filter.jetzt.getTime())?filter.jetzt:undefined;
+ const device=!!filter&&typeof filter==='object'&&!Array.isArray(filter)&&Object.keys(filter).length===1&&'purpose' in filter&&filter.purpose==='device';
+ const result=await readIntakeMessages(tagZeit?'offen':device?'alle':filter,undefined,
+  device?new Date(Date.now()-24*60*60*1000).toISOString():undefined,tagZeit&&{jetzt:tagZeit,leseEinstellungen:readTodayReadSettings});
+ return result.code==='OK'||device&&result.code==='FORBIDDEN'?{...result,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:result;
+}
 import {readIntakeAssignment,assignIntakeCustomer,setIntakeNoBusiness,createCustomerForIntake} from '@/modules/eingang/server-public';
 export async function getIntakeAssignmentAction(input:unknown){return readIntakeAssignment(input,readCustomerProfile);}
 export async function assignIntakeCustomerAction(input:unknown){
- return observeAction('assignIntakeCustomerAction',subjectForAction('assignIntakeCustomerAction',input),async()=>{return assignIntakeCustomer(input,readCustomerProfile);
+ return observeAction('assignIntakeCustomerAction',subjectForAction('assignIntakeCustomerAction',input),async()=>{return assignIntakeCustomer(input,readCustomerProfile,invoiceEffects);
  },readLoggingSettings);
 }
 export async function setIntakeNoBusinessAction(input:unknown){
@@ -98,7 +110,7 @@ export async function reopenIntakeAction(input:unknown){
  return observeAction('reopenIntakeAction',subjectForAction('reopenIntakeAction',input),async()=>{return reopenIntake(input);
  },readLoggingSettings);
 }
-import {createIntakeMailFailureTask,createMailboxFetchRetryTask,saveTask,completeTask,readTask,createMissingGoodsTask,createOrderHandoverTask,type TaskEffectRequest} from '@/modules/tasks/server-public';
+import {createIntakeMailFailureTask,createMailboxFetchRetryTask,saveTask,completeTask,readTask,readTaskForAuthorization,createMissingGoodsTask,createOrderHandoverTask,type TaskEffectRequest} from '@/modules/tasks/server-public';
 import {createDispatchCall,recordDispatchCallResult,readDispatchCallRequirement,protectDispatchCallTask,readCompletedDispatchCallReceipt} from '@/lib/server/dispatchCallPort';
 import {DISPATCH_CALL_COPY} from '@/ui/situationCatalog';
 import {createStorageFinalTask,readStorageFinalTaskReceipt,protectStorageFinalTask} from '@/lib/server/storageFinalStagePort';
@@ -228,13 +240,16 @@ export async function getOpenIntakeMailsAction(){
 }
 import {listMicrosoftGraphInbox,readMicrosoftGraphMailbox} from '@/lib/server/microsoftGraph';
 import {parkIntakeMailImportFailure,readFailedIntakeMailImports,observeIntakeMailboxImport,readIntakeMailboxWatermark} from '@/modules/eingang/server-public';
-import {readMailboxFetchState,writeMailboxFetchState} from '@/modules/fundament/server-public';
+import {isFeatureEnabled,readMailboxFetchState,writeMailboxFetchState} from '@/modules/fundament/server-public';
 import {MAILBOX_SYNC_COPY} from '@/ui/situationCatalog';
 import {importOutlookMailAction} from '@/app/actions/communications.actions';
 async function syncIntakeMailbox():Promise<string|null>{
  const authorization=await resolveAuthorization();
  if(!authorization.ok||!canSynchronizeIntakeMailbox(authorization.data))return null;
  try{
+  const outlook=await isFeatureEnabled(authorization.data,'E05');
+  if(outlook.code!=='OK')return MAILBOX_SYNC_COPY.unavailable;
+  if(!outlook.enabled)return null;
   const mailbox=readMicrosoftGraphMailbox();
   if(!mailbox){const missing=await listMicrosoftGraphInbox();return missing.code==='OK'?MAILBOX_SYNC_COPY.unavailable:missing.message;}
   const source=await readIntakeMailboxWatermark(authorization.data,mailbox);
@@ -292,13 +307,10 @@ async function syncIntakeMailbox():Promise<string|null>{
   return failureNotice&&pendingNotice?failureNotice+'\n'+pendingNotice:failureNotice??pendingNotice;
  }catch{recordObservedFailure('INTAKE_MAIL_SYNC_FAILED');return MAILBOX_SYNC_COPY.unavailable;}
 }
-import { processIntakeDeviceRequest, discardIntakeCapture, chooseIntakeCaptureKind } from "@/modules/eingang/server-public";
-export async function chooseIntakeCaptureKindAction(input: unknown) {
- return observeAction('chooseIntakeCaptureKindAction',subjectForAction('chooseIntakeCaptureKindAction',input),async()=>{ return chooseIntakeCaptureKind(input);
- },readLoggingSettings);
-}
-import { readIntakeDrafts, writeIntakeDraft, discardIntakeDraft, retryIntakeRecognition, createIntakeContinuation } from "@/modules/eingang/server-public";
+import { processIntakeDeviceRequest, discardIntakeCapture } from "@/modules/eingang/server-public";
+import { readIntakeDrafts, writeIntakeDraft, discardIntakeDraft, retryIntakeRecognition, createIntakeContinuation, loeseEntwurfskonflikt } from "@/modules/eingang/server-public";
 import {saveGoodsReceipt,readGoodsReceipts,createGoodsReceiptStationBinding,type GoodsReceiptResult} from "@/modules/eingang/server-public";
+import {legePaketOhneBezugAb,verknuepfePaketOhneBezug} from '@/modules/eingang/server-public';
 import {parseGoodsReceiptInput} from "@/modules/eingang/public";
 import {transitionWareneingangToGalvanik} from "@/lib/server/commands/orderStationCommand";
 import {openIntakeOriginal,confirmIntakeOriginal} from "@/modules/eingang/server-public";
@@ -312,6 +324,14 @@ export async function confirmIntakeOriginalAction(input:unknown){
 }
 
 export async function getGoodsReceiptsAction(orderId:string){return readGoodsReceipts(orderId);}
+export async function legePaketOhneBezugAbAction(input:unknown){
+ return observeAction('legePaketOhneBezugAbAction',subjectForAction('legePaketOhneBezugAbAction',input),
+  ()=>legePaketOhneBezugAb(input),readLoggingSettings);
+}
+export async function verknuepfePaketOhneBezugAction(input:unknown){
+ return observeAction('verknuepfePaketOhneBezugAction',subjectForAction('verknuepfePaketOhneBezugAction',input),
+  ()=>verknuepfePaketOhneBezug(input),readLoggingSettings);
+}
 export async function saveGoodsReceiptAction(input:unknown):Promise<GoodsReceiptResult>{
  return observeAction('saveGoodsReceiptAction',subjectForAction('saveGoodsReceiptAction',input),async()=>{
  if(input&&typeof input==='object'&&'quoteId'in input)return saveGoodsReceipt(input,goodsEffects);
@@ -330,6 +350,20 @@ export async function saveIntakeDraftAction(input:unknown) {
  return observeAction('saveIntakeDraftAction',subjectForAction('saveIntakeDraftAction',input),async()=>{ return writeIntakeDraft(input);
  },readLoggingSettings);
 }
+export async function loeseEntwurfskonfliktAction(input:unknown) {
+ return observeAction('loeseEntwurfskonfliktAction',subjectForAction('loeseEntwurfskonfliktAction',input),
+  async()=>loeseEntwurfskonflikt(input),readLoggingSettings);
+}
+import {leseEingangVorschlag,fuehreEingangVorschlagAus} from '@/modules/eingang/server-public';
+async function leseEingangAufgabenbezug(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,itemId:string,version:number){
+ const task=await readTaskForAuthorization(auth,{reference:{type:'eingang',id:itemId},kind:'aufgabe',itemId},tx);
+ return task.code==='OK'&&task.canEdit&&task.reference.sourceVersion===version;
+}
+export async function leseEingangVorschlagAction(itemId:string){return leseEingangVorschlag(itemId,readCustomerProfile,leseEingangAufgabenbezug);}
+export async function fuehreEingangVorschlagAusAction(input:unknown){
+ return observeAction('fuehreEingangVorschlagAusAction',subjectForAction('fuehreEingangVorschlagAusAction',input),
+  async()=>fuehreEingangVorschlagAus(input,readCustomerProfile,leseEingangAufgabenbezug),readLoggingSettings);
+}
 export async function createIntakeContinuationAction(input:unknown) {
  return observeAction('createIntakeContinuationAction',subjectForAction('createIntakeContinuationAction',input),async()=>{ return createIntakeContinuation(input);
  },readLoggingSettings);
@@ -338,8 +372,10 @@ export async function discardIntakeDraftAction(input:unknown) {
  return observeAction('discardIntakeDraftAction',subjectForAction('discardIntakeDraftAction',input),async()=>{ return discardIntakeDraft(input);
  },readLoggingSettings);
 }
+const intakeCandidatePorts = bindIntakeCandidatePorts(readCompanyLetterSettings);
+
 export async function retryIntakeRecognitionAction(input:unknown) {
- return observeAction('retryIntakeRecognitionAction',subjectForAction('retryIntakeRecognitionAction',input),async()=>{ return retryIntakeRecognition(input);
+ return observeAction('retryIntakeRecognitionAction',subjectForAction('retryIntakeRecognitionAction',input),async()=>{ return retryIntakeRecognition(input,readErkennungsEinstellungenInTransaction,intakeCandidatePorts);
  },readLoggingSettings);
 }
 
@@ -393,7 +429,7 @@ async function matchesPendingActor(scope:string|undefined){
 export async function prepareIntakeFileAction(input: unknown,pendingScope?:string) {
  return observeAction('prepareIntakeFileAction',subjectForAction('prepareIntakeFileAction',input),async()=>{
  if(!await matchesPendingActor(pendingScope))return {code:'FORBIDDEN' as const,message:'Die Aufnahme wartet auf die ursprüngliche Anmeldung.'};
- return prepareIntakeFile(input);
+ return prepareIntakeFile(input,false,readCustomerProfile);
 
  },readLoggingSettings);
 }
@@ -401,10 +437,12 @@ export async function finishIntakeFileAction(fileId: string,pendingScope?:string
  return observeAction('finishIntakeFileAction',subjectForAction('finishIntakeFileAction',{fileId}),async()=>{
  if(customerVisible!==undefined&&typeof customerVisible!=='boolean')return {code:'VALIDATION_ERROR' as const,message:EVIDENCE_VISIBILITY_COPY.invalid};
  if(!await matchesPendingActor(pendingScope))return {code:'FORBIDDEN' as const,message:'Die Aufnahme wartet auf die ursprüngliche Anmeldung.'};
- const result=await logCapturedTakeovers(await finishIntakeFile(fileId),fileId);if(result.code!=='OK')return result;
+ const finished=await logCapturedTakeovers(await finishIntakeFile(fileId,{readSettings:readErkennungsEinstellungenInTransaction,scheduleRecognition:after,kandidaten:intakeCandidatePorts}),fileId);if(finished.code!=='OK')return finished;
+ const {kontextSichtbarkeit,...result}=finished;
  const auth=await resolveAuthorization();if(!auth.ok)return {code:'UNAUTHENTICATED' as const,message:EVIDENCE_VISIBILITY_COPY.save};
  const {synchronizeEvidenceVisibilityRetryTask}=await import('@/modules/tasks/server-public');
- const flag=await applyEvidenceUploadVisibility(auth.data,'intake-file:'+fileId,customerVisible,
+ const requestedVisibility=kontextSichtbarkeit===false?undefined:kontextSichtbarkeit??customerVisible;
+ const flag=await applyEvidenceUploadVisibility(auth.data,'intake-file:'+fileId,requestedVisibility,
   {synchronizeTask:(tx,actor,id)=>synchronizeEvidenceVisibilityRetryTask(tx,actor,id,
    {effect:(writeTx,writer,effect)=>recordIntakeTaskEffect(writeTx,writer,effect,readCustomerProfile)})});
  // No visibility intent means the unchanged native capture receipt. Its fresh

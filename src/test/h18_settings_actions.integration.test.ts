@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
+import { berlinCalendarDay } from "@/lib/domain/workingDays";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -24,6 +26,28 @@ if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || pars
 if (process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("H18_LOCAL_REPLAY_REQUIRED: service role must be unset");
 
 const sql = postgres(DATABASE_URL, { max: 2, prepare: false });
+
+async function withReminderCalendar<T>(work: () => Promise<T>): Promise<T> {
+  const rows = await sql<{id:string;ruhe:string|null;knapp:number|null}[]>`
+    SELECT id::text,betriebsruhe::text AS ruhe,termin_knapp_arbeitstage AS knapp
+    FROM public.company_settings WHERE tenant_id=${KREILE_TENANT_SLUG}`;
+  if (rows.length > 1) throw Error("H18_REMINDER_COMPANY_AMBIGUOUS");
+  const previous = rows[0];
+  const [fixture] = previous ? await sql<{id:string}[]>`
+    UPDATE public.company_settings SET betriebsruhe='[]'::jsonb,termin_knapp_arbeitstage=2
+    WHERE id=${previous.id} RETURNING id::text` : await sql<{id:string}[]>`
+    INSERT INTO public.company_settings (tenant_id,company_name,betriebsruhe,termin_knapp_arbeitstage)
+    VALUES (${KREILE_TENANT_SLUG},'SYNTHETISCH H18 Terminkalender','[]'::jsonb,2) RETURNING id::text`;
+  if (!fixture) throw Error("H18_REMINDER_COMPANY_REQUIRED");
+  try {
+    return await work();
+  } finally {
+    if (previous) await sql`UPDATE public.company_settings
+      SET betriebsruhe=${previous.ruhe}::jsonb,termin_knapp_arbeitstage=${previous.knapp}
+      WHERE id=${fixture.id}`;
+    else await sql`DELETE FROM public.company_settings WHERE id=${fixture.id}`;
+  }
+}
 const secret = "h18-settings-actions-local-only";
 const originalSecret = process.env.APP_SESSION_SECRET;
 process.env.APP_SESSION_SECRET = secret;
@@ -419,15 +443,15 @@ describe("H18 settings Server Actions against the real replay database", () => {
       expect(card.data.card.dueAt?.slice(0, 10)).toBe("2026-12-15");
       expect(card.data.card.dueDateChanges[0]).toMatchObject({ changedTo: "2026-12-15", reason: "Kundenwunsch bestätigt" });
     }
-    const [row] = await sql<{ promised_due_date: string; version: number; event_count: number }[]>`
-      SELECT orders.promised_due_date::date::text AS promised_due_date, orders.version,
+    const [row] = await sql<{ due_date: string; version: number; event_count: number }[]>`
+      SELECT orders.due_date::date::text AS due_date, orders.version,
         (SELECT count(*)::integer FROM public.events events
          WHERE events.tenant_id = orders.tenant_id AND events.order_id = orders.id
            AND events.event_type = 'ORDER_PROMISED_DUE_DATE_CHANGED_V1'
            AND events.payload->>'promisedDueDate' = '2026-12-15') AS event_count
       FROM public.orders orders WHERE orders.id = ${intake.receipt.orderId}
     `;
-    expect(row).toEqual({ promised_due_date: "2026-12-15", version: 2, event_count: 1 });
+    expect(row).toEqual({ due_date: "2026-12-15", version: 2, event_count: 1 });
   }, 30_000);
 
   it("H18.7 keeps an order with a card read error in getOrdersDb and exposes its code", async () => {
@@ -509,7 +533,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
       const authorization = await resolveAuthorization();
       if (!authorization.ok) throw new Error(`C1A_AUTH_FAILED:${authorization.reason}`);
       const { readTodayDashboard } = await import("@/lib/server/todayDashboard");
-      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();});
+      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();}, readBetriebsruheInTransaction);
     });
     expect(dashboard.items.some((item) => item.orderId === intake.receipt.orderId)).toBe(false);
 
@@ -823,12 +847,12 @@ describe("H18 settings Server Actions against the real replay database", () => {
       const authorization = await resolveAuthorization();
       if (!authorization.ok) throw new Error(`H18_TODAY_PREFERENCES_AUTH_FAILED:${authorization.reason}`);
       const { readTodayDashboard } = await import("@/lib/server/todayDashboard");
-      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();});
+      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();}, readBetriebsruheInTransaction);
     });
     expect(dashboard.layout).toEqual(layout);
   }, 30_000);
 
-  it("H18.8 saves a Der-Tag reminder through the UI action with DB, event and dashboard readback", async () => {
+  it("H18.8 saves a Der-Tag reminder through the UI action with DB, event and dashboard readback", async () => withReminderCalendar(async () => {
     const fixture = await createFixture("today-reminder");
     const dueDate = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Europe/Berlin",
@@ -840,7 +864,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
     const intake = await withSession(fixture, () => createOrderIntakeAction({
       clientEventId: randomUUID(),
       customer: { mode: "EXISTING", customerId: fixture.customerId },
-      dueDate,
+      dueDate: berlinCalendarDay(),
       geprueft: true,
       termStatus: "bestaetigt",
       intakeSource: "persoenlich",
@@ -865,7 +889,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
       const authorization = await resolveAuthorization();
       if (!authorization.ok) throw new Error(`H18_TODAY_REMINDER_AUTH_FAILED:${authorization.reason}`);
       const { readTodayDashboard } = await import("@/lib/server/todayDashboard");
-      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();});
+      return readTodayDashboard(authorization.data,async()=>{const{getComplaints}=await import('@/app/actions/complaints.actions');return getComplaints();},async()=>{const{getQuoteFollowupsForTodayAction}=await import('@/app/actions/quotes.actions');return getQuoteFollowupsForTodayAction();}, readBetriebsruheInTransaction);
     });
     const before = await readDashboard();
     const item = before.items.find((entry) => entry.orderId === intake.receipt.orderId);
@@ -900,7 +924,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
     });
     const after = await readDashboard();
     expect(after.items).toContainEqual(expect.objectContaining({ key: item.key, snoozedUntil: saved.data.reminderUntil }));
-  }, 30_000);
+  }), 30_000);
 });
 
 it('4c persists editable email_templates through the real settings action, event, replay and reread',async()=>{

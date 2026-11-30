@@ -2,14 +2,14 @@
 import {withRestoredTestSource} from '@/test/fixtures/restoredTestSource';
 // Ausgangsfakt synthetisch, Writer-Nachweis in collection_reminder.integration.test.ts
 // und dispatch_call.integration.test.ts; Brief/Post/Task danach echte Writer.
-import {vi,it,expect} from 'vitest';
+import {beforeAll,vi,it,expect} from 'vitest';
 import {randomUUID,createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
-import {sql,full,withSession,nativeFetch,createFixture} from '../../../e2e/ablauf/replayHarness';
+import {sql,full,withSession,nativeFetch,createFixture,enableOutlookTestFixture} from '../../../e2e/ablauf/replayHarness';
 import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {sendCustomerMailAction} from '@/app/actions/communications.actions';
 import {getOrdersDb} from '@/app/actions/orders.actions';
@@ -27,6 +27,7 @@ import {readHistoricalDispatchClock,historicalDispatchDate,dispatchFollowupBound
 import {canonicalJson} from '@/lib/domain/canonicalJson';
 import {CUSTOMER_COLLECTION_COPY} from '@/ui/situationCatalog';
 if(!process.env.DATABASE_URL||process.env.DATABASE_URL!==process.env.H18_EXPECTED_DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1')throw Error('STORAGE_LETTER_LOOPBACK_REQUIRED');
+beforeAll(enableOutlookTestFixture);
 
 async function prepareLetter(label:string,endCall=true,shared=false){
  const clock=await readHistoricalDispatchClock(sql,KREILE_TENANT_SLUG,full.actorId);

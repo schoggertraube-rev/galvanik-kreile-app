@@ -13,7 +13,8 @@ import type {
 import { kundeVollstaendigkeit } from "../orderReadiness";
 import { customerCountryLabel } from "../customerFormContract";
 import {customerPaymentLabel} from "../paymentPreferenceContract";
-import { CustomerEditor } from "./CustomerEditor";
+import { CustomerEditor, type CustomerEditorSaveResult } from "./CustomerEditor";
+import type { CustomerCardModel } from "../server/types";
 import { CustomerAgreementDialog } from "./CustomerAgreementDialog";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
 import {
@@ -124,6 +125,7 @@ export function CustomerCardView({
   onOpenOrder,
   onClose,
   onSaveCustomer,
+  onReloadCustomer,
   onNewOrder,
   documentsPanel,
   complaintsPanel,
@@ -141,7 +143,8 @@ export function CustomerCardView({
   state: CustomerCardState;
   onOpenOrder: (id: string) => void;
   onClose: () => void;
-  onSaveCustomer?: (input: UpdateCustomerInput) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onSaveCustomer?: (input: UpdateCustomerInput) => Promise<CustomerEditorSaveResult>;
+  onReloadCustomer?: () => Promise<CustomerCardModel|null>;
   onNewOrder?: () => void;
   documentsPanel?: ReactNode;
   complaintsPanel?: ReactNode;
@@ -315,7 +318,7 @@ export function CustomerCardView({
     <Seitenblatt dataSpecId="kunde" titel={`Kundenkarte ${card.customerNumber ?? card.name}`} onSchliessen={onClose}>
       <Karte kopf={head} haupt={main} rail={rail} fuss={footer} />
     </Seitenblatt>
-    {editOpen && onSaveCustomer ? <CustomerEditor takeover={takeover} card={card} canManageMoney={canManageMoney} canManageSupplierBank={canManageSupplierBank} canDecide={canDecide} missingFirst={missingFirst} checkAddress={checkAddress} onSave={onSaveCustomer} onClose={()=>setEditOpen(false)} onSaved={message=>{setEditOpen(false);setSaveMessage(message)}}/>:null}
+    {editOpen && onSaveCustomer ? <CustomerEditor takeover={takeover} card={card} canManageMoney={canManageMoney} canManageSupplierBank={canManageSupplierBank} canDecide={canDecide} missingFirst={missingFirst} checkAddress={checkAddress} onSave={onSaveCustomer} onReload={onReloadCustomer} onClose={()=>setEditOpen(false)} onSaved={message=>{setEditOpen(false);setSaveMessage(message)}}/>:null}
     {agreementDialog && onSaveAgreement && onRevokeAgreement ? <CustomerAgreementDialog
       target={{customerId:card.id,customerNumber:card.customerNumber,customerName:card.companyName ?? card.name}}
       mode={agreementDialog.mode}

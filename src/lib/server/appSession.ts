@@ -2,12 +2,15 @@ import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import crypto from "crypto";
 import { cookies, headers } from "next/headers";
 import {CACHE_SCOPE_COOKIE,CACHE_SCOPE_MAX_AGE_SECONDS} from '@/lib/offline/cacheScopeMarker';
-import { readSessionInactivity, type SessionInactivity } from '@/lib/auth/sessionInactivity';
+import { SESSION_TTL_MS, readHandySessionPolicy, readSessionInactivity, type SessionInactivity, type SessionInactivitySettings } from '@/lib/auth/sessionInactivity';
 import type { Geraet } from '@/ui/kr/typen';
 
 // ─── Konstanten ─────────────────────────────────────────────────────────────
 export const COOKIE_NAME = "kreile_app_session";
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 Stunden
+const SESSION_BOUNDARY_COOKIE = "kreile_app_session_boundary";
+const HANDY_LEASE_PREFIX = "kreile_app_handy_lease_";
+const MAX_BROWSER_CREDENTIAL_MS = CACHE_SCOPE_MAX_AGE_SECONDS * 1000;
+export { SESSION_TTL_MS };
 export function cacheScopeFromCredential(credential:string):string{return crypto.createHash('sha256').update('offline-cache:'+credential).digest('hex');}
 export const APP_TENANT_ID = KREILE_TENANT_SLUG;
 
@@ -29,6 +32,9 @@ export type AppSession = {
   lastSeen?: number;
   device?: Geraet;
   readScope?: string;
+  pinFingerprint?: string;
+  handySliding?: true;
+  handyRequestAt?: number;
 };
 
 export function appSessionReadScope(token: string, session: AppSession): string {
@@ -41,6 +47,45 @@ function activityCookieName(scope: string): string {
 
 function activitySignature(scope: string, lastSeen: number, secret: string): string {
   return crypto.createHmac('sha256', secret).update(`app-activity:v1:${scope}:${lastSeen}`).digest('hex');
+}
+
+function handyLeaseName(scope: string): string {
+  return HANDY_LEASE_PREFIX + scope;
+}
+
+function boundarySignature(scope: string, secret: string): string {
+  return crypto.createHmac('sha256', secret).update('app-session-boundary:v1:' + scope).digest('hex');
+}
+
+function readSessionBoundary(value: string, secret: string): string | null {
+  const match = value.match(/^([a-f0-9]{64}|logout)\.([a-f0-9]{64})$/);
+  if (!match) return null;
+  const expected = boundarySignature(match[1], secret);
+  return crypto.timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(expected, 'hex')) ? match[1] : null;
+}
+
+function handyCredential(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const separator = value.indexOf('~');
+  return separator > 0 ? value.slice(0, separator) : undefined;
+}
+
+function handyLeaseSignature(scope: string, requestAt: number, expiresAt: number, secret: string): string {
+  return crypto.createHmac('sha256', secret)
+    .update(`app-handy-lease:v1:${scope}:${requestAt}:${expiresAt}`).digest('hex');
+}
+
+function readHandyLease(session: AppSession, scope: string, value: string | undefined, secret: string, now: number): AppSession {
+  const match = value?.slice(value.indexOf('~') + 1).match(/^(\d{1,16})\.(\d{1,16})\.([a-f0-9]{64})$/);
+  if (!match) return session;
+  const requestAt = Number(match[1]);
+  const expiresAt = Number(match[2]);
+  if (!Number.isSafeInteger(requestAt) || !Number.isSafeInteger(expiresAt)
+    || requestAt < session.issuedAt || requestAt > now || expiresAt <= requestAt) return session;
+  const expected = handyLeaseSignature(scope, requestAt, expiresAt, secret);
+  return crypto.timingSafeEqual(Buffer.from(match[3], 'hex'), Buffer.from(expected, 'hex'))
+    ? { ...session, handyRequestAt: requestAt, expiresAt: Math.min(expiresAt, requestAt + MAX_BROWSER_CREDENTIAL_MS) }
+    : session;
 }
 
 function readSessionActivity(
@@ -119,6 +164,7 @@ export function verifyAppSessionToken(
   token: string,
   secret: string,
   now: number = Date.now(),
+  readCookie?: (name: string) => string | undefined,
 ): SessionVerificationResult {
   const dotIndex = token.indexOf(".");
   if (dotIndex === -1 || dotIndex === 0 || dotIndex === token.length - 1) {
@@ -166,7 +212,9 @@ export function verifyAppSessionToken(
     !session ||
     typeof session.userId !== "string" ||
     typeof session.role !== "string" ||
-    typeof session.tenantId !== "string"
+    typeof session.tenantId !== "string" ||
+    !Number.isSafeInteger(session.issuedAt) ||
+    !Number.isSafeInteger(session.expiresAt)
   ) {
     return { ok: false, reason: "MALFORMED" };
   }
@@ -185,7 +233,21 @@ export function verifyAppSessionToken(
   if (session.readScope !== undefined && (typeof session.readScope !== 'string' || !/^[0-9a-f]{64}$/.test(session.readScope))) {
     return { ok: false, reason: "MALFORMED" };
   }
+  if (session.pinFingerprint !== undefined &&
+      (typeof session.pinFingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(session.pinFingerprint))) {
+    return { ok: false, reason: "MALFORMED" };
+  }
+  if (session.handyRequestAt !== undefined ||
+    (session.handySliding !== undefined &&
+      (session.handySliding !== true || session.device !== 'handy' || session.expiresAt <= session.issuedAt))) {
+    return { ok: false, reason: "MALFORMED" };
+  }
 
+  if (session.handySliding && readCookie) {
+    session = { ...session, expiresAt: Math.min(session.expiresAt, session.issuedAt + MAX_BROWSER_CREDENTIAL_MS) };
+    const scope = appSessionReadScope(token, session);
+    session = readHandyLease(session, scope, readCookie(handyLeaseName(scope)), secret, now);
+  }
   if (now > session.expiresAt) {
     return { ok: false, reason: "EXPIRED" };
   }
@@ -199,19 +261,64 @@ export function verifyAppSessionToken(
  * Kein Logging von Session-Inhalten oder Secrets.
  */
 export async function readAppSession(): Promise<SessionReadResult> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return { ok: false, reason: "NO_COOKIE" };
+  return readAppSessionCookies(await cookies());
+}
+
+type SessionCookieStore = {
+  get: (name: string) => { value: string } | undefined;
+  getAll?: () => { name: string; value: string }[];
+};
+type CredentialResult = Exclude<SessionReadResult, { ok: true }> | { ok: true; session: AppSession; token: string };
+
+export function readAppSessionCredential(
+  cookieStore: SessionCookieStore,
+  now = Date.now(),
+): CredentialResult {
+  const fixed = cookieStore.get(COOKIE_NAME)?.value;
+  const boundary = cookieStore.get(SESSION_BOUNDARY_COOKIE)?.value;
+  const receipts = !fixed && boundary === undefined
+    ? cookieStore.getAll?.().filter(({ name }) => name.startsWith(HANDY_LEASE_PREFIX)) ?? []
+    : [];
+  if (!fixed && boundary === undefined && receipts.length === 0) return { ok: false, reason: "NO_COOKIE" };
   const secret = getSecretKey();
-  const now = Date.now();
-  const result = verifyAppSessionToken(token, secret, now);
-  if (!result.ok) return result;
-  const scope = appSessionReadScope(token, result.session);
-  return { ok: true, session: readSessionActivity(result.session, scope, cookieStore.get(activityCookieName(scope))?.value, secret, now) };
+
+  function verify(token: string | undefined, expectedScope?: string): CredentialResult {
+    if (!token) return { ok: false, reason: "NO_COOKIE" };
+    const result = verifyAppSessionToken(token, secret, now, name => cookieStore.get(name)?.value);
+    if (!result.ok) return result;
+    const scope = appSessionReadScope(token, result.session);
+    if (expectedScope && scope !== expectedScope) return { ok: false, reason: "INVALID_SIGNATURE" };
+    const session = readSessionActivity(result.session, scope, cookieStore.get(activityCookieName(scope))?.value, secret, now);
+    return { ok: true, session, token };
+  }
+
+  if (boundary !== undefined) {
+    const scope = readSessionBoundary(boundary, secret);
+    if (scope === null) return { ok: false, reason: "INVALID_SIGNATURE" };
+    if (scope === 'logout') return { ok: false, reason: "NO_COOKIE" };
+    return verify(handyCredential(cookieStore.get(handyLeaseName(scope))?.value) ?? fixed, scope);
+  }
+  if (fixed) return verify(fixed);
+
+  // After the boundary's browser lifetime, earlier credentials have expired.
+  // Do not choose between multiple remaining identities.
+  const candidates = receipts
+    .map(({ name, value }) => verify(handyCredential(value), name.slice(HANDY_LEASE_PREFIX.length)))
+    .filter(candidate => candidate.ok && candidate.session.handySliding);
+  return candidates.length === 1 ? candidates[0] : { ok: false, reason: "NO_COOKIE" };
+}
+
+export function readAppSessionCookies(cookieStore: SessionCookieStore, now = Date.now()): SessionReadResult {
+  const result = readAppSessionCredential(cookieStore, now);
+  return result.ok ? { ok: true, session: result.session } : result;
 }
 
 // ─── Cookie I/O: Setzen ──────────────────────────────────────────────────────
-export async function setAppSession(session: AppSession, tabletInput?: 'tablet'): Promise<void> {
+export async function setAppSession(
+  session: AppSession,
+  tabletInput?: 'tablet',
+  readSettings?: (tenantId: string) => Promise<SessionInactivitySettings | null>,
+): Promise<void> {
   const cookieStore = await cookies();
   let device = session.device;
   if (!device) {
@@ -231,16 +338,58 @@ export async function setAppSession(session: AppSession, tabletInput?: 'tablet')
     }
   }
   if ((device === 'desktop' || device === undefined) && tabletInput === 'tablet') device = 'tablet';
-  const initialized = { ...session, device, lastSeen: undefined };
+  const handy = device === 'handy' && readSettings
+    ? readHandySessionPolicy(await readSettings(session.tenantId))
+    : null;
+  const initialized: AppSession = {
+    ...session,
+    device,
+    lastSeen: undefined,
+    ...(handy ? {
+      readScope: crypto.randomBytes(32).toString('hex'),
+      expiresAt: session.issuedAt + handy.lifetimeMinutes * 60_000,
+      handySliding: true,
+    } : {}),
+  };
   const token = signAppSession(initialized, getSecretKey());
-  cookieStore.set(COOKIE_NAME, token, getCookieOptions(new Date(session.expiresAt)));
+  const scope = appSessionReadScope(token, initialized);
+  const fixedExpiry = Math.min(initialized.expiresAt, session.issuedAt + MAX_BROWSER_CREDENTIAL_MS);
+  clearHandyCredentials(cookieStore);
+  cookieStore.set(COOKIE_NAME, token, getCookieOptions(new Date(fixedExpiry)));
+  if (handy) {
+    const receipt = renewedHandyLease(token, initialized, handy.lifetimeMinutes, session.issuedAt);
+    if (receipt) cookieStore.set(receipt);
+  }
+  setSessionBoundary(cookieStore, scope);
   // Persistent reading fence, not a session lease. Offline contact age and
   // online authorization remain independently checked at their existing ports.
-  setSessionReadScopeCookie(cookieStore, appSessionReadScope(token, initialized));
+  setSessionReadScopeCookie(cookieStore, scope);
+}
+
+function setSessionBoundary(store: Awaited<ReturnType<typeof cookies>>, scope: string) {
+  const signed = scope + '.' + boundarySignature(scope, getSecretKey());
+  store.set(SESSION_BOUNDARY_COOKIE, signed, getCookieOptions(new Date(Date.now() + MAX_BROWSER_CREDENTIAL_MS)));
+}
+
+function clearHandyCredentials(store: Awaited<ReturnType<typeof cookies>>) {
+  for (const { name } of store.getAll?.() ?? []) {
+    if (name.startsWith(HANDY_LEASE_PREFIX)) store.delete(name);
+  }
 }
 
 function setSessionReadScopeCookie(store: Awaited<ReturnType<typeof cookies>>, scope: string) {
   store.set(CACHE_SCOPE_COOKIE, scope, { ...getCookieOptions(), httpOnly: false, maxAge: CACHE_SCOPE_MAX_AGE_SECONDS });
+}
+
+export function renewedHandyLease(token: string, session: AppSession, lifetimeMinutes: number, now = Date.now()) {
+  if (!session.handySliding || now >= session.expiresAt) return null;
+  const scope = appSessionReadScope(token, session);
+  const expiresAt = now + lifetimeMinutes * 60_000;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return null;
+  const name = handyLeaseName(scope);
+  const value = token + '~' + now + '.' + expiresAt + '.' + handyLeaseSignature(scope, now, expiresAt, getSecretKey());
+  const browserExpiry = Math.min(expiresAt, now + MAX_BROWSER_CREDENTIAL_MS);
+  return { ...getCookieOptions(new Date(browserExpiry)), name, value };
 }
 
 /** Updates only this signed session. The fixed end and its offline reading partition stay the same. */
@@ -248,32 +397,36 @@ export async function renewAppSessionActivity(
   identity: { userId: string; issuedAt: number; sessionScope: string },
   inactivity: SessionInactivity,
 ): Promise<SessionInactivity | null> {
+  const now = inactivity.serverAt;
+  if (typeof now !== 'number' || !Number.isSafeInteger(now) || now <= 0) return null;
   const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return null;
-  const now = Date.now();
   const secret = getSecretKey();
-  const result = verifyAppSessionToken(token, secret, now);
+  const result = readAppSessionCredential(cookieStore, now);
   if (!result.ok || result.session.userId !== identity.userId
     || result.session.issuedAt !== identity.issuedAt) return null;
 
-  const sessionScope = appSessionReadScope(token, result.session);
+  const sessionScope = appSessionReadScope(result.token, result.session);
   if (sessionScope !== identity.sessionScope) return null;
   const activityCookie = activityCookieName(sessionScope);
-  const session = readSessionActivity(result.session, sessionScope, cookieStore.get(activityCookie)?.value, secret, now);
-  const allowed = readSessionInactivity(session, { minutes: inactivity.minutes });
+  const session = result.session;
+  // The authorization resolver has already applied the handset policy to this limit.
+  const resolved = { ...session, device: undefined };
+  const settings = { minutes: inactivity.minutes };
+  const allowed = readSessionInactivity(resolved, settings);
   if (now >= allowed.expiresAt || now >= inactivity.expiresAt) return null;
   const minimumInterval = Math.min(30_000, inactivity.minutes * 10_000);
   if (now - allowed.lastSeen < minimumInterval) return { ...allowed, serverAt: now, sessionScope };
 
-  const renewed = { ...session, lastSeen: now };
+  const renewed = { ...resolved, lastSeen: now };
   cookieStore.set(activityCookie, `${now}.${activitySignature(sessionScope, now, secret)}`, getCookieOptions(new Date(session.expiresAt)));
-  return { ...readSessionInactivity(renewed, { minutes: inactivity.minutes }), serverAt: now, sessionScope };
+  return { ...readSessionInactivity(renewed, settings), serverAt: now, sessionScope };
 }
 
 // ─── Cookie I/O: Löschen ────────────────────────────────────────────────────
 export async function clearAppSession(): Promise<void> {
   const cookieStore = await cookies();
+  setSessionBoundary(cookieStore, 'logout');
+  clearHandyCredentials(cookieStore);
   try{cookieStore.delete(COOKIE_NAME);}finally{cookieStore.delete(CACHE_SCOPE_COOKIE);}
 }
 

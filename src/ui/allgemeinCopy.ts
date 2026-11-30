@@ -20,9 +20,11 @@ export const PIN_LOGIN_COPY={
  incomplete:'Anmeldung konnte nicht sicher abgeschlossen werden.',
  blocked:(time:string)=>`Zu viele Versuche. Versuch es um ${time} wieder.`,
  personenleiste:'Wähle dich aus',
- kuerzelLabel:'Dein Kürzel',
- nichtDu:(vorname:string)=>`Nicht ${vorname}? Mit deinem Kürzel anmelden`,
- kuerzelOderCodeFalsch:'Kürzel oder Code passt nicht. Gib beides noch einmal ein.',
+ willkommen:'Willkommen',
+ personWaehlen:'Wer bist du? Person wählen',
+ nichtDu:(vorname:string)=>'Nicht '+vorname+'? Person wählen',
+ anderePerson:'Andere Person',
+ personenblatt:'Wer meldet sich an?',
  wartungAusgeblendet:(n:number)=>`${n} Logins sind ausgeblendet, weil Angaben fehlen. Die Wartung ergänzt sie in den Einstellungen.`,
  nichtVerfuegbar:'Die Anmeldung ist gerade nicht erreichbar. Versuch es in einer Minute noch einmal.',
  laedt:'Anmeldung wird geladen …',
@@ -60,7 +62,14 @@ export const MAIL_RESEND_COPY={
  canceledTaskDescription:(invoice:string,customer:string,sentAt:string|null)=>'Kunde: '+customer+'\nRechnung: '+invoice+'\nSendezeit: '+(sentAt?new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'medium',timeZone:'Europe/Berlin'}).format(new Date(sentAt)):'nicht belegt'),
  canceled:(invoice:string)=>'Rechnung '+invoice+' ist storniert – Versand nicht mehr nötig'
 };
-export const MANAGED_USER_COPY={forbidden:"Nutzer dürfen nicht geändert werden."} as const;
+export const MANAGED_USER_COPY={
+  forbidden: "Nutzer dürfen nicht geändert werden.",
+  pinChange: (name: string) => `Neue PIN meldet ${name} auf allen Geräten ab.`,
+  handySignOut: (minutes: number) => `Handy nach ${minutes} Minuten ohne Bedienung abmelden`,
+  handyDuration: 'Handy bleibt angemeldet',
+  handyDays: 'Tage',
+  handyInvalid: 'Trag eine ganze Anzahl Tage ab 1 ein.',
+} as const;
 /** Owner 19.11.: literal vorfinal source copy, separate from frozen V45 flows. */
 export const VORFINAL_COPY = {
   "vorfinal.kopf.plus.label": "Neuer Eingang",
@@ -100,7 +109,7 @@ export const SURFACE_ASSIGNMENT_COPY={
 /** PL20.11 L1: operating limits in the existing company settings. */
 export const DIALOG_LOAD_COPY={unavailable:'Der Dialog hat sich nicht geladen – lade die Seite neu.',mailUnavailable:'Die Mailansicht hat sich nicht geladen – lade die Seite neu.',reload:'Neu laden'} as const;
 /** PLAN_LADEZEIT E3: only stale model facts use these refresh messages. */
-export const TODAY_MODEL_COPY={homeTitle:'Der Tag',cardRefreshing:'Diese Karte holt sich gerade den neuesten Stand.',reload:'Jetzt laden',mainRefreshing:'Ich hole gerade den neuesten Stand – dein nächster Schritt erscheint gleich.',rebuildButton:'Startseite neu aufbauen',rebuildRunning:'Ich baue die Startseite gerade neu auf – das dauert ein paar Sekunden.',rebuildDone:'Die Startseite ist neu aufgebaut.'} as const;
+export const TODAY_MODEL_COPY={homeTitle:'Der Tag',cardRefreshing:'Diese Karte holt sich gerade den neuesten Stand.',reload:'Jetzt laden',mainRefreshing:'Ich hole gerade den neuesten Stand – dein nächster Schritt erscheint gleich.',preparedStand:(time:string)=>`Stand ${time}`,partUnavailable:(block:string)=>`${block} lädt gerade nicht – tippe zum Neuladen`,rebuildButton:'Startseite neu aufbauen',rebuildRunning:'Ich baue die Startseite gerade neu auf – das dauert ein paar Sekunden.',rebuildDone:'Die Startseite ist neu aufgebaut.'} as const;
 export const TODAY_PLAN_COPY={title:'Tagesplan',period:'Zeitraum',today:'Heute',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen'} as const;
 export const TODAY_INVOICE_COPY={
  title:'Offene Rechnungen',
@@ -158,4 +167,7 @@ export const FELDWAHL_COPY = {
   ziffern: 'Ziffern', komma: 'Dezimalkomma', loeschen: 'Letzte Stelle löschen',
   tastatur: 'Gerätetastatur', leeren: 'Leeren', uebernehmen: 'Wert übernehmen',
   plus: 'Um einen Schritt erhöhen', minus: 'Um einen Schritt verringern',
+} as const;
+export const WHAT_IS_NEW_COPY = {
+ unavailable:'Diese Neuerung ist bei dir noch nicht eingeschaltet.',
 } as const;

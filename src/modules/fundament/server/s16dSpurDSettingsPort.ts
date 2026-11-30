@@ -3,6 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { readWerkstattWochenzielInTransaction } from "@/lib/server/werkstattStationszahlen";
+import { readTenantFeatureRows } from "./tenantFeaturePort";
 
 type Entnahme = "umlagerung" | "verbrauch";
 type Bilanzbewertung = "letzter_ek" | "gleitender_durchschnitt" | "hoechster_ek";
@@ -16,6 +17,12 @@ export type LagerEinstellungen = Readonly<{
   entnahme_regel_je_rubrik: Readonly<Record<string, Entnahme>>;
   bezugskosten_einbeziehen: boolean;
   bilanzbewertung_methode: Bilanzbewertung;
+}>;
+
+export type LagerBelegEinstellungen = Readonly<{
+  lager_beleg_preisabweichung_prozent: number | null;
+  lager_beleg_abgleich_tage: number | null;
+  ki_sicherheitsschwelle: number | null;
 }>;
 
 export type KanalAnhangGrenzen = Readonly<{ anhang_max_mb: number; mime_original_max_mb: number }>;
@@ -82,13 +89,18 @@ type KanalFristen = Readonly<{
   bank_email: string | null;
 }>;
 
-type Stand = Kennzeichen & Zielwerte & KanalFristen & Omit<MetallkursEinstellungen,"kurs_metalle"> & LagerEinstellungen & KanalAnhangGrenzen & BetriebswaechterEinstellungen
+type Stand = Kennzeichen & Zielwerte & KanalFristen & Omit<MetallkursEinstellungen,"kurs_metalle"> & LagerEinstellungen & LagerBelegEinstellungen & KanalAnhangGrenzen & BetriebswaechterEinstellungen
   & Omit<MahnEinstellungen,"mahnstufen_tage_nach_faelligkeit">
   & Omit<ZahlungsmusterEinstellungen,"vorkasse_startgrenzen_cent"> & {
   betrieb_messgrenzen: unknown;
   kanal_zielgeraete: readonly string[];
   kanal_aufbewahrung: string;
-  ki_sicherheitsschwelle: number | null;
+  erkennung_modelle: Readonly<{ dokument: string; rechnung: string | null; bon: string | null }>;
+  eingang_vorschlaege_max?: number | null;
+  eingang_selbst_handeln?: boolean | null;
+  eingang_liegefrist_arbeitsstunden?: number | null;
+  eingang_kandidat_stufen?: Readonly<Record<"ustid" | "adresse" | "domain" | "telefon" | "name" | "mailfaden" | "teil" | "ware_erwartet", number>> | null;
+  eingang_verdacht_muster?: readonly string[] | null;
   annahme_zustaende: unknown;
   suchalias_gruppen: unknown;
   energie_pauschale_cent_je_verfahren: Readonly<Record<string, number>>;
@@ -120,6 +132,7 @@ type Stand = Kennzeichen & Zielwerte & KanalFristen & Omit<MetallkursEinstellung
 async function readSpurDStand(tx: PrivilegedTenantTransaction, tenantId: string): Promise<Stand> {
   const rows = await tx.execute<{ stand: Stand }>(sql`
     SELECT CASE WHEN firma.id IS NULL THEN private.s16d_spur_d_standardwerte()
+      || jsonb_build_object('lager_beleg_preisabweichung_prozent',NULL::numeric,'lager_beleg_abgleich_tage',NULL::integer)
       ELSE jsonb_build_object(
         'offline_max_stunden', firma.offline_max_stunden,
         'geraetefreigabe_aktiv', firma.geraetefreigabe_aktiv,
@@ -190,7 +203,17 @@ async function readSpurDStand(tx: PrivilegedTenantTransaction, tenantId: string)
         'betrieb_messgrenzen', firma.betrieb_messgrenzen,
         'kanal_aufbewahrung', firma.kanal_aufbewahrung,
         'ki_sicherheitsschwelle', firma.ki_sicherheitsschwelle,
+        'lager_beleg_preisabweichung_prozent', firma.lager_beleg_preisabweichung_prozent,
+        'lager_beleg_abgleich_tage', firma.lager_beleg_abgleich_tage,
+        'erkennung_modelle', CASE WHEN firma.erkennung_modelle->'dokument' = 'null'::jsonb
+          THEN jsonb_set(firma.erkennung_modelle, '{dokument}', private.s16d_spur_d_standardwerte()->'erkennung_modelle'->'dokument')
+          ELSE firma.erkennung_modelle END,
         'annahme_zustaende', firma.annahme_zustaende,
+        'eingang_vorschlaege_max', to_jsonb(firma)->'eingang_vorschlaege_max',
+        'eingang_selbst_handeln', to_jsonb(firma)->'eingang_selbst_handeln',
+        'eingang_liegefrist_arbeitsstunden', to_jsonb(firma)->'eingang_liegefrist_arbeitsstunden',
+        'eingang_kandidat_stufen', to_jsonb(firma)->'eingang_kandidat_stufen',
+        'eingang_verdacht_muster', to_jsonb(firma)->'eingang_verdacht_muster',
         'suchalias_gruppen', firma.suchalias_gruppen,
         'energie_pauschale_cent_je_verfahren', firma.energie_pauschale_cent_je_verfahren,
         'mehrarbeit_spielraum_basispunkte', firma.mehrarbeit_spielraum_basispunkte,
@@ -218,6 +241,17 @@ export async function readLagerEinstellungen(
       lager_regelversion, entnahme_regel_je_rubrik, bezugskosten_einbeziehen, bilanzbewertung_methode };
   };
   return tx ? read(tx) : withPrivilegedTenantTransaction({ tenantId }, read);
+}
+
+export async function readLagerBelegEinstellungen(
+  tenantId: string, tx?: PrivilegedTenantTransaction,
+): Promise<LagerBelegEinstellungen> {
+  const read = async (transaction: PrivilegedTenantTransaction) => {
+    const {lager_beleg_preisabweichung_prozent,lager_beleg_abgleich_tage,ki_sicherheitsschwelle} =
+      await readSpurDStand(transaction, tenantId);
+    return {lager_beleg_preisabweichung_prozent,lager_beleg_abgleich_tage,ki_sicherheitsschwelle};
+  };
+  return tx ? read(tx) : withPrivilegedTenantTransaction({tenantId},read);
 }
 
 /** Im bestehenden Rechnungs- und Ausgangsbefehl innerhalb seiner Transaktion lesen. */
@@ -478,12 +512,16 @@ function istZustandsChip(wert: unknown): wert is ZustandsChip {
 }
 
 export async function readErkennungsEinstellungenInTransaction(tx: PrivilegedTenantTransaction, tenantId: string) {
-  const { ki_sicherheitsschwelle, annahme_zustaende } = await readSpurDStand(tx, tenantId);
+  const { ki_sicherheitsschwelle, annahme_zustaende, erkennung_modelle, eingang_vorschlaege_max, eingang_selbst_handeln,
+    eingang_liegefrist_arbeitsstunden, eingang_kandidat_stufen, eingang_verdacht_muster } = await readSpurDStand(tx, tenantId);
   if (!Array.isArray(annahme_zustaende) || !annahme_zustaende.every(istZustandsChip)
     || new Set(annahme_zustaende.map(chip => chip.id)).size !== annahme_zustaende.length) {
     throw Error("S16D_ANNAHME_ZUSTAENDE_UNGUELTIG");
   }
-  return { ki_sicherheitsschwelle, annahme_zustaende };
+  const features = await readTenantFeatureRows(tx, tenantId);
+  const dokument_lesen = features.find(({ feature_id }) => feature_id === "E04")?.enabled ?? null;
+  return { ki_sicherheitsschwelle, annahme_zustaende, erkennung_modelle, dokument_lesen,
+    eingang_vorschlaege_max, eingang_liegefrist_arbeitsstunden, eingang_kandidat_stufen, eingang_verdacht_muster, eingang_selbst_handeln };
 }
 
 function istSuchaliasGruppe(wert: unknown): wert is string[] {

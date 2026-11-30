@@ -447,7 +447,12 @@ export async function changeOrderItemExtraWork(
         || order.current_station_id !== ORDER_LIFECYCLE_STATUS.GALVANIK
         || order.status !== ORDER_LIFECYCLE_STATUS.GALVANIK
       ) {
-        return { code: "VALIDATION_ERROR", message: "Mehrarbeit ist nur in Galvanik änderbar." };
+        return {
+          code: "VALIDATION_ERROR",
+          message: order.station === ORDER_LIFECYCLE_STATUS.FERTIG
+            ? ORDER_CONTENT_COPY.mehrarbeitNachFertig
+            : "Mehrarbeit ist nur in Galvanik änderbar.",
+        };
       }
 
       const activeFreezeRows = await tx.execute<{ id: string; integrity_ok: boolean }>(sql`
@@ -462,7 +467,7 @@ export async function changeOrderItemExtraWork(
         throw new Error("ORDER_ACTIVE_FREEZE_STATE_INVALID");
       }
       if (activeFreezeRows.length === 1) {
-        return { code: "VALIDATION_ERROR", message: "Fertiger Auftrag ist unveränderlich." };
+        return { code: "VALIDATION_ERROR", message: ORDER_CONTENT_COPY.mehrarbeitNachFertig };
       }
 
       const itemRows = await tx.execute<LockedItem>(sql`

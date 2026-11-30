@@ -16,9 +16,12 @@ import { sql } from "drizzle-orm";
 import {canTransportInvoiceDocument,hasAuthorizationArea} from "@/lib/auth/authorizationContract";
 import {hasAnyAuthorizationArea,type AuthorizationSnapshot} from "@/lib/server/authorization";
 import {authorizationReadContext,type AuthorizedReadContext} from "@/lib/server/authorizationReadContext";
-import { getOperationalOrders } from "@/lib/server/operationalOrders";
+import { getOperationalOrders, type OperationalOrder } from "@/lib/server/operationalOrders";
+import type { TerminEinstellungenLeser } from "@/lib/server/orderStationRead";
 import {TAG_QUELLEN,TODAY_PROJECTOR_VERSION,todaySourceNeedsRebuild} from './todayProjectionSchedule';
 import type {HeuteZeile} from '@/lib/today/todaySourceRegistry';
+import type {EingangTagFakten} from '@/modules/eingang/public';
+import {eingangCopy,WARE_OHNE_BEZUG_COPY} from '@/ui/eingangCopy';
 import {getTodayOrderReadAction,readPageReadSettingsAction} from '@/app/actions/orders.actions';
 import {getIntakeTaskAction,getIntakeMessagesAction} from "@/app/actions/eingang.actions";
 import { withTenantSavepoint, type PrivilegedTenantTransaction, withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
@@ -59,7 +62,7 @@ export type TodayCollectionNotice = {
 
 export type TodayQuoteActionRow={quoteId:string;version:number;read:U2Read;facts:Readonly<Record<string,unknown>>;validUntil:string|null;followupAt:string|null};
 type TagQuellenLesestand={code:'OK';zeilen:HeuteZeile[]}|{code:'SOURCE_INCOMPLETE'};
-type TodayTagQuellen={aufgaben:TagQuellenLesestand;taktAusfall:TagQuellenLesestand};
+type TodayTagQuellen={aufgaben:TagQuellenLesestand;taktAusfall:TagQuellenLesestand;eingang?:TagQuellenLesestand};
 type TodayTagQuellePort={
  live:(auth:AuthorizationSnapshot,jetzt:Date)=>Promise<TagQuellenLesestand>;
  ausModell:(auth:AuthorizationSnapshot,value:unknown)=>TagQuellenLesestand;
@@ -302,9 +305,9 @@ export async function readTodayDelegationSupportInTransaction(tx:PrivilegedTenan
    return {supportMissing:delegationSource.code!=='OK'?['TODAY_DELEGATION_SOURCE']:[],delegationTargets:delegationSource.code==='OK'?delegationSource.data:[],assignmentSourceIncomplete:assignmentSource.code!=='OK'||assignments.some(row=>!row.integrity_ok),assignments:assignments.filter(row=>row.integrity_ok)};
 }
 
-async function readTodaySupport(auth:AuthorizationSnapshot,today:string,access:ReturnType<typeof todaySourceAccess>){
+async function readTodaySupport(auth:AuthorizationSnapshot,today:string,access:ReturnType<typeof todaySourceAccess>,deferMoney=false){
  const [money,person,orders]=await Promise.all([
-  readTodayMoneySupport(auth,today,access),
+  deferMoney?maskTodayMoneySupport(auth,unknownTodayMoneySupport()):readTodayMoneySupport(auth,today,access),
   withPrivilegedTenantTransaction(auth,async tx=>{
    return readTodayPersonalSupportInTransaction(tx,auth);
   }).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'support',name:error instanceof Error?error.name:'UnknownError'});
@@ -349,20 +352,48 @@ function readTodayTaskCalendar(){
  return withPageReadPhase('today.tasks',()=>getIntakeTaskAction({calendar:true}).catch(()=>({code:'SOURCE_INCOMPLETE' as const,rows:[],missingTaskIds:[]})));
 }
 
-export async function collectTodaySources(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>) {
+export function projiziereEingangTagFakten(auth:AuthorizationSnapshot,stand:EingangTagFakten):TagQuellenLesestand{
+ if(!hasAuthorizationArea(auth,'mails'))return {code:'OK',zeilen:[]};
+ if(stand.code!=='OK')return stand;
+ const zeilen:HeuteZeile[]=[], kanaele=new Set<string>();
+ const preise=hasAuthorizationArea(auth,'preise');
+ for(const fakt of stand.fakten??[]){
+  if(fakt.preisgeschuetzt&&!preise)continue;
+   if(fakt.art==='paketohnebezug'&&!hasAuthorizationArea(auth,'eingang'))continue;
+  if(fakt.art==='offen'){
+   if(kanaele.has(fakt.kanal))continue;
+   kanaele.add(fakt.kanal);
+  }
+  const quelleId='eingang.'+fakt.art;
+  const text=eingangCopy.tag;
+   const handlung=fakt.art==='offen'||fakt.art==='paketohnebezug'?text.offen:fakt.art==='unklar'?text.unklar:text.nachfassen;
+  const grund=fakt.art==='offen'?(fakt.tage>=2?text.seit(fakt.tage):text.wartet)
+     :fakt.art==='unklar'?text.unsicher:fakt.art==='paketohnebezug'?text.wartet:text.gegenvorschlag;
+  zeilen.push({quelleId,key:quelleId+':'+(fakt.art==='offen'?fakt.kanal:fakt.id),
+     gegenstand:fakt.art==='paketohnebezug'?WARE_OHNE_BEZUG_COPY.paketLiegt(fakt.ort):fakt.betreff?.trim()||text.eingang,
+     handlung,grund,faellig:fakt.faellig,rang:null,
+   ziel:fakt.gruppe?'/nachrichten?gruppe='+encodeURIComponent(fakt.gruppe):'/nachrichten',befehl:null});
+ }
+ return {code:'OK',zeilen};
+}
+
+export async function collectTodaySources(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readTerminEinstellungen:TerminEinstellungenLeser,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>,deferLive=false) {
   const diagnosticStarted=Date.now();
   const calendar=readTodayCalendar(readNow),today=calendar.today;
   const access=todaySourceAccess(authorizationReadContext(auth));
   const {orders:ordersAllowed,messages:graphAllowed}=access;
-  const quotesRead=readTodayQuoteSources(graphAllowed,readNow);
-  const tasksRead=graphAllowed?readTodayTaskCalendar():null;
+  const quotesRead=deferLive&&graphAllowed?{quoteList:{code:'SOURCE_INCOMPLETE' as const},quoteReads:[]}:readTodayQuoteSources(graphAllowed,readNow);
+  const tasksRead=graphAllowed&&!deferLive?readTodayTaskCalendar():null;
+  const incompleteGraph={code:'SOURCE_INCOMPLETE' as const,message:PAGE_READ_COPY.sourceIncomplete};
+  const incompleteComplaints={code:'SOURCE_INCOMPLETE' as const,message:'TODAY_COMPLAINT_SOURCE'};
+  const incompleteFollowups={code:'SOURCE_INCOMPLETE' as const,message:'TODAY_QUOTE_FOLLOWUP_SOURCE'};
   const [orderSource, graph, support, complaints,quoteFollowups,companyLetter] = await Promise.all([
-    withPageReadPhase('today.orders',()=>ordersAllowed ? (operationalSource??getOperationalOrders(auth,{purpose:'today'})).then(data=>({code:'OK' as const,data})).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'orders',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const};}) : Promise.resolve({code:'OK' as const,data:[]})),
-    withPageReadPhase('today.graph',()=>graphAllowed ? getIntakeMessagesAction('offen').catch(()=>({code:'SOURCE_INCOMPLETE' as const,message:PAGE_READ_COPY.sourceIncomplete})) : Promise.resolve({ code: "FORBIDDEN" as const, message: "" })),
-    withPageReadPhase('today.support',()=>readTodaySupport(auth,today,access)),
-    withPageReadPhase('today.complaints',()=>access.complaints?readComplaints().catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'complaints',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const,message:'TODAY_COMPLAINT_SOURCE'};}):Promise.resolve({code:'OK' as const,complaints:[]})),
-    withPageReadPhase('today.followups',()=>graphAllowed?readQuoteFollowups().catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'quote-followups',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const,message:'TODAY_QUOTE_FOLLOWUP_SOURCE'};}):Promise.resolve({code:'OK' as const,tasks:[]})),
-    withPageReadPhase('today.company',()=>access.company?readPageReadSettingsAction({includeCompanyName:true}):Promise.resolve({code:'FORBIDDEN' as const})),
+    withPageReadPhase('today.orders',()=>ordersAllowed ? (operationalSource??getOperationalOrders(auth,{purpose:'today'},readTerminEinstellungen)).then(data=>({code:'OK' as const,data})).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'orders',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const};}) : Promise.resolve({code:'OK' as const,data:[]})),
+    withPageReadPhase('today.graph',async()=>graphAllowed?(deferLive?incompleteGraph:await getIntakeMessagesAction({purpose:'tag',jetzt:readNow}).catch(()=>incompleteGraph)):{code:'FORBIDDEN' as const,message:''}),
+    withPageReadPhase('today.support',()=>readTodaySupport(auth,today,access,deferLive)),
+    withPageReadPhase('today.complaints',async()=>access.complaints?(deferLive?incompleteComplaints:await readComplaints().catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'complaints',name:error instanceof Error?error.name:'UnknownError'});return incompleteComplaints;})):{code:'OK' as const,complaints:[]}),
+    withPageReadPhase('today.followups',async()=>graphAllowed?(deferLive?incompleteFollowups:await readQuoteFollowups().catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'quote-followups',name:error instanceof Error?error.name:'UnknownError'});return incompleteFollowups;})):{code:'OK' as const,tasks:[]}),
+    withPageReadPhase('today.company',async()=>access.company?(deferLive?{code:'SOURCE_INCOMPLETE' as const}:await readPageReadSettingsAction({includeCompanyName:true})):{code:'FORBIDDEN' as const}),
   ]);
 
   const orders=orderSource.code==='OK'?orderSource.data:[];
@@ -371,9 +402,9 @@ export async function collectTodaySources(auth: AuthorizationSnapshot,readCompla
   logPageReadPhase('today.initial',diagnosticStarted,{rows:orders.length});
   // One existing App composition owns the narrow bulk U2 projection and
   // its canonical rights/source ports, without complete cards or actor menus.
-  const batch=ordersAllowed?await withPageReadPhase('today.batch',()=>getTodayOrderReadAction({orderIds:orders.map(order=>order.id)})):null;
+  const batch=ordersAllowed&&!deferLive?await withPageReadPhase('today.batch',()=>getTodayOrderReadAction({orderIds:orders.map(order=>order.id)})):null;
   let versions:Array<{id:string;version:number}>|null=[];
-  if(orders.length){
+  if(!deferLive&&orders.length){
     try{
       versions=await withPageReadPhase('today.versions',()=>withPrivilegedTenantTransaction(auth,tx=>readTodayOrderVersionsInTransaction(tx,auth.tenantId,orders.map(row=>row.id))));
     }catch{versions=null;}
@@ -393,6 +424,17 @@ export type TodayDashboardSources=Omit<CollectedTodaySources,'companyLetter'|'qu
  companyLetter:{code:'OK';companyName?:string}|{code:'FORBIDDEN'|'SOURCE_INCOMPLETE'};
  quoteList:{code:'OK';quotes:readonly {quoteId:string;version:number}[]}|Exclude<CollectedTodaySources['quoteList'],{code:'OK'}>;
 };
+export function deriveOperationalOrderGuidance(
+  order: Pick<OperationalOrder, 'dueDate' | 'risk' | 'station' | 'status' | 'terminStand'>,
+  today: string,
+) {
+  // A finished order still uses the delivery date for the handover action.
+  const finished = [order.station, order.status].some(state => state.trim().toLowerCase() === 'fertig');
+  const dueDate = finished ? order.dueDate : order.terminStand?.fertigtermin ?? '';
+  const guidance = deriveOrderGuidance({ ...order, dueDate }, today);
+  return guidance ? { ...guidance, dueDate } : null;
+}
+
 /** One synchronous composition for the live and later qualified model sources. */
 export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDashboardSources,calendar=sources.calendar):TodayDashboard {
   const {access,orderSource,graph,support,complaints,quoteFollowups,companyLetter,batch,versions,quoteList,quoteReads,taskRead}=sources;
@@ -488,12 +530,12 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   for(const attention of complaintCases)add({key:attention.key,field:'action',kind:'complaint',title:attention.title,meta:attention.meta,urgency:attention.urgency,orderId:attention.orderId,target:attention.target,primaryActionLabel:attention.actionLabel as TodayItem['primaryActionLabel']});
 
   for (const order of orders) {
-    const guidance = deriveOrderGuidance(order, today);
+    const guidance = deriveOperationalOrderGuidance(order, today);
     if (!guidance) continue;
     const caseTitle = guidance.caseId === "finished_waiting" ? "Fertig und wartet auf Warenausgang" : guidance.caseId === "due" ? "Liefertermin braucht Handlung" : guidance.caseId === "tight" ? "Zeitplan ist knapp" : guidance.caseId === "problem" ? "Gemeldetes Auftragsrisiko" : "Heute fertig zur Übergabe";
     const reason = guidance.reason === "due_today" ? `heute fällig · Station ${order.station}` : guidance.reason === "overdue" ? `überfällig · Station ${order.station}` : guidance.reason === "finished_overdue" ? `Liefertermin überschritten · fertig zur Übergabe` : guidance.reason === "tight_schedule" ? `${order.dueLabel} ${order.dueValue} · noch nicht begonnen` : guidance.reason === "reported_risk" ? `Risiko ${order.risk} · Station ${order.station}` : `${order.dueLabel} ${order.dueValue} · fertig`;
     const assignment = assignments.get(order.id);
-    add({ key: `order:${order.id}:${guidance.caseId}:${guidance.reason}`, field: guidance.field, kind: "order", title: `${order.orderNumber} · ${caseTitle}`, meta: `${order.customerName ?? "Kunde"} · ${reason}`, urgency: order.risk === "red" || order.risk === "blocked" ? "conflict" : "warning", orderId: order.id, orderVersion: order.version, dueDate: order.dueDate, assignedToName: assignment?.assigned_to_name, assignmentVersion: assignment?.current_order_version, primaryActionLabel: guidance.primaryActionLabel });
+    add({ key: `order:${order.id}:${guidance.caseId}:${guidance.reason}`, field: guidance.field, kind: "order", title: `${order.orderNumber} · ${caseTitle}`, meta: `${order.customerName ?? "Kunde"} · ${reason}`, urgency: order.risk === "red" || order.risk === "blocked" ? "conflict" : "warning", orderId: order.id, orderVersion: order.version, dueDate: guidance.dueDate, assignedToName: assignment?.assigned_to_name, assignmentVersion: assignment?.current_order_version, primaryActionLabel: guidance.primaryActionLabel });
   }
 
   const assignmentMessages=graph.code==='OK'?graph.messages.filter(row=>row.channel==='mail'&&row.direction==='rein'&&row.usage==='offen'&&row.assignment==='offen'):null;
@@ -650,7 +692,8 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   return {
     hauptaktion,hauptaktionsQuelle,
     calendar,
-    ...(sources.tagQuellen?{tagQuellen:sources.tagQuellen}:{}),
+    ...(sources.tagQuellen?{tagQuellen:{...sources.tagQuellen,
+     ...(graphAllowed?{eingang:projiziereEingangTagFakten(auth,graph.code==='OK'&&graph.tagFakten?graph.tagFakten:{code:'SOURCE_INCOMPLETE'})}:{})}}:{}),
     ...(graphAllowed?{quoteActions,quoteSchedule,taskSchedule,messageActions}:{}),
     items:sortedItems,
     challenges:{code:challengeMissing.length?'SOURCE_INCOMPLETE':'OK',groups:challenges.groups,missing:challengeMissing},
@@ -670,13 +713,14 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   };
 }
 
-export async function readTodayDashboard(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>,tagQuellenPorts?:TodayTagQuellenPorts): Promise<TodayDashboard> {
+export async function readTodayDashboard(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readTerminEinstellungen:TerminEinstellungenLeser,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>,tagQuellenPorts?:TodayTagQuellenPorts,deferLive=false): Promise<TodayDashboard> {
   const diagnosticStarted=Date.now();
   const [sources,tagQuellen]=await Promise.all([
-   collectTodaySources(auth,readComplaints,readQuoteFollowups,readNow,operationalSource),
-   tagQuellenPorts&&readLiveTodayTagQuellen(auth,readNow,tagQuellenPorts),
+   collectTodaySources(auth,readComplaints,readQuoteFollowups,readTerminEinstellungen,readNow,operationalSource,deferLive),
+   tagQuellenPorts&&(deferLive?{aufgaben:tagQuelleUnbekannt,taktAusfall:tagQuelleUnbekannt}:readLiveTodayTagQuellen(auth,readNow,tagQuellenPorts)),
   ]);
-  const dashboard=composeTodayDashboard(auth,{...sources,tagQuellen},sources.calendar);
+  const modelStaleOrderIds=deferLive&&sources.orderSource.code==='OK'?sources.orderSource.data.map(order=>order.id):undefined;
+  const dashboard=composeTodayDashboard(auth,{...sources,tagQuellen,modelStaleOrderIds},sources.calendar);
   logPageReadPhase('today.model',diagnosticStarted,{rows:dashboard.items.length,actions:dashboard.orderActions?.rows.length??0,missing:dashboard.orderActions?.missingOrderIds.length??0});
   return dashboard;
 }
@@ -820,7 +864,9 @@ export type TodayModelReadPorts={
  liveComplaints:()=>Promise<TodayDashboardSources['complaints']>;
  liveFollowups:()=>Promise<TodayDashboardSources['quoteFollowups']>;
  liveCompanyLetter:(auth:AuthorizationSnapshot)=>Promise<TodayDashboardSources['companyLetter']>;
+ liveOrderRows:(auth:AuthorizationSnapshot,orderIds:string[])=>Promise<ReturnType<typeof projectTodayOrderSources>>;
  readSettings:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot)=>Promise<{today:TodayReadSettings;page:PageReadSettings|null}>;
+ readTerminEinstellungen:TerminEinstellungenLeser;
  messages:(auth:AuthorizationSnapshot,value:unknown)=>TodayDashboardSources['graph'];
  tagQuellen:TodayTagQuellenPorts;
  taskCalendar:(auth:AuthorizationSnapshot,value:unknown)=>NonNullable<TodayDashboardSources['taskRead']>;
@@ -841,7 +887,7 @@ async function readLiveTodayTagQuellen(auth:AuthorizationSnapshot,jetzt:Date,por
 
 /** One transaction owns settings, qualified model rows and the same live actor
  * kernels. Module masks are bound by the App, never by a second domain reader. */
-export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports:TodayModelReadPorts,readAt=new Date(),deferLive=false){
+export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports:TodayModelReadPorts,readAt=new Date(),deferLive=false,recentlyCommitted?:ReadonlySet<string>){
  const calendar=readTodayCalendar(readAt),access=todaySourceAccess(authorizationReadContext(auth));
  return withPrivilegedTenantTransaction(auth,async tx=>{
   const settings=await ports.readSettings(tx,auth);
@@ -850,10 +896,12 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   const model=await withTenantSavepoint(tx,nested=>readTodayModelInTransaction(nested,auth,calendar.today));
   if(model.code==='EMPTY')return {code:'EMPTY' as const,settings,tagQuellenPorts:ports.tagQuellen};
   // A command-invalidated row is never an authoritative snapshot, even when
-  // its previous build had status OK. Read that source through its live port.
+  // its previous build had status OK. The full read uses its live port.
   const mustReadLive=(kind:DashboardInput,id='*')=>{const row=model.rows.find(source=>source.kind===modelInputs[kind].kind&&source.sourceId===id);return row?.current!==true||row.status==='SOURCE_INCOMPLETE';};
+  let deferredReads=false;
   const live=async<T>(kind:DashboardListInput,known:T,read:()=>Promise<T>,unqualified=false):Promise<T>=>{
    if(!unqualified&&!mustReadLive(kind))return known;
+   if(deferLive&&kind!=='orders'&&kind!=='messages'){deferredReads=true;return known;}
    try{return await withPageReadPhase(modelInputs[kind].phase,read);}
    catch{console.error('[TODAY_MODEL_LIVE_FAILED]',{kind,code:'SOURCE_INCOMPLETE'});return known;}
   };
@@ -872,9 +920,11 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   const taskCalendar=access.messages?live('tasks',project('tasks',unknownTasks,payload=>ports.taskCalendar(auth,payload)),()=>getIntakeTaskAction({calendar:true})):null;
   const storedOrders=value('orders');
   const cachedOperationalSource:TodayDashboardSources['orderSource']=Array.isArray(storedOrders)&&storedOrders.every(row=>modelRecord(row)&&typeof row.id==='string'&&Number.isSafeInteger(row.version))?{code:'OK',data:storedOrders as Extract<TodayDashboardSources['orderSource'],{code:'OK'}>['data']}:{code:'SOURCE_INCOMPLETE'};
-  const operationalRead=hasAnyAuthorizationArea(auth)?live<TodayDashboardSources['orderSource']>('orders',cachedOperationalSource,async()=>({code:'OK',data:await getOperationalOrders(auth,{purpose:'today'})})):cachedOperationalSource;
+  const needsOrderTerms = cachedOperationalSource.code !== 'OK' || cachedOperationalSource.data.some(order => !Object.hasOwn(order, 'terminStand'));
+  const operationalRead=hasAnyAuthorizationArea(auth)?live<TodayDashboardSources['orderSource']>('orders',cachedOperationalSource,async()=>({code:'OK',data:await getOperationalOrders(auth,{purpose:'today'},ports.readTerminEinstellungen)}),needsOrderTerms):cachedOperationalSource;
   const unknownGraph:TodayDashboardSources['graph']={code:'SOURCE_INCOMPLETE',message:PAGE_READ_COPY.sourceIncomplete};
-  const graphRead=access.messages?live<TodayDashboardSources['graph']>('messages',project<TodayDashboardSources['graph']>('messages',unknownGraph,payload=>ports.messages(auth,payload)),()=>getIntakeMessagesAction('offen')):{code:'FORBIDDEN' as const,message:''};
+ const cachedGraph=access.messages?project<TodayDashboardSources['graph']>('messages',unknownGraph,payload=>ports.messages(auth,payload)):unknownGraph;
+ const graphRead=access.messages?live<TodayDashboardSources['graph']>('messages',cachedGraph,()=>getIntakeMessagesAction({purpose:'tag',jetzt:readAt}),cachedGraph.code==='OK'&&cachedGraph.tagFakten?.code!=='OK'):{code:'FORBIDDEN' as const,message:''};
   const unknownMoney=unknownTodayMoneySupport();
   const cachedMoney=maskTodayMoneySupport(auth,project<Parameters<typeof maskTodayMoneySupport>[1]>('money',unknownMoney,payload=>{
    const row=modelRecord(payload);if(!row||!Array.isArray(row.supportMissing)||!Array.isArray(row.invoices)||!Array.isArray(row.prepayments)||!Array.isArray(row.collections)
@@ -883,7 +933,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   }));
   const moneyRows=cachedMoney.invoiceSource;
   const canReadCustomerId=hasAuthorizationArea(auth,'kunden');
-  const needsInvoiceDetails=!deferLive&&access.money&&moneyRows.code==='OK'&&moneyRows.data.some(invoice=>
+  const needsInvoiceDetails=access.money&&moneyRows.code==='OK'&&moneyRows.data.some(invoice=>
    (access.invoiceMail&&typeof invoice.original_present!=='boolean')||(canReadCustomerId&&typeof invoice.customer_id!=='string'));
   const moneyRead=access.money||access.invoiceMail?live('money',cachedMoney,()=>readTodayMoneySupport(auth,calendar.today),needsInvoiceDetails):cachedMoney;
   const unknownComplaints:TodayDashboardSources['complaints']={code:'SOURCE_INCOMPLETE',message:'TODAY_COMPLAINT_SOURCE'};
@@ -909,14 +959,16 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
    return {orderId:order.id,result:{code:'UNAVAILABLE',message:PAGE_READ_COPY.sourceIncomplete}};
   });
   let batch:TodayDashboardSources['batch']=access.orders?{code:'OK',data:{rows:projectTodayOrderSources(auth,rawRows)}}:null;
-  const liveOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
+  const staleOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
+  const liveOrderIds=deferLive?staleOrderIds.filter(id=>recentlyCommitted?.has(id)):staleOrderIds;
+  if(liveOrderIds.length<staleOrderIds.length)deferredReads=true;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
-   access.orders&&liveOrderIds.length?withPageReadPhase('today.batch',()=>getTodayOrderReadAction({orderIds:liveOrderIds})):null,
+   liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
    readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),
    readTodayResponsibilitiesInTransaction(tx,auth,todayResponsibilityIds(auth,orders,money,complaints)),
   ]);
-  if(liveBatch?.code==='OK'&&batch?.code==='OK'){
-   const liveRows=new Map(liveBatch.data.rows.map(row=>[row.orderId,row]));
+  if(liveBatch&&batch?.code==='OK'){
+   const liveRows=new Map(liveBatch.map(row=>[row.orderId,row]));
    batch={code:'OK',data:{rows:batch.data.rows.map(row=>liveRows.get(row.orderId)??row)}};
   }
   const support={...money,...person,...delegation,supportMissing:[...money.supportMissing,...person.supportMissing,...delegation.supportMissing]};
@@ -934,8 +986,14 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   });
   const sources:TodayDashboardSources={calendar,access,orderSource,graph,support,complaints,quoteFollowups,companyLetter,batch,versions,quoteList,quoteReads,taskRead,responsibilitySource,modelStaleOrderIds,tagQuellen:{aufgaben,taktAusfall}};
   const relevant=(kind:string)=>isVisibleModelInput(auth,access,kind);
+  const preparedAt=deferLive?model.rows.reduce((latest,row)=>{
+   if(!row.fresh||row.payload===null||!row.builtAt||!relevant(row.kind))return latest;
+   const builtAt=Date.parse(row.builtAt);
+   return builtAt>latest&&builtAt<=readAt.getTime()?builtAt:latest;
+  },0):0;
   return {code:'OK' as const,sources,operationalSource,settings,sourceRevision:todayModelRevision(auth,model.rows,calendar.today),sourceRevisions:todayModelRevisionMap(auth,model.rows,calendar.today),needsRebuild:model.needsRebuild,
-   pending:model.needsRebuild||model.rows.some(row=>relevant(row.kind)&&row.fresh!==true&&(deferLive||row.status!=='SOURCE_INCOMPLETE')),
+   deferredReads,preparedAt:preparedAt?new Date(preparedAt).toISOString():null,
+   pending:deferredReads||model.needsRebuild||model.rows.some(row=>relevant(row.kind)&&row.fresh!==true&&(deferLive||row.status!=='SOURCE_INCOMPLETE')),
    incomplete:model.rows.some(row=>relevant(row.kind)&&row.status==='SOURCE_INCOMPLETE')};
  });
 }

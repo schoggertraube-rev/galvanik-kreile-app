@@ -3,9 +3,10 @@ import {withAuthorizationReadBudget} from '@/db/readBudget';
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import {PACKAGE_SWITCHES,mapPackageSwitchRows} from '@/modules/fundament/public';
 import type {PackageSwitchValues} from '@/modules/fundament/public';
-import {observeResolvedAuthorization,observeAuthorizationAttempt,reportObservedTechnical} from './actionObservation';
-import { readAppSession } from "@/lib/server/appSession";
-import { readSessionInactivity, type SessionInactivity, type SessionInactivitySettings } from '@/lib/auth/sessionInactivity';
+import {observeResolvedAuthorization,observeAuthorizationAttempt,recordObservedFailure,reportObservedTechnical} from './actionObservation';
+import { readAppSession, readAppSessionCredential, renewedHandyLease, type AppSession } from "@/lib/server/appSession";
+import { pinCredentialFingerprint } from "@/lib/server/pinCredentialFingerprint";
+import { readHandySessionPolicy, readSessionInactivity, type SessionInactivity, type SessionInactivitySettings } from '@/lib/auth/sessionInactivity';
 import { db } from "@/db";
 import { appUsers } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
@@ -27,6 +28,7 @@ export type AuthorizationSnapshot = {
   /** Visibility only; domain commands continue to use their existing rights. */
   packageSwitches?: Readonly<PackageSwitchValues>;
   sessionInactivity?: SessionInactivity & { issuedAt: number };
+  handyLifetimeMinutes?: number;
   userId: string;
   tenantId: string;
   displayName: string;
@@ -76,12 +78,33 @@ export type LoginIdentitySnapshot = {
   role: AppRole;
   active: boolean;
   tenantId: string;
+  pinFingerprint?: string;
   areas: readonly AccessArea[];
 };
 
 export type LoginIdentityResult =
   | { ok: true; data: LoginIdentitySnapshot }
   | { ok: false; message: string };
+
+const sessionSettings = (tenantId: string) => sql<SessionInactivitySettings>`COALESCE((
+  SELECT jsonb_build_object(
+    'minutes', to_jsonb(settings)->'inaktivitaet_abmelden_minuten',
+    'devices', to_jsonb(settings)->'inaktivitaet_abmelden_geraete',
+    'roles', to_jsonb(settings)->'inaktivitaet_abmelden_rollen'
+  ) FROM public.company_settings settings WHERE settings.tenant_id = ${tenantId}
+), jsonb_build_object('minutes', private.s16d_inaktivitaet_standard()))`;
+
+export async function readLoginSessionSettings(tenantId: string): Promise<SessionInactivitySettings | null> {
+  try {
+    const result = await withAuthorizationReadBudget(() => db.execute<{ settings: SessionInactivitySettings }>(
+      sql`SELECT ${sessionSettings(tenantId)} AS settings`,
+    ));
+    return result[0]?.settings ?? null;
+  } catch {
+    console.error('[APP_SESSION_HANDY_SETTINGS_UNAVAILABLE]');
+    return null;
+  }
+}
 
 /**
  * Kanonischer serverseitiger Resolver zur Abfrage und Validierung der Rollen und Berechtigungen aus der DB.
@@ -94,6 +117,7 @@ const readAuthorizationRow = cache(async (userId:string,sessionTenantId:string) 
         fullName: appUsers.fullName,
         role: appUsers.role,
         active: appUsers.active,
+        pinHash: appUsers.pinHash,
         // Same rights query and pure package catalogue; no server-action facade.
         packageFlags: sql<unknown>`(SELECT jsonb_agg(jsonb_build_object('id',flag.id,'enabled',
           CASE WHEN flag.id='offline_24h' THEN flag.enabled AND
@@ -101,13 +125,8 @@ const readAuthorizationRow = cache(async (userId:string,sessionTenantId:string) 
           ELSE flag.enabled END,'roles',flag.roles_allowed))
           FROM public.feature_flags flag WHERE flag.id IN (${sql.join(PACKAGE_SWITCHES.map(({id})=>sql`${id}`),sql`,`)}))`,
         updatedAt: appUsers.updatedAt,
-        inactivitySettings: sql<SessionInactivitySettings>`COALESCE((
-          SELECT jsonb_build_object(
-            'minutes', to_jsonb(settings)->'inaktivitaet_abmelden_minuten',
-            'devices', to_jsonb(settings)->'inaktivitaet_abmelden_geraete',
-            'roles', to_jsonb(settings)->'inaktivitaet_abmelden_rollen'
-          ) FROM public.company_settings settings WHERE settings.tenant_id = ${sessionTenantId}
-        ), jsonb_build_object('minutes', private.s16d_inaktivitaet_standard()))`,
+        serverAt: sql<number>`floor(extract(epoch from statement_timestamp()) * 1000)::double precision`,
+        inactivitySettings: sessionSettings(sessionTenantId),
         areas: sql<string[]>`(
           SELECT COALESCE(array_agg(rights.bereich ORDER BY rights.bereich), ARRAY[]::text[])
           FROM public.app_user_rights rights
@@ -162,7 +181,20 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
     };
   }
 
-  const { userId, tenantId: sessionTenantId, role: sessionRole } = sessionResult.session;
+  return resolveSignedSessionAuthorization(sessionResult.session);
+}
+
+export async function renewAuthorizedHandyRequest(store: Parameters<typeof readAppSessionCredential>[0]) {
+  const now = Date.now();
+  const result = readAppSessionCredential(store, now);
+  if (!result.ok || !result.session.handySliding) return null;
+  const authorization = await resolveSignedSessionAuthorization(result.session);
+  const lifetime = authorization.ok ? authorization.data.handyLifetimeMinutes : undefined;
+  return lifetime === undefined ? null : renewedHandyLease(result.token, result.session, lifetime, now);
+}
+
+async function resolveSignedSessionAuthorization(session: AppSession): Promise<AuthorizationResult> {
+  const { userId, tenantId: sessionTenantId, role: sessionRole } = session;
 
   if (sessionTenantId !== KREILE_TENANT_SLUG) {
     return {
@@ -186,7 +218,13 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
     }
     areas = [...new Set(rawAreas as AccessArea[])];
   } catch (err) {
-    console.error("resolveAuthorization database error:", err);
+    const cause = err instanceof Error ? err.cause ?? err : err;
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === '21000') {
+      recordObservedFailure('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
+      console.error('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
+    } else {
+      console.error("resolveAuthorization database error:", err);
+    }
     return {
       ok: false,
       reason: "AUTHORIZATION_UNAVAILABLE",
@@ -206,7 +244,7 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
   if (!dbUser.active) {
     return {
       ok: false,
-      reason: "USER_INACTIVE",
+      reason: session.pinFingerprint ? "INVALID_SESSION" : "USER_INACTIVE",
       message: "AUTH_ERROR: Benutzer deaktiviert",
     };
   }
@@ -233,9 +271,14 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
     };
   }
 
+  const pinFingerprint = session.pinFingerprint;
+  if (pinFingerprint && (!dbUser.pinHash || pinCredentialFingerprint(dbUser.pinHash) !== pinFingerprint)) {
+    return { ok: false, reason: 'INVALID_SESSION', message: 'AUTH_ERROR: Ungültige Sitzung' };
+  }
+
   if (
     dbUser.updatedAt instanceof Date &&
-    dbUser.updatedAt.getTime() > sessionResult.session.issuedAt
+    dbUser.updatedAt.getTime() > session.issuedAt
   ) {
     return {
       ok: false,
@@ -246,7 +289,7 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
 
   let sessionInactivity: SessionInactivity;
   try {
-    sessionInactivity = readSessionInactivity({ ...sessionResult.session, role: dbRole }, dbUser.inactivitySettings);
+    sessionInactivity = readSessionInactivity({ ...session, role: dbRole }, dbUser.inactivitySettings);
   } catch {
     return {
       ok: false,
@@ -254,7 +297,10 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
       message: 'AUTH_SESSION_INACTIVITY_SETTINGS_UNAVAILABLE',
     };
   }
-  const serverAt = Date.now();
+  const { serverAt } = dbUser;
+  if (!Number.isSafeInteger(serverAt) || serverAt <= 0) {
+    return { ok:false, reason:'AUTHORIZATION_UNAVAILABLE', message:'AUTH_SESSION_INACTIVITY_SETTINGS_UNAVAILABLE' };
+  }
   if (serverAt >= sessionInactivity.expiresAt) {
     return { ok: false, reason: 'INVALID_SESSION', message: 'AUTH_SESSION_INACTIVE' };
   }
@@ -269,6 +315,7 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
     visibilityFailed=true;
   }
 
+  const handy = session.handySliding ? readHandySessionPolicy(dbUser.inactivitySettings) : null;
   const snapshot:AuthorizationSnapshot = {
       userId: dbUser.id,
       tenantId: dbUser.tenantId,
@@ -279,7 +326,8 @@ export async function resolveAuthorization(): Promise<AuthorizationResult> {
       active: true,
       offline24h: visibility.offline_24h,
       packageSwitches: visibility,
-      sessionInactivity: { ...sessionInactivity, serverAt, issuedAt: sessionResult.session.issuedAt },
+      sessionInactivity: { ...sessionInactivity, serverAt, issuedAt: session.issuedAt },
+      ...(handy ? { handyLifetimeMinutes: handy.lifetimeMinutes } : {}),
   };
   observeResolvedAuthorization(snapshot);
   if(visibilityFailed)await reportObservedTechnical({type:'server_error',command:'PACKAGE_SWITCH_VISIBILITY_FAILED',subject:{type:'action',id:'resolveAuthorization'},reason:'UNAVAILABLE'});
@@ -302,6 +350,7 @@ export async function resolveLoginIdentityByEmail(
         role: appUsers.role,
         active: appUsers.active,
         tenantId: appUsers.tenantId,
+        emailLoginPinHash: appUsers.pinHash,
         areas: sql<string[]>`(
           SELECT COALESCE(array_agg(rights.bereich ORDER BY rights.bereich), ARRAY[]::text[])
           FROM public.app_user_rights rights
@@ -337,6 +386,7 @@ export async function resolveLoginIdentityByEmail(
         role: role,
         active: user.active,
         tenantId: user.tenantId,
+        ...(user.emailLoginPinHash ? { pinFingerprint: pinCredentialFingerprint(user.emailLoginPinHash) } : {}),
         areas: normalizeAccessAreasForRole(role, user.areas as AccessArea[]),
       },
     };

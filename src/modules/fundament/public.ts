@@ -14,11 +14,12 @@ export type CompanySettingsInput = {
   taxId: string; taxNumber?: string; iban: string; bic: string; bankName: string; paymentTermDays: number; logoUrl: string;
   pageReads?:PageReadSettings;
   todayRefreshLeaseSeconds?:number;
+  handySession?: import('@/lib/auth/sessionInactivity').HandySessionSettings;
 };
 export type ProtocolSettings={retentionDays:number|null;slowMs:number;hangMs:number};
 export type CompanySettingsSnapshot = Omit<{
   [Key in keyof CompanySettingsInput]: CompanySettingsInput[Key] | null;
-},'todayRefreshLeaseSeconds'>&{protocol?:ProtocolSettings|null;pageReadsSchemaReady?:boolean};
+},'todayRefreshLeaseSeconds'>&{protocol?:ProtocolSettings|null;pageReadsSchemaReady?:boolean;handyInactivityMinutes?:number};
 export type CompanyLetterSettings=Pick<CompanySettingsInput,'companyName'|'street'|'zip'|'city'|'country'>&{phone?:string|null;taxId?:string|null;logoUrl?:string|null};
 export type ShippingSettings = {
   shippingFeeCents?:number|null;

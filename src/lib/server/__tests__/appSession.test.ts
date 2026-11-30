@@ -24,8 +24,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   getSecretKey,
   appSessionReadScope,
+  clearAppSession,
   readAppSession,
+  readAppSessionCredential,
   renewAppSessionActivity,
+  renewedHandyLease,
   setAppSession,
   signAppSession,
   verifyAppSessionToken,
@@ -97,9 +100,9 @@ describe('signed inactivity and offline reading partition', () => {
     mockCookieGet.mockImplementation((name: string) => jar.has(name) ? { value: jar.get(name) } : undefined);
 
     const settings = { devices: { tablet: 5 } };
-    const renewed = await renewAppSessionActivity({ ...session, sessionScope }, readSessionInactivity(session, settings));
-    expect(renewed).toMatchObject({ minutes: 5, sessionScope });
-    expect(renewed?.lastSeen).toBeGreaterThanOrEqual(now);
+    const serverAt = now - 234;
+    const renewed = await renewAppSessionActivity({ ...session, sessionScope }, { ...readSessionInactivity(session, settings), serverAt });
+    expect(renewed).toMatchObject({ minutes: 5, sessionScope, lastSeen: serverAt, serverAt });
     expect(mockCookieSet).toHaveBeenCalledOnce();
     const [cookie, activity, options] = mockCookieSet.mock.calls[0];
     expect(cookie).toBe('kreile_app_activity_' + sessionScope);
@@ -122,11 +125,11 @@ describe('signed inactivity and offline reading partition', () => {
     const session = makeSession({ issuedAt: now - 120_000, lastSeen: now - 65_000, device: 'tablet' });
     const token = signAppSession(session, TEST_SECRET);
     const identity = { ...session, sessionScope: appSessionReadScope(token, session) };
-    mockCookieGet.mockReturnValue({ value: token });
+    mockCookieGet.mockImplementation((name: string) => name === COOKIE_NAME ? { value: token } : undefined);
 
-    const expired = readSessionInactivity(session, { minutes: 1 });
+    const expired = { ...readSessionInactivity(session, { minutes: 1 }), serverAt: now };
     expect(await renewAppSessionActivity(identity, expired)).toBeNull();
-    const active = readSessionInactivity(session, { minutes: 5 });
+    const active = { ...readSessionInactivity(session, { minutes: 5 }), serverAt: now };
     expect(await renewAppSessionActivity({ ...identity, userId: 'test-other-login' }, active)).toBeNull();
     expect(await renewAppSessionActivity({ ...identity, sessionScope: 'f'.repeat(64) }, active)).toBeNull();
     expect(mockCookieSet).not.toHaveBeenCalled();
@@ -134,13 +137,71 @@ describe('signed inactivity and offline reading partition', () => {
 
   it('retains a tablet classification during a cookie refresh only for the same login', async () => {
     const session = makeSession({ device: 'tablet' });
-    mockCookieGet.mockReturnValue({ value: signAppSession(session, TEST_SECRET) });
+    const fixed = signAppSession(session, TEST_SECRET);
+    mockCookieGet.mockImplementation((name: string) => name === COOKIE_NAME ? { value: fixed } : undefined);
     await setAppSession(makeSession());
     expect(verifyAppSessionToken(mockCookieSet.mock.calls[0][1], TEST_SECRET))
       .toMatchObject({ ok: true, session: { device: 'tablet' } });
     await setAppSession(makeSession({ userId: 'different-login' }));
-    expect(verifyAppSessionToken(mockCookieSet.mock.calls[2][1], TEST_SECRET))
+    const fixedWrites = mockCookieSet.mock.calls.filter(([name]) => name === COOKIE_NAME);
+    expect(verifyAppSessionToken(fixedWrites[1][1], TEST_SECRET))
       .toMatchObject({ ok: true, session: { device: 'desktop' } });
+  });
+
+  it('continues a renewed handset after the fixed cookie expires and rejects delayed responses after login and logout', async () => {
+    const issuedAt = Date.now() - 1000;
+    const day = 24 * 60 * 60 * 1000;
+    const browser = new Map<string, string>();
+    const store = {
+      get: (name: string) => browser.has(name) ? { value: browser.get(name)! } : undefined,
+      getAll: () => [...browser].map(([name, value]) => ({ name, value })),
+    };
+    mockCookieGet.mockImplementation(store.get);
+    mockCookieSet.mockImplementation((cookie: string | { name: string; value: string }, value: string) => {
+      if (typeof cookie === 'string') browser.set(cookie, value);
+      else browser.set(cookie.name, cookie.value);
+    });
+    mockCookieDelete.mockImplementation((name: string) => browser.delete(name));
+    const settings = async () => ({ minutes: 60 });
+    await setAppSession(makeSession({ issuedAt, device: 'handy' }), undefined, settings);
+    const signed = readAppSessionCredential(store, issuedAt + 1000);
+    if (!signed.ok) throw new Error('TEST_HANDY_SIGN_IN_MISSING');
+    const refresh = renewedHandyLease(signed.token, signed.session, 30 * 24 * 60, issuedAt + day);
+    if (!refresh) throw new Error('TEST_HANDY_RENEWAL_MISSING');
+    expect(refresh).toMatchObject({ httpOnly: true, expires: new Date(issuedAt + 31 * day) });
+    browser.delete(COOKIE_NAME);
+    browser.set(refresh.name, refresh.value);
+    expect(readAppSessionCredential(store, issuedAt + 30 * day + 1000))
+      .toMatchObject({ ok: true, session: { userId: 'user-123', expiresAt: issuedAt + 31 * day } });
+
+    await setAppSession(makeSession({ userId: 'test-next-login', device: 'handy' }), undefined, settings);
+    browser.set(refresh.name, refresh.value);
+    expect((await readAppSession())).toMatchObject({ ok: true, session: { userId: 'test-next-login' } });
+
+    await clearAppSession();
+    browser.set(refresh.name, refresh.value);
+    expect(await readAppSession()).toEqual({ ok: false, reason: 'NO_COOKIE' });
+    mockCookieDelete.mockReset();
+  });
+
+  it('reads the sole valid renewed credential when the original browser boundary expires', async () => {
+    const issuedAt = Date.now() - 1000;
+    const day = 24 * 60 * 60 * 1000;
+    const settings = async () => ({ devices: { handy: { abmelden: false, angemeldet_bleiben_tage: 400 } } });
+    await setAppSession(makeSession({ issuedAt, device: 'handy' }), undefined, settings);
+    const initial = mockCookieSet.mock.calls.find(([name]) => name === COOKIE_NAME);
+    if (!initial) throw new Error('TEST_HANDY_SIGN_IN_MISSING');
+    const verified = verifyAppSessionToken(initial[1], TEST_SECRET, issuedAt + day);
+    if (!verified.ok) throw new Error('TEST_HANDY_SESSION_INVALID');
+    const refreshed = renewedHandyLease(initial[1], verified.session, 400 * 24 * 60, issuedAt + 360 * day);
+    if (!refreshed) throw new Error('TEST_HANDY_RENEWAL_MISSING');
+    expect(refreshed.expires).toEqual(new Date(issuedAt + 725 * day));
+    const store = {
+      get: (name: string) => name === refreshed.name ? refreshed : undefined,
+      getAll: () => [refreshed],
+    };
+    expect(readAppSessionCredential(store, issuedAt + 366 * day))
+      .toMatchObject({ ok: true, session: { userId: 'user-123', expiresAt: issuedAt + 725 * day } });
   });
 });
 

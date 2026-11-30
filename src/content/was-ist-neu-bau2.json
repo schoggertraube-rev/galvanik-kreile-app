@@ -1,5 +1,96 @@
 [
   {
+    "datum": "2026-11-30",
+    "pr": 424,
+    "seite": "kunden",
+    "ziel": "/customers",
+    "punkte": [
+      "Wenn beim Speichern die Verbindung abbricht, bleiben deine Kundeneingaben erhalten. Du kannst sie erneut speichern."
+    ]
+  },
+  {
+    "datum": "2026-11-29",
+    "pr": 405,
+    "seite": "rechnungen",
+    "ziel": "/buchhaltung/rechnungen",
+    "punkte": [
+      "Wenn du zugesagte Mehrarbeit vor der Rechnung kürzt oder zurücknimmst, wird nur der verbleibende bestätigte Aufwand berechnet."
+    ]
+  },
+  {
+    "datum": "2026-11-29",
+    "pr": 399,
+    "seite": "kunden",
+    "ziel": "/customers",
+    "punkte": [
+      "Wenn jemand gleichzeitig Kundendaten ändert, bleiben deine Eingaben in den übrigen Feldern erhalten."
+    ]
+  },
+  {
+    "datum": "2026-11-29",
+    "pr": 398,
+    "seite": "rechnungen",
+    "ziel": "/buchhaltung/rechnungen",
+    "punkte": [
+      "Eine versendete oder noch laufende Rechnungsmail sperrt die Papierübergabe. So erhält dein Kunde die Rechnung nur einmal."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
+    "pr": 373,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Fehlt nach dem Speichern die Antwort, lädt die Auftragskarte den Stand nach. Du kannst sie weiter bedienen."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
+    "pr": 371,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Mit der Absprache „Rechnung folgt“ kannst du Ware als versendet buchen, wenn keine Pakete offen sind."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
+    "pr": 367,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Den Lieferschein öffnest du direkt im Auftragsmenü oder im Warenausgang."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
+    "pr": 364,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Beim Versenden wählst du die Paketgruppe und hältst die Sendungsnummer direkt im Warenausgang fest."
+    ]
+  },
+  {
+    "datum": "2026-11-28",
+    "pr": 355,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Herausgabebereite Ware steht oben. Innerhalb der Gruppen stehen die am längsten liegenden Aufträge zuerst."
+    ]
+  },
+  {
+    "datum": "2026-11-27",
+    "pr": 331,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Werkstatt, Auftragskarte und „Dein Tag“ zeigen den Fertigtermin nach demselben Betriebskalender.",
+      "Der Fertigtermin berücksichtigt die Betriebsruhe und bei Versand den eingestellten Puffer."
+    ]
+  },
+  {
     "datum": "2026-11-25",
     "pr": 294,
     "seite": "auftraege",

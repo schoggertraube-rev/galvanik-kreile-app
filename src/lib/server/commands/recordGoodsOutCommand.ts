@@ -17,7 +17,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { GOODS_OUT_DEBT_COPY } from "@/ui/situationCatalog";
 import { sql,type SQL } from "drizzle-orm";
 import { readEffectiveCustomerAgreement,readEffectiveCustomerAgreements } from "@/lib/server/effectiveCustomerAgreementRead";
-import { ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
+import { assertOrderTransition, ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
 import {
   PAYMENT_CONTRACT_VERSION,
   isOrderPaymentMode,
@@ -35,6 +35,8 @@ import {
   type PrivilegedTenantTransaction,
 } from "@/lib/server/privilegedDb";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
+import { createDomainAttachmentUploadGrant, DomainAttachmentStorageError, goodsOutSignaturePath } from '@/lib/server/domainAttachmentStorage';
+import { isGoodsOutCollector, readGoodsOutCollector, verifyCollectorSignature, writeGoodsOutCollector, type GoodsOutCollector } from '@/lib/server/goodsOutCollector';
 
 const EVENT_TYPE_V1 = "ORDER_PICKED_UP_V1" as const;
 const EVENT_TYPE_V2 = "ORDER_PICKED_UP_V2" as const;
@@ -73,6 +75,7 @@ export type RecordGoodsOutInput = {
   clientEventId: string;
   agreement?: GoodsOutAgreement;
   overdueReleaseReason?: string;
+  collector?: GoodsOutCollector;
 };
 
 type GoodsOutReceiptBase = {
@@ -139,6 +142,7 @@ type LockedOrder = {
   status: string | null;
   version: number | string;
   payment_mode: string | null;
+  handover_mode: string | null;
   nacharbeit_zu: string | null;
 };
 
@@ -236,7 +240,7 @@ function isValidInput(input: unknown): input is RecordGoodsOutInput {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const value = input as Record<string, unknown>;
   const expectedKeys = ["clientEventId", "expectedVersion", "mode", "orderId"];
-  const allowedKeys = [...expectedKeys, "agreement", "overdueReleaseReason"];
+  const allowedKeys = [...expectedKeys, "agreement", "overdueReleaseReason", "collector"];
   return expectedKeys.every(key => Object.hasOwn(value, key))
     && Object.keys(value).every(key => allowedKeys.includes(key))
     && typeof value.orderId === "string"
@@ -250,7 +254,8 @@ function isValidInput(input: unknown): input is RecordGoodsOutInput {
     && typeof value.clientEventId === "string"
     && UUID_PATTERN.test(value.clientEventId)
     && (!Object.hasOwn(value, "agreement") || isGoodsOutAgreement(value.agreement))
-    && (!Object.hasOwn(value, "overdueReleaseReason") || validOverdueReleaseReason(value.overdueReleaseReason));
+    && (!Object.hasOwn(value, "overdueReleaseReason") || validOverdueReleaseReason(value.overdueReleaseReason))
+    && (!Object.hasOwn(value, 'collector') || (value.mode === 'abholung' && isGoodsOutCollector(value.collector)));
 }
 
 function validOverdueReleaseReason(value: unknown): value is string {
@@ -275,6 +280,21 @@ const GOODS_OUT_EVENT_COLUMNS=sql`id AS event_id, tenant_id, order_id, client_ev
  correlation_id::text, event_schema_version, aggregate_version, user_id::text AS actor_id,
  to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS occurred_at,
  status, station, from_station, event_type, payload`;
+
+export async function readGoodsOutReceiptById(
+  tx:PrivilegedTenantTransaction,tenantId:string,orderId:string,eventId:string,
+):Promise<GoodsOutReceipt|null>{
+  if(!isCanonicalTextId(orderId)||!isCanonicalTextId(eventId))return null;
+  const rows=await tx.execute<GoodsOutEventRow>(sql`
+    SELECT ${GOODS_OUT_EVENT_COLUMNS}
+    FROM public.events
+    WHERE tenant_id=${tenantId} AND order_id=${orderId} AND id=${eventId}
+      AND event_type IN (${EVENT_TYPE_V1},${EVENT_TYPE_V2},${EVENT_TYPE_V3},${EVENT_TYPE_V4})
+    LIMIT 2
+  `);
+  return rows.length===1?parseEvent(rows[0],tenantId):null;
+}
+
 async function readEventsByClientId(
   tx: PrivilegedTenantTransaction,
   tenantId: string,
@@ -297,7 +317,7 @@ async function readOrder(
 ): Promise<LockedOrder[]> {
   const query = sql`
     SELECT id, tenant_id, customer_id, station, current_station,
-      current_station_id, status, version, payment_mode, nacharbeit_zu,
+      current_station_id, status, version, payment_mode, handover_mode, nacharbeit_zu,
       private.order_release_allowed_v1(tenant_id,id,true,true) AS release_ready
     FROM public.orders
     WHERE id = ${orderId} AND tenant_id = ${tenantId}
@@ -858,6 +878,17 @@ export async function authorizeGoodsOutInput(input: unknown): Promise<
     return { code: "VALIDATION_ERROR", message: reasonInvalid ? GOODS_OUT_DEBT_COPY.reasonMissing : "Ungültiger Warenausgang." };
   }
 
+  const actor = await authorizeGoodsOutActor();
+  if (actor.code !== 'AUTHORIZED') return actor;
+  if (input.overdueReleaseReason !== undefined && !hasAuthorizationArea(actor.authorization.data, "entscheiden")) {
+    return { code: "FORBIDDEN", message: GOODS_OUT_DEBT_COPY.overrideForbidden };
+  }
+  return { ...actor, input };
+}
+
+async function authorizeGoodsOutActor(): Promise<
+  { code: 'AUTHORIZED'; authorization: { data: AuthorizationSnapshot } } | Exclude<RecordGoodsOutResult, {code:'OK'}>
+> {
   let authorization;
   try {
     authorization = await resolveAuthorization();
@@ -876,10 +907,28 @@ export async function authorizeGoodsOutInput(input: unknown): Promise<
     return { code: "FORBIDDEN", message: "Warenausgang ist mit dieser Rolle nicht erlaubt." };
   }
 
-  if (input.overdueReleaseReason !== undefined && !hasAuthorizationArea(authorization.data, "entscheiden")) {
-    return { code: "FORBIDDEN", message: GOODS_OUT_DEBT_COPY.overrideForbidden };
+  return {code: 'AUTHORIZED', authorization};
+}
+
+export async function prepareGoodsOutSignatureUpload(input: Pick<RecordGoodsOutInput, 'orderId' | 'expectedVersion' | 'clientEventId'>) {
+  if (!input || !isCanonicalTextId(input.orderId) || !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1
+    || typeof input.clientEventId !== 'string' || !UUID_PATTERN.test(input.clientEventId)) {
+    return { code: 'VALIDATION_ERROR' as const, message: 'Ungültiger Warenausgang.' };
   }
-  return {code: 'AUTHORIZED', input, authorization};
+  const actor = await authorizeGoodsOutActor();
+  if (actor.code !== 'AUTHORIZED') return actor;
+  const auth = actor.authorization.data;
+  try {
+    const [order] = await withPrivilegedTenantTransaction(auth, tx => readOrder(tx, auth.tenantId, input.orderId, false));
+    if (!order) return { code: 'NOT_FOUND' as const, message: 'Auftrag nicht verfügbar.' };
+    if (order.handover_mode !== 'pickup' || order.station !== SOURCE_STATION || toNonNegativeInteger(order.version) !== input.expectedVersion) {
+      return { code: 'CONFLICT' as const, message: 'Auftrag wurde bereits geändert.' };
+    }
+    const grant = await createDomainAttachmentUploadGrant(goodsOutSignaturePath(auth.tenantId, input.clientEventId));
+    return { code: 'OK' as const, storagePath: grant.path, token: grant.token };
+  } catch {
+    return { code: 'UNAVAILABLE' as const, message: 'Warenausgang konnte nicht sicher gebucht werden.' };
+  }
 }
 
 export type GoodsOutComposition={
@@ -928,6 +977,12 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
         const orders = await readOrder(tx, tenantId, receipt.orderId, false);
         if (orders.length !== 1 || !orders[0] || !await orderMatchesReceipt(tx,orders[0], receipt, tenantId)) {
           throw new Error("GOODS_OUT_REPLAY_READBACK_INVALID");
+        }
+        if (input.mode === 'abholung') {
+          const saved = await readGoodsOutCollector(tx, tenantId, receipt.orderId, receipt.eventId);
+          if (canonicalJson(saved?.collector ?? null) !== canonicalJson(input.collector ?? null)) {
+            return { code: 'CONFLICT', message: 'Anfragekennung wurde bereits anders verwendet.' };
+          }
         }
         return { code: "OK", receipt, replayed: true };
       }
@@ -1031,22 +1086,43 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
         return { code: "CONFLICT", message: "Ausgabe ist noch nicht freigegeben. Zahlung oder Abschluss fehlt." };
       }
 
-      if(input.mode==='versand'){
-        if(!selection){
-          const tracked=await tx.execute<{id:string}>(sql`SELECT shipment.id::text
-            FROM public.shipments shipment WHERE shipment.tenant_id=${tenantId}
-              AND shipment.order_id=${order.id} AND ${manualTrackingParcelPredicate()}
-            ORDER BY shipment.id FOR UPDATE OF shipment`);
-          if(!tracked.length)return {code:'VALIDATION_ERROR',message:MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
-          // Legacy whole-order release must never hide an unproven second parcel.
-          const outstanding=await tx.execute<{id:string}>(sql`SELECT shipment.id::text FROM public.shipments shipment
-            WHERE shipment.tenant_id=${tenantId} AND shipment.order_id=${order.id} AND shipment.status<>'cancelled'
-              AND shipment.shipped_at IS NULL AND NOT (${manualTrackingParcelPredicate()}) LIMIT 1`);
-          if(outstanding.length)return {code:'VALIDATION_ERROR',message:MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
-          const shared=await tx.execute<{id:string}>(sql`SELECT other.id::text FROM public.shipments own JOIN public.shipments other
-            ON other.tenant_id=own.tenant_id AND other.sendung_id=own.sendung_id AND other.order_id<>own.order_id
-            WHERE own.tenant_id=${tenantId} AND own.order_id=${order.id} AND own.status<>'cancelled' AND other.status<>'cancelled' LIMIT 1`);
-          if(tracked.length>1||shared.length)return {code:'CONFLICT',message:SHIPMENT_GROUP_COPY.confirmGroup};
+      if (input.collector) {
+        if (order.handover_mode !== 'pickup') return { code: 'VALIDATION_ERROR', message: 'Ungültiger Warenausgang.' };
+        try {
+          if (!await verifyCollectorSignature(tenantId, input.clientEventId, input.collector.unterschrift)) {
+            return { code: 'VALIDATION_ERROR', message: 'Ungültiger Warenausgang.' };
+          }
+        } catch (error) {
+          if (!(error instanceof DomainAttachmentStorageError) || error.kind === 'UNAVAILABLE') throw error;
+          return { code: 'VALIDATION_ERROR', message: 'Ungültiger Warenausgang.' };
+        }
+      }
+
+      let trackedParcelId: string | undefined;
+      if (input.mode === "versand" && !selection) {
+        const openParcels = await tx.execute<{id: string; tracked: boolean}>(sql`
+          SELECT shipment.id::text, (${manualTrackingParcelPredicate()}) IS TRUE AS tracked
+          FROM public.shipments shipment
+          WHERE shipment.tenant_id = ${tenantId} AND shipment.order_id = ${order.id}
+            AND shipment.status <> 'cancelled' AND shipment.shipped_at IS NULL
+          ORDER BY shipment.id FOR UPDATE OF shipment
+        `);
+        if (openParcels.some((parcel) => !parcel.tracked)
+          || (openParcels.length === 0 && agreement?.type !== "ausgabe_ohne_zahlung")) {
+          return {code: "VALIDATION_ERROR", message: MANUAL_SHIPPING_COPY.TRACKING_NUMBER_MISSING};
+        }
+        const parcel = openParcels[0];
+        if (parcel) {
+          const shared = await tx.execute<{id: string}>(sql`
+            SELECT other.id::text FROM public.shipments own JOIN public.shipments other
+              ON other.tenant_id = own.tenant_id AND other.sendung_id = own.sendung_id AND other.order_id <> own.order_id
+            WHERE own.tenant_id = ${tenantId} AND own.order_id = ${order.id}
+              AND own.status <> 'cancelled' AND other.status <> 'cancelled' LIMIT 1
+          `);
+          if (openParcels.length > 1 || shared.length) {
+            return {code: "CONFLICT", message: SHIPMENT_GROUP_COPY.confirmGroup};
+          }
+          trackedParcelId = parcel.id;
         }
       }
       // A partial parcel passes every gate but cannot create the final invoice.
@@ -1176,6 +1252,7 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
       }
 
       const nextVersion = input.expectedVersion + 1;
+      assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<{ id: string; version: number | string }>(sql`
         UPDATE public.orders
         SET station = ${TARGET_STATION},
@@ -1324,17 +1401,20 @@ async function prepareGoodsOut(tx:PrivilegedTenantTransaction,authorized:GoodsOu
         || !await orderMatchesReceipt(tx,persistedOrders[0], receipt, tenantId)
       ) throw new Error("GOODS_OUT_READBACK_INVALID");
 
+      if (input.collector) await writeGoodsOutCollector(tx, authorization.data, receipt, input.collector);
+
       if(selection)await handOverGroupParcels(tx,authorization.data,input,selection,receipt);
-      else if(input.mode==='versand'){
+      else if(trackedParcelId){
         // A typed manual-tracking receipt proves which parcels this real
         // physical release hands over. A label alone never reaches this code.
         const parcels=await tx.execute<{id:string;tracking_number:string;carrier:string}>(sql`
           UPDATE public.shipments shipment SET status='shipped',shipped_at=${receipt.occurredAt}::timestamptz,
             updated_at=${receipt.occurredAt}::timestamptz
           WHERE shipment.tenant_id=${tenantId} AND shipment.order_id=${order.id}
-            AND ${manualTrackingParcelPredicate()}
+            AND shipment.id=${trackedParcelId} AND ${manualTrackingParcelPredicate()}
           RETURNING shipment.id::text,shipment.tracking_number,shipment.carrier
         `);
+        if (parcels.length !== 1) throw new Error("GOODS_OUT_TRACKED_PARCEL_CHANGED");
         for(const parcel of parcels)await tx.execute(sql`
           INSERT INTO public.events(id,tenant_id,order_id,event_type,description,user_id,payload,status,
             client_event_id,event_schema_version,correlation_id,aggregate_version,station,created_at)

@@ -13,6 +13,7 @@ export interface PinEingabeProps {
   schuetteln?: boolean;
   punktRef?: Ref<HTMLDivElement>;
   tastaturTabIndex?: number;
+  ohneBildschirmtastatur?: boolean;
   onZiffer: (ziffer: string) => void;
   onLoeschen: () => void;
   onNeu?: () => void;
@@ -21,7 +22,7 @@ export interface PinEingabeProps {
 
 const ziffern = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
-export function PinEingabe({ laenge, meldung, gesperrt, schuetteln, punktRef, tastaturTabIndex, onZiffer, onLoeschen, onNeu, onEmailAnmeldung }: PinEingabeProps) {
+export function PinEingabe({ laenge, meldung, gesperrt, schuetteln, punktRef, tastaturTabIndex, ohneBildschirmtastatur, onZiffer, onLoeschen, onNeu, onEmailAnmeldung }: PinEingabeProps) {
   const meldungsId = useId();
   const ziffer = (wert: string) => (
     <Glasknopf key={wert} knopfform="kreis" bezeichnung={wert} icon={<span>{wert}</span>}
@@ -32,7 +33,7 @@ export function PinEingabe({ laenge, meldung, gesperrt, schuetteln, punktRef, ta
     <div className={styles.status}>
       <div ref={punktRef} className={styles.punkte} data-schuetteln={schuetteln || undefined}
         data-error={Boolean(meldung)} data-spec-id="login.pin" role="group" tabIndex={0}
-        aria-label={PIN_LOGIN_COPY.pinStellen(laenge)} aria-describedby={meldungsId}>
+        aria-label={PIN_LOGIN_COPY.pinStellen(laenge)} aria-describedby={meldungsId} inputMode={ohneBildschirmtastatur ? "none" : undefined}>
         {[0, 1, 2, 3].map(n => <span key={n} data-filled={laenge > n} aria-hidden="true" />)}
       </div>
       <p id={meldungsId} className={styles.meldung} role={meldung ? 'alert' : undefined} aria-live="polite">{meldung}</p>
