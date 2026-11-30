@@ -36,9 +36,13 @@ export async function readDeviceFirst<T>(online:()=>Promise<T>,device:()=>Promis
   cached={value,source:'device'};
   showDevice(value);
  }).catch(()=>{});
- try{return {value:await remote,source:'online'};}
+ try{
+  const value=await remote;
+  if(cached&&!readServerReachability()&&value&&typeof value==='object'&&'code' in value&&value.code==='UNAVAILABLE')return cached;
+  return {value,source:'online'};
+ }
  catch(error){
-  if(!cached||readServerReachability())throw error;
+  if(!cached)throw error;
   const status=error&&typeof error==='object'&&'status' in error?error.status:undefined;
   const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;
   if(status===401||status===403||status===409||code==='UNAUTHENTICATED'||code==='FORBIDDEN'||code==='CONFLICT')throw error;

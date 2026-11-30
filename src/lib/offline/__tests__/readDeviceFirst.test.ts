@@ -39,8 +39,29 @@ describe('readDeviceFirst',()=>{
   await expect(read).resolves.toEqual({value:'Gerät',source:'device'});
  });
 
- it('reicht die Rechteverweigerung durch, auch wenn das Gerät früher antwortet',async()=>{
-  const denied=Object.assign(new Error('Zugriff verweigert'),{status:403});
+ it('behält den Gerätestand bei einem Netzfehler vor der Statusänderung',async()=>{
+  const online=async()=>{await later(null,50)();throw new Error('Netzfehler');};
+  const read=readDeviceFirst(online,later('Gerät',20),true,vi.fn());
+  const result=read.catch((error:unknown)=>error);
+  await vi.advanceTimersByTimeAsync(50);
+  await expect(result).resolves.toEqual({value:'Gerät',source:'device'});
+ });
+
+ it.each([true,false])('berücksichtigt den Netzstatus bei einer UNAVAILABLE-Rückgabe (online=%s)',async reachable=>{
+  const unavailable={code:'UNAVAILABLE',message:'Nachrichten konnten nicht geladen werden.'};
+  const device={code:'DEVICE',messages:[]};
+  const online=async()=>{
+   await later(null,50)();
+   vi.spyOn(navigator,'onLine','get').mockReturnValue(reachable);
+   return unavailable;
+  };
+  const read=readDeviceFirst<typeof unavailable|typeof device>(online,later(device,20),true,vi.fn());
+  await vi.advanceTimersByTimeAsync(50);
+  await expect(read).resolves.toEqual(reachable?{value:unavailable,source:'online'}:{value:device,source:'device'});
+ });
+
+ it.each([{status:401},{status:403},{status:409},{code:'CONFLICT'}])('reicht den Fachfehler %j bei Netzausfall durch',async reason=>{
+  const denied=Object.assign(new Error('Fachfehler'),reason);
   const online=async()=>{
    await later(null,50)();
    vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
