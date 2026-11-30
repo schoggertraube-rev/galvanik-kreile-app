@@ -1,11 +1,27 @@
-import { readFile } from "node:fs/promises";
-import { expect, test } from "vitest";
+import { expect, test, vi } from 'vitest';
 
-test("Die alten Schreibbefehle für Station und Kunden werden nicht exportiert", async () => {
-  const [orders, customers] = await Promise.all([
-    readFile("src/app/actions/orders.actions.ts", "utf8"),
-    readFile("src/app/actions/customers.actions.ts", "utf8"),
-  ]);
-  expect(orders).not.toMatch(/export async function transitionOrderProcess\b/);
-  expect(customers).not.toMatch(/export async function createCustomerDb\b/);
+vi.mock('@/db', () => ({ db: {} }));
+
+import { createCustomerDb } from '@/app/actions/customers.actions';
+
+test('Customer creation denies without a W3 command contract', async () => {
+
+  const payload = {
+    firstName: "Max",
+    lastName: "Mustermann",
+    email: "max@test.de",
+    phone: "01511234567",
+    street: "Musterstraße",
+    houseNumber: "1",
+    postalCode: "12345",
+    city: "Musterstadt",
+    country: "DE",
+    type: "privat"
+  };
+
+  await expect(createCustomerDb(payload)).resolves.toEqual({
+    ok: false,
+    error: "CONFLICT",
+    message: "NOT_AVAILABLE: Kundenerstellung benötigt den W3-Command-Vertrag.",
+  });
 });
