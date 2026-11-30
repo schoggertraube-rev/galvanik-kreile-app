@@ -140,6 +140,12 @@ function StartContent({
     };
   }, [mobile, mode, users.length]);
 
+  useEffect(() => {
+    if (!shaking) return;
+    const timer = window.setTimeout(() => setShaking(false), 420);
+    return () => window.clearTimeout(timer);
+  }, [shaking]);
+
   async function enterDigit(digit: string) {
     if (!selected || pinDisabled || submittingRef.current || pin.length >= 4) return;
     setShowServerMessage(false);
@@ -171,7 +177,6 @@ function StartContent({
     }
     setPin("");
     setShaking(true);
-    window.setTimeout(() => setShaking(false), 420);
     submittingRef.current = false;
     setPinPending(false);
   }
