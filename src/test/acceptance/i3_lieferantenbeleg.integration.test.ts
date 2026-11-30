@@ -6,7 +6,7 @@ import {beforeAll,expect,it,vi} from 'vitest';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 
-import {createFixture,full,sql,withSession} from '../../e2e/ablauf/replayHarness';
+import {createFixture,full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {createCustomerAction} from '@/app/actions/customers.actions';
 import {changeIncomingInvoiceStatusAction,finishIntakeFileAction,getIncomingInvoiceAction,getIntakeTaskAction,prepareIntakeFileAction,saveIncomingInvoiceAction} from '@/app/actions/eingang.actions';
 import {resolveAuthorization} from '@/lib/server/authorization';
