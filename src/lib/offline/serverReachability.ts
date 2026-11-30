@@ -24,6 +24,33 @@ export async function readWithDeviceFallback<T>(online:()=>Promise<T>,device:()=
  catch(error){if(enabled&&!readServerReachability())return device();throw error;}
 }
 
+export async function readDeviceFirst<T>(online:()=>Promise<T>,device:()=>Promise<T>,enabled:boolean,showDevice:(value:T)=>void):Promise<{value:T;source:'online'|'device'}>{
+ if(!enabled)return {value:await online(),source:'online'};
+ if(!readServerReachability())return {value:await device(),source:'device'};
+
+ let finished=false;
+ let cached:{value:T;source:'device'}|undefined;
+ const remote=Promise.resolve().then(online);
+ void Promise.resolve().then(device).then(value=>{
+  if(finished)return;
+  cached={value,source:'device'};
+  showDevice(value);
+ }).catch(()=>{});
+ try{
+  const value=await remote;
+  if(cached&&!readServerReachability()&&value&&typeof value==='object'&&'code' in value&&value.code==='UNAVAILABLE')return cached;
+  return {value,source:'online'};
+ }
+ catch(error){
+  if(!cached)throw error;
+  const status=error&&typeof error==='object'&&'status' in error?error.status:undefined;
+  const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;
+  if(status===401||status===403||status===409||code==='UNAUTHENTICATED'||code==='FORBIDDEN'||code==='CONFLICT')throw error;
+  return cached;
+ }
+ finally{finished=true;}
+}
+
 /** Root SyncProvider owns this observer. Normal requests may mark a failure;
  * only the lightweight no-store heartbeat may clear it. */
 export function installServerReachability(){

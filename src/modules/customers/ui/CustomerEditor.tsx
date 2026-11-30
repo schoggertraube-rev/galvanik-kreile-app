@@ -188,6 +188,7 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
   };
   const save=async(forcePartial=false)=>{
     if(saving.current||agreementConflict)return;
+    const uncertainSaveMessage = `${CUSTOMER_EDIT_COPY.kundeNichtGespeichert} · ${CUSTOMER_EDIT_COPY.kundeUnsicher}`;
     const invalid=kundeValidierung(value,baseline,{invoiceTermsEnabled:card.invoiceTermsEnabled});
     setErrors(invalid);
     const first=Object.keys(invalid)[0] as keyof CustomerFormValue|undefined;
@@ -241,13 +242,13 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
             setAgreementConflict("changed");
           }
           setFailure(CUSTOMER_EDIT_COPY.kundeFeldGeaendert(Array.from(conflicts,field=>CUSTOMER_FIELD_LABELS[field])));
-        }else setFailure(result.code==="UNAVAILABLE"?CUSTOMER_EDIT_COPY.kundeUnsicher:`Nicht gespeichert · Eingaben sind noch da · ${result.message}`);
+        }else setFailure(result.code==="UNAVAILABLE"?uncertainSaveMessage:`${CUSTOMER_EDIT_COPY.kundeNichtGespeichert} · ${result.message}`);
         return;
       }
       onSaved(readiness.fehlt.length?"Kunde gespeichert · unvollständig":"Kunde gespeichert");
     } catch(error) {
       console.error("[CUSTOMER_UPDATE_REQUEST_FAILED]",{errorName:error instanceof Error?error.name:"UnknownError"});
-      setFailure(CUSTOMER_EDIT_COPY.kundeUnsicher);
+      setFailure(uncertainSaveMessage);
     } finally {saving.current=false;setBusy(false);}
   };
   return <>
@@ -296,7 +297,7 @@ export function CustomerEditor({card,takeover,canManageMoney,canManageSupplierBa
           {agreementConflict?<><Hinweis ton="warn">{CUSTOMER_EDIT_COPY["customer.agreements_conflict"]}</Hinweis>
             {agreementConflict==="read-failed"?<Hinweis ton="warn">{V45_TEXT.common$read_failed}</Hinweis>:null}
             <Button text={V45_TEXT.common$reload} disabled={busy||!onReload} onClick={()=>void reloadAgreements()}/></>
-            :<Button data-spec-id="kundebearbeiten.erneut-speichern" text="Erneut speichern" onClick={()=>void save(true)}/>}
+            :<Button data-spec-id="kundebearbeiten.erneut-speichern" text={CUSTOMER_EDIT_COPY.kundeErneutSpeichern} onClick={()=>void save(true)}/>}
         </div>:null}</div>
       </form>
     </Dialog>

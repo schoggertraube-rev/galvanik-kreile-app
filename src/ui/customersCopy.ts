@@ -4,6 +4,8 @@ export const CUSTOMER_METRICS_COPY={classificationMissing:'Grenzen für die Eins
 export const CUSTOMER_EDIT_COPY = {
   "customer.agreements_conflict": "Die Absprachen wurden inzwischen geändert. Wenn du den aktuellen Stand lädst, ersetzt er deine Änderungen an den Absprachen.",
   kundeUnsicher: "Ich weiß nicht sicher, ob gespeichert wurde – tipp noch einmal auf Speichern; doppelt wird nichts gespeichert.",
+  kundeNichtGespeichert: "Nicht gespeichert · Eingaben sind noch da",
+  kundeErneutSpeichern: "Erneut speichern",
   kundeFeldGeaendert: (felder: readonly string[]) => `${felder.join(", ")} wurde inzwischen geändert – ich zeige dir den neuen Stand. Trag deinen Wert noch einmal ein, wenn er gelten soll.`,
 } as const;
 /** S05K A11: existing invoice-terms messages, corrected UTF-8 in one text source. */
