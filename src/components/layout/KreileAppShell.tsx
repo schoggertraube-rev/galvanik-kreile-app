@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AppShell,
@@ -60,13 +60,57 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const searchParams = useSearchParams();
   const router = useRouter();
   const permissions = usePermissions();
+  const { hasArea, hasPermission } = permissions;
   const device = useSyncExternalStore(subscribeDevice, readDevice, readServerDevice);
   const navigationRail = useSyncExternalStore(subscribeDevice, readNavigationRail, readServerNavigationRail);
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreMenu, setMoreMenu] = useState<{oeffner?: HTMLButtonElement} | null>(null);
   const loginOnly = pathname === "/start" || pathname === "/login";
-  const sessionInvalid = !permissions.loading && permissions.status !== "authenticated";
+  const canUseShell = permissions.status === "authenticated";
+  const sessionInvalid = !permissions.loading && !canUseShell;
   const inactive = useSessionInactivity(loginOnly ? undefined : permissions.inactivity);
+  const hidden = useMemo(() => {
+    const areas: Bereich[] = [];
+    if (!hasArea("mails")) areas.push("nachrichten");
+    if (!hasPermission("perm_view_leitstand")) areas.push("werkstatt", "auftraege");
+    if (!hasPermission("perm_view_customers")) areas.push("kunden");
+    // This existing destination is the price-protected outgoing invoice list.
+    if (!hasPermission("perm_view_prices")) areas.push("geld");
+    if (!hasPermission("perm_sys_toggles") && !hasPermission("perm_sys_users") && !hasPermission("perm_sys_diag")) areas.push("einstellungen");
+    return areas;
+  }, [hasArea, hasPermission]);
+  const prefetched = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!canUseShell || loginOnly || inactive) {
+      prefetched.current.clear();
+      return;
+    }
+
+    const routes = sichtbareNavigation(hidden).map(({ route }) => route)
+      .filter(route => route !== "/settings" && route !== "/nachrichten" && !prefetched.current.has(route));
+    if (routes.length === 0) return;
+
+    const prefetchRoutes = () => {
+      for (const route of routes) {
+        if (prefetched.current.has(route)) continue;
+        prefetched.current.add(route);
+        try {
+          router.prefetch(route);
+        } catch {
+          // Die normale Navigation lädt das Ziel beim Klick.
+          continue;
+        }
+      }
+    };
+
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetchRoutes);
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(prefetchRoutes, 1500);
+    return () => window.clearTimeout(id);
+  }, [canUseShell, hidden, inactive, loginOnly, router]);
 
   if (loginOnly) return <div className={styles.loginRoot}>{children}</div>;
   if (inactive) return null;
@@ -75,15 +119,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const workshop = permissions.hasArea("auftraege")
     && !financial
     && !permissions.hasArea("einstellungen");
-  const canUseShell = permissions.status === "authenticated";
   const canCreate = permissions.hasArea("eingang");
-  const hidden: Bereich[] = [];
-  if (!permissions.hasArea("mails")) hidden.push("nachrichten");
-  if (!permissions.hasPermission("perm_view_leitstand")) hidden.push("werkstatt", "auftraege");
-  if (!permissions.hasPermission("perm_view_customers")) hidden.push("kunden");
-  // This existing destination is the price-protected outgoing invoice list.
-  if (!permissions.hasPermission("perm_view_prices")) hidden.push("geld");
-  if (!permissions.hasPermission("perm_sys_toggles") && !permissions.hasPermission("perm_sys_users") && !permissions.hasPermission("perm_sys_diag")) hidden.push("einstellungen");
 
   const go = (target: Bereich | "mehr", oeffner?: HTMLButtonElement) => {
     if (target === "mehr") {
