@@ -17,6 +17,7 @@ import { CustomerEditor, type CustomerEditorSaveResult } from "./CustomerEditor"
 import type { CustomerCardModel } from "../server/types";
 import { CustomerAgreementDialog } from "./CustomerAgreementDialog";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
+import { GERAET_ZUERST_COPY } from "@/ui/offlineCopy";
 import {
   Auftragszeile,
   Button,
@@ -122,6 +123,7 @@ function stateKind(state: Exclude<CustomerCardState, { kind: "data" }>) {
 
 export function CustomerCardView({
   state,
+  standVom,
   onOpenOrder,
   onClose,
   onSaveCustomer,
@@ -141,6 +143,7 @@ export function CustomerCardView({
   onReload,
 }: {
   state: CustomerCardState;
+  standVom?: string;
   onOpenOrder: (id: string) => void;
   onClose: () => void;
   onSaveCustomer?: (input: UpdateCustomerInput) => Promise<CustomerEditorSaveResult>;
@@ -173,6 +176,7 @@ export function CustomerCardView({
   }
 
   const card = state.card;
+  const serverBusy = standVom !== undefined;
   const readiness=kundeVollstaendigkeit({customerType:card.type==="privat"||card.type==="lieferant"?card.type:"business",companyName:card.companyName,firstName:card.firstName,lastName:card.lastName,phone:card.phone,email:card.email,street:card.address,houseNumber:card.houseNumber,zipCode:card.zipCode,city:card.city,country:card.country,paymentPreference:card.paymentPreference,invoiceTermsEnabled:card.invoiceTermsEnabled},{geld:canManageMoney});
   const missingForOrder=readiness.fehlt;
   const active = card.orders.filter((order) => !isClosedStation(order.station));
@@ -194,8 +198,8 @@ export function CustomerCardView({
   const openPhone = () => { if (card.phone) window.location.assign(`tel:${card.phone}`); };
   const openMail = () => { if (card.email) window.location.assign(`mailto:${card.email}`); };
   const quickActions: SchnellAktion[] = [
-    ...(onNewOrder ? [{ key: "order", dataSpecId: "kunde.neuer-auftrag", text: "Neuer Auftrag", icon: "plus" as const, primaer: true, onClick: onNewOrder }] : []),
-    ...(onSaveCustomer ? [{ key: "edit", dataSpecId: "kunde.bearbeiten", text: "Bearbeiten", icon: "edit" as const, onClick: () => setEditOpen(true) }] : []),
+    ...(onNewOrder ? [{ key: "order", dataSpecId: "kunde.neuer-auftrag", text: "Neuer Auftrag", icon: "plus" as const, primaer: true, busy: serverBusy, onClick: onNewOrder }] : []),
+    ...(onSaveCustomer ? [{ key: "edit", dataSpecId: "kunde.bearbeiten", text: "Bearbeiten", icon: "edit" as const, busy: serverBusy, onClick: () => setEditOpen(true) }] : []),
     ...(card.phone ? [{ key: "phone", text: "Anrufen", icon: "phone" as const, onClick: openPhone }] : []),
     ...(card.email ? [{ key: "mail", text: "E-Mail", icon: "mail" as const, onClick: openMail }] : []),
   ];
@@ -205,6 +209,7 @@ export function CustomerCardView({
       dataSpecId: "kunde.absprache",
       text: "Zahlungsabsprache festlegen",
       icon: "receipt",
+      busy: serverBusy,
       onClick: () => setAgreementDialog({ mode: activeAgreement ? "edit" : "new", agreement: activeAgreement ?? undefined }),
     }
     : null;
@@ -258,12 +263,12 @@ export function CustomerCardView({
         <strong>Zahlungsabsprache · {activeAgreement.label} · gilt für ganzer Kunde {card.companyName ?? card.name} · bis {activeAgreement.validUntil ? day(activeAgreement.validUntil) : "auf Widerruf"}</strong>
         <span>Grund {activeAgreement.reason} · angelegt {moment(activeAgreement.createdAt)} von {activeAgreement.createdBy ?? "Login fehlt"}</span>
         {canManageAgreement ? <div className="kr-schnellleiste">
-          <Button data-spec-id="kunde.absprache-aendern" art="sekundaer" icon="edit" text="Absprache ändern" onClick={() => setAgreementDialog({ mode: "edit", agreement: activeAgreement })} />
-          <Button data-spec-id="kunde.absprache-widerrufen" art="leise" icon="x" text="Absprache widerrufen" onClick={() => setAgreementDialog({ mode: "revoke", agreement: activeAgreement })} />
+          <Button data-spec-id="kunde.absprache-aendern" art="sekundaer" icon="edit" text="Absprache ändern" disabled={serverBusy} aria-busy={serverBusy || undefined} onClick={() => setAgreementDialog({ mode: "edit", agreement: activeAgreement })} />
+          <Button data-spec-id="kunde.absprache-widerrufen" art="leise" icon="x" text="Absprache widerrufen" disabled={serverBusy} aria-busy={serverBusy || undefined} onClick={() => setAgreementDialog({ mode: "revoke", agreement: activeAgreement })} />
         </div> : null}
       </div> : untypedMoneyAgreement ? <div className="kr-stapel">
         <strong>Absprache {untypedMoneyAgreement.label} · Typ festlegen</strong>
-        {canManageAgreement ? <Button data-spec-id="kunde.absprache-typ-festlegen" art="sekundaer" icon="edit" text="Typ festlegen" onClick={() => setAgreementDialog({ mode: "new", initialReason: untypedMoneyAgreement.reason ?? untypedMoneyAgreement.label })} /> : null}
+        {canManageAgreement ? <Button data-spec-id="kunde.absprache-typ-festlegen" art="sekundaer" icon="edit" text="Typ festlegen" disabled={serverBusy} aria-busy={serverBusy || undefined} onClick={() => setAgreementDialog({ mode: "new", initialReason: untypedMoneyAgreement.reason ?? untypedMoneyAgreement.label })} /> : null}
       </div> : <Zustand art="leer" text="Keine Zahlungsabsprache festgelegt." />}
       {earlierAgreements.length ? <details data-spec-id="kunde.absprache-frueher">
         <summary>Frühere Absprachen · {earlierAgreements.length}</summary>
@@ -311,15 +316,16 @@ export function CustomerCardView({
     ]} /></KartenBlock>
   </>;
   const footer = device === "desktop"
-    ? <footer className="kr-kartenfuss">{agreementAction ? <Button data-spec-id="kunde.absprache" art="primaer" icon="receipt" text="Zahlungsabsprache festlegen" onClick={agreementAction.onClick} /> : null}<Button data-spec-id="kunde.schliessen" text="Schließen" onClick={onClose} /></footer>
+    ? <footer className="kr-kartenfuss">{agreementAction ? <Button data-spec-id="kunde.absprache" art="primaer" icon="receipt" text="Zahlungsabsprache festlegen" disabled={serverBusy} aria-busy={serverBusy || undefined} onClick={agreementAction.onClick} /> : null}<Button data-spec-id="kunde.schliessen" text="Schließen" onClick={onClose} /></footer>
     : agreementAction || quickActions.length ? <Schnellaktionen aktionen={agreementAction ? [agreementAction, ...quickActions] : quickActions} als="dock" /> : undefined;
 
   return <>
     <Seitenblatt dataSpecId="kunde" titel={`Kundenkarte ${card.customerNumber ?? card.name}`} onSchliessen={onClose}>
+      {standVom ? <p role="status">{GERAET_ZUERST_COPY.stand(new Date(standVom).toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}))}</p> : null}
       <Karte kopf={head} haupt={main} rail={rail} fuss={footer} />
     </Seitenblatt>
-    {editOpen && onSaveCustomer ? <CustomerEditor takeover={takeover} card={card} canManageMoney={canManageMoney} canManageSupplierBank={canManageSupplierBank} canDecide={canDecide} missingFirst={missingFirst} checkAddress={checkAddress} onSave={onSaveCustomer} onReload={onReloadCustomer} onClose={()=>setEditOpen(false)} onSaved={message=>{setEditOpen(false);setSaveMessage(message)}}/>:null}
-    {agreementDialog && onSaveAgreement && onRevokeAgreement ? <CustomerAgreementDialog
+    {!serverBusy && editOpen && onSaveCustomer ? <CustomerEditor takeover={takeover} card={card} canManageMoney={canManageMoney} canManageSupplierBank={canManageSupplierBank} canDecide={canDecide} missingFirst={missingFirst} checkAddress={checkAddress} onSave={onSaveCustomer} onReload={onReloadCustomer} onClose={()=>setEditOpen(false)} onSaved={message=>{setEditOpen(false);setSaveMessage(message)}}/>:null}
+    {!serverBusy && agreementDialog && onSaveAgreement && onRevokeAgreement ? <CustomerAgreementDialog
       target={{customerId:card.id,customerNumber:card.customerNumber,customerName:card.companyName ?? card.name}}
       mode={agreementDialog.mode}
       agreement={agreementDialog.agreement}

@@ -217,6 +217,29 @@ describe("Customer card V2", () => {
     expect(screen.getByRole("combobox", {name:"Land"})).toBeInTheDocument();
   });
 
+  it("keeps navigation available while customer commands await the server read", () => {
+    const onClose = vi.fn();
+    const onNewOrder = vi.fn();
+    const props = {onClose, onOpenOrder:vi.fn(), onNewOrder, onSaveCustomer:vi.fn()};
+    const state = {kind:"data" as const, card};
+    const {rerender} = render(<CustomerCardView {...props} state={state} standVom="2026-11-30T14:00:00Z" />);
+    expect(screen.getByText("Stand 15:00 · holt den neuen Stand")).toHaveAttribute("role", "status");
+    const newOrder = screen.getByRole("button", {name:"Neuer Auftrag"});
+    expect(newOrder).toBeDisabled();
+    expect(newOrder).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", {name:"Bearbeiten"})).toBeDisabled();
+    fireEvent.click(newOrder);
+    fireEvent.click(screen.getAllByRole("button", {name:"Schließen"}).at(-1)!);
+    expect(onNewOrder).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+
+    rerender(<CustomerCardView {...props} state={state} />);
+    expect(screen.queryByText("Stand 15:00 · holt den neuen Stand")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name:"Bearbeiten"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", {name:"Neuer Auftrag"}));
+    expect(onNewOrder).toHaveBeenCalledOnce();
+  });
+
   it("starts without country or payment defaults and hides invoice terms without approval", () => {
     render(
       <CustomerCardView
