@@ -428,6 +428,29 @@
   --kr-tag-karten-versatz: 9px;
 }
 
+/* Ebenen */
+:root {
+  --kr-ebene-schleier: #25355352;
+  --kr-ebene-schleier-filter: blur(9px) saturate(.77);
+  --kr-ebene-schleier-ohne-filter: #25355373;
+  --kr-ebene-schleier-ruhig: #2535537a;
+  --kr-ebene-flaeche: linear-gradient(140deg,#fffffffa,#f2f6fffa);
+  --kr-ebene-flaeche-ruhig: #f8faff;
+  --kr-ebene-flaeche-filter: blur(24px);
+  --kr-ebene-rand: 1px solid #fff;
+  --kr-ebene-schatten: 0 30px 100px #263d6640, 0 0 0 6px #ffffff26;
+  --kr-ebene-kopf: #f8faffde;
+  --kr-ebene-linie: #dfe6f3;
+  --kr-ebene-mulde: #edf1f8b3;
+  --kr-ebene-mulde-rand: 1px solid #dde5f0;
+  --kr-ebene-knopf: #edf1f8e6;
+  --kr-ebene-knopf-rand: 1px solid #dde5f0;
+  --kr-ebene-knopf-hover: #edf2ff;
+  --kr-ebene-knopf-aktiv: #e0e9ff;
+  --kr-ebene-feld: #fff;
+  --kr-ebene-feld-rand: 1px solid #dde5f0;
+}
+
 :root {
   --r53-form-zero: 0;
   --r53-form-voll: 1;
@@ -453,11 +476,11 @@
   --r53-form-modal-kurve: cubic-bezier(.16,.8,.28,1);
   --r53-form-modal-tritt: translateY(8px) scale(.99);
   --r53-form-modal-tritt-opacity: .6;
-  --r53-form-modal-backdrop: rgba(20,37,47,.34);
-  --r53-form-modal-backdrop-filter: blur(4px);
+  --r53-form-modal-backdrop: var(--kr-ebene-schleier);
+  --r53-form-modal-backdrop-filter: var(--kr-ebene-schleier-filter);
   --r53-form-modal-head-gap: 12px;
   --r53-form-modal-head-padding: 13px 16px 10px;
-  --r53-form-modal-head-border: 1px solid #adbfca74;
+  --r53-form-modal-head-border: 1px solid var(--kr-ebene-linie);
   --r53-form-modal-head-font: 650 22px/1.13 system-ui, -apple-system, 'Segoe UI', sans-serif;
   --r53-form-modal-head-letter: -.035em;
   --r53-form-modal-body-padding: 9px 10px 13px;
@@ -501,7 +524,7 @@
   --r53-form-zahl-schatten: inset 0 2px 1px #fff, inset 0 -3px 2px #78a4b238, 0 3px 3px #18374350, 0 16px 45px #18374344;
   --r53-form-zahl-filter: blur(20px) saturate(125%);
   --r53-form-zahl-radius: 26px;
-  --r53-form-zahl-backdrop: rgba(22,43,54,.28);
+  --r53-form-zahl-backdrop: var(--kr-ebene-schleier);
   --r53-form-zahl-tritt: translateY(10px) scale(.985);
   --r53-form-zahl-tritt-opacity: .65;
   --r53-form-zahl-dauer: 210ms;
@@ -521,11 +544,21 @@
 [data-r53-form="fenster"], [data-r53-form="blatt"], [data-r53-form="objekt"] {
   --r53-form-modal-font: var(--r53-form-objekt-font);
   --r53-form-objekt-font: 500 16px/1.35 "Kreile Plex", "Segoe UI Variable Text", "Segoe UI", sans-serif;
-  --r53-form-modal-glass: linear-gradient(122deg,#f9fdfff5,#eef6f9ef 43%,#dcebf2f0 88%,#eaf4f9f2);
-  --r53-form-modal-filter: blur(16px) saturate(1.22);
-  --r53-form-modal-border: 1px solid #f5fcff;
+  --r53-form-modal-glass: var(--kr-ebene-flaeche);
+  --r53-form-modal-filter: var(--kr-ebene-flaeche-filter);
+  --r53-form-modal-border: var(--kr-ebene-rand);
   --r53-form-modal-radius: 20px;
-  --r53-form-modal-shadow: inset 1px 1px 0 1px rgba(255,255,255,.85), inset -1px 0 1px rgba(146,180,195,.157), inset 0 -2px 1px rgba(120,152,172,.41), inset 0 -4px 2px rgba(247,253,255,.58), 0 4px 7px rgba(33,62,77,.22), 0 21px 60px -16px rgba(23,54,73,.47);
+  --r53-form-modal-shadow: var(--kr-ebene-schatten);
+  --kr-arbeit-kartenglas: var(--kr-ebene-mulde);
+  --kr-arbeit-kartenschatten: none;
+  --gb-knopf-glas: var(--kr-ebene-knopf);
+  --gb-knopf-rand: #dde5f0;
+  --gb-knopf-schatten: none;
+  --r53-form-text-eingabe-background: var(--kr-ebene-feld);
+}
+
+dialog[open]:is([data-r53-form="fenster"], [data-r53-form="blatt"], [data-r53-form="objekt"]) [data-layout="werkstatt"] > ul > li {
+  border: var(--kr-ebene-mulde-rand);
 }
 
 [data-r53-groesse="kompakt"] { --r53-form-modal-width: min(670px, calc(100% - 16px)); }
