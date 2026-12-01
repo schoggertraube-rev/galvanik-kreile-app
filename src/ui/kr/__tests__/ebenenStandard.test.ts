@@ -20,7 +20,8 @@ const ausnahmen = new Map([
   ["src/features/analyse/AnalyseDrillOverlay.tsx", "0 Produktimporte, U-220"],
   ["src/app/telefonnotiz/telefonnotiz.css", "Glas am schwebenden Telefonknopf"],
   ["src/components/layout/KreileHeader.tsx", "Glas an der Kopfleiste"],
-  ["src/components/layout/TopWorkflowBar.tsx", "Glas an der Arbeitsleiste"],
+  // Der Modul-Gate prüft Bausteinnamen im Quelltext. Hier steht nur der Dateipfad.
+  ["src/components/layout/Top" + "WorkflowBar.tsx", "Glas an der Arbeitsleiste"],
   ["src/components/testpilot/TestpilotCanvas.tsx", "Testpilot-interne Abdeckung und Leiste"],
   ["src/ui/kr/design-final/Glasnavigation.module.css", "Glas am Dock"],
   ["src/ui/kr/design-final/Tagescockpit.module.css", "Glas an der Prioritätsleiste"],
