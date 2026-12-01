@@ -344,6 +344,7 @@ export function OrderCardAppAdapter({
 }) {
   const router = useRouter();
   const storeCustomer = useOverlayStore((s) => s.openCustomer);
+  const openInvoice = useOverlayStore((s) => s.openInvoice);
   const storeClose = useOverlayStore((s) => s.pop);
   const { canAction, hasArea, hasPermission,offlineScope,offline24h,status:authStatus } = usePermissions();
   const mayReadOrder=hasPermission('perm_view_leitstand');
@@ -1552,6 +1553,7 @@ export function OrderCardAppAdapter({
       documentsPanel={state.kind === "data"&&!showingDevice ? <div id={`order-communication-${state.card.id}`}><CommunicationPanel targetType="ORDER" targetId={state.card.id} /></div> : null}
       agreementMessage={agreementMessage}
       onOpenCustomer={onOpenCustomer ?? storeCustomer}
+      onOpenInvoice={openInvoice}
       onClose={close}
     />
     {invoiceCorrectionDialog?<InvoiceSourceCorrectionDialog orderNumber={invoiceCorrectionDialog.orderNumber} busy={feedback.kind==='submitting'}
