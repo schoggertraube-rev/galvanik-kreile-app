@@ -3,7 +3,7 @@ import type {TodayReadSettings,PageReadSettings} from '@/modules/fundament/publi
 import {projectTodayOrderSources} from './todayOrderRead';
 import {withPageReadPhase,logPageReadPhase,configurePageReadBudget} from '@/db/readBudget';
 import {readUnsentInvoiceMailGroups} from './communicationDocumentPort';
-import {V45_TEXT,SHIPPING_FEE_COPY,SITUATION_COPY,PAGE_READ_COPY,SURFACE_ASSIGNMENT_COPY,TODAY_MODEL_COPY} from '@/ui/situationCatalog';
+import {V45_TEXT,SHIPPING_FEE_COPY,SITUATION_COPY,PAGE_READ_COPY,SURFACE_ASSIGNMENT_COPY,TODAY_MODEL_COPY,TODAY_ORDER_TERM_COPY} from '@/ui/situationCatalog';
 import {suggestOrderPositionSurface,orderPositionSurfaceLabel} from '@/lib/orderPositionContract';
 import {listOpenQuotesAction,readQuoteAction} from '@/app/actions/quotes.actions';
 import {v45QuoteFacts} from '@/lib/server/v45QuoteRead';
@@ -428,11 +428,13 @@ export function deriveOperationalOrderGuidance(
   order: Pick<OperationalOrder, 'dueDate' | 'risk' | 'station' | 'status' | 'terminStand'>,
   today: string,
 ) {
-  // A finished order still uses the delivery date for the handover action.
+  // Use the delivery date for today's handover and the calendar status for lateness.
   const finished = [order.station, order.status].some(state => state.trim().toLowerCase() === 'fertig');
-  const dueDate = finished ? order.dueDate : order.terminStand?.fertigtermin ?? '';
-  const guidance = deriveOrderGuidance({ ...order, dueDate }, today);
-  return guidance ? { ...guidance, dueDate } : null;
+  const terminStand = order.terminStand ?? null;
+  const completionDate = terminStand?.fertigtermin ?? '';
+  const dueDate = finished ? order.dueDate : completionDate;
+  const guidance = deriveOrderGuidance({ ...order, dueDate, terminStand }, today);
+  return guidance ? { ...guidance, dueDate: guidance.reason === 'finished_overdue' ? completionDate : dueDate } : null;
 }
 
 /** One synchronous composition for the live and later qualified model sources. */
@@ -447,9 +449,9 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   const today=calendar.today;
   const orders=orderSource.code==='OK'?orderSource.data:[];
   const sourceNotices:TodayItem[]=[];
-  const retainOrderSourceNotice=(order:{id:string;version:number;orderNumber:string})=>{if(!sourceNotices.some(item=>item.key==='source-order:'+order.id)){
+  const retainOrderSourceNotice=(order:{id:string;version:number;orderNumber:string},message?:string)=>{if(!sourceNotices.some(item=>item.key==='source-order:'+order.id)){
    const stale=sources.modelStaleOrderIds?.includes(order.id)===true;
-   sourceNotices.push({key:'source-order:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:stale?TODAY_MODEL_COPY.cardRefreshing:PAGE_READ_COPY.orderIncomplete(order.orderNumber),meta:'',urgency:'warning',primaryActionLabel:stale?TODAY_MODEL_COPY.reload:SITUATION_COPY.quote.openOrder});
+   sourceNotices.push({key:'source-order:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:stale?TODAY_MODEL_COPY.cardRefreshing:message??PAGE_READ_COPY.orderIncomplete(order.orderNumber),meta:'',urgency:'warning',primaryActionLabel:stale?TODAY_MODEL_COPY.reload:SITUATION_COPY.quote.openOrder});
   }};
   const cardSources=new Map(batch?.code==='OK'?batch.data.rows.map(row=>[row.orderId,row.result]):[]);
   const orderActionReads=orders.map(order=>{
@@ -483,6 +485,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   for(const row of orderActionReads)if(versions===null||!versions.some(current=>current.id===row.orderId&&current.version===row.version))row.read=null;
   // A late version-read failure must not silently remove known orders.
   for(const order of orders)if(orderActionReads.some(row=>row.orderId===order.id&&row.read===null))retainOrderSourceNotice(order);
+  for(const order of orders)if(order.terminStand==null||order.terminStand.fehlendeEinstellungen?.includes('betriebsruhe'))retainOrderSourceNotice(order,PAGE_READ_COPY.qualificationUnknown);
   const orderActions={code:orderSource.code==='OK'&&orderActionReads.every(row=>row.read!==null)?'OK' as const:'SOURCE_INCOMPLETE' as const,
     rows:orderActionReads.flatMap(row=>row.read?[{...row,read:row.read}]:[]),
     missingOrderIds:orderActionReads.filter(row=>row.read===null).map(row=>row.orderId)};
@@ -532,8 +535,8 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   for (const order of orders) {
     const guidance = deriveOperationalOrderGuidance(order, today);
     if (!guidance) continue;
-    const caseTitle = guidance.caseId === "finished_waiting" ? "Fertig und wartet auf Warenausgang" : guidance.caseId === "due" ? "Liefertermin braucht Handlung" : guidance.caseId === "tight" ? "Zeitplan ist knapp" : guidance.caseId === "problem" ? "Gemeldetes Auftragsrisiko" : "Heute fertig zur Übergabe";
-    const reason = guidance.reason === "due_today" ? `heute fällig · Station ${order.station}` : guidance.reason === "overdue" ? `überfällig · Station ${order.station}` : guidance.reason === "finished_overdue" ? `Liefertermin überschritten · fertig zur Übergabe` : guidance.reason === "tight_schedule" ? `${order.dueLabel} ${order.dueValue} · noch nicht begonnen` : guidance.reason === "reported_risk" ? `Risiko ${order.risk} · Station ${order.station}` : `${order.dueLabel} ${order.dueValue} · fertig`;
+    const caseTitle = guidance.caseId === "finished_waiting" ? "Fertig und wartet auf Warenausgang" : guidance.caseId === "due" ? TODAY_ORDER_TERM_COPY.needsAction : guidance.caseId === "tight" ? "Zeitplan ist knapp" : guidance.caseId === "problem" ? "Gemeldetes Auftragsrisiko" : "Heute fertig zur Übergabe";
+    const reason = guidance.reason === "due_today" ? `heute fällig · Station ${order.station}` : guidance.reason === "overdue" ? `überfällig · Station ${order.station}` : guidance.reason === "finished_overdue" ? TODAY_ORDER_TERM_COPY.finishedOverdue : guidance.reason === "tight_schedule" ? `${order.dueLabel} ${order.dueValue} · noch nicht begonnen` : guidance.reason === "reported_risk" ? `Risiko ${order.risk} · Station ${order.station}` : `${order.dueLabel} ${order.dueValue} · fertig`;
     const assignment = assignments.get(order.id);
     add({ key: `order:${order.id}:${guidance.caseId}:${guidance.reason}`, field: guidance.field, kind: "order", title: `${order.orderNumber} · ${caseTitle}`, meta: `${order.customerName ?? "Kunde"} · ${reason}`, urgency: order.risk === "red" || order.risk === "blocked" ? "conflict" : "warning", orderId: order.id, orderVersion: order.version, dueDate: guidance.dueDate, assignedToName: assignment?.assigned_to_name, assignmentVersion: assignment?.current_order_version, primaryActionLabel: guidance.primaryActionLabel });
   }
@@ -619,7 +622,9 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   }
   const mine=(item:TodayItem)=>ownTaskKeys.has(item.key)||item.kind!=='complaint'&&!!item.orderId&&responsibilitySource.code==='OK'&&responsibilitySource.data.get(item.orderId)===auth.userId;
   const sortedItems=sortTodayByResponsibility(items,mine);
-  const challenges=projectTodayChallenges(orderActions.rows,overdueInvoices.map(row=>({id:row.id,orderId:row.order_id,number:row.invoice_number,dueDate:dateOnly(row.due_date!),amountCents:row.open_amount_cents,amount:Number.isSafeInteger(Number(row.open_amount_cents))&&Number(row.open_amount_cents)>0?euro(row.open_amount_cents):null})),today,moneyAllowed?quoteActions.rows:[]);
+  const orderTerms=new Map(orders.map(order=>[order.id,order.terminStand]));
+  const challengeOrders=orderActions.rows.map(row=>({...row,terminStand:orderTerms.get(row.orderId)??null}));
+  const challenges=projectTodayChallenges(challengeOrders,overdueInvoices.map(row=>({id:row.id,orderId:row.order_id,number:row.invoice_number,dueDate:dateOnly(row.due_date!),amountCents:row.open_amount_cents,amount:Number.isSafeInteger(Number(row.open_amount_cents))&&Number(row.open_amount_cents)>0?euro(row.open_amount_cents):null})),today,moneyAllowed?quoteActions.rows:[]);
   const challengeMissing=[...challenges.missing,...(graphAllowed&&moneyAllowed&&quoteActions.code!=='OK'?['CHALLENGE_QUOTE_SOURCE']:[]),...(orderActions.code!=='OK'?['CHALLENGE_ORDER_SOURCE']:[]),...(support.invoiceSource.code!=='OK'?['CHALLENGE_INVOICE_SOURCE']:[]),...(!complaintsKnown||complaintCases.length?['CHALLENGE_COMPLAINT_SOURCE']:[]),...(graphAllowed&&(graph.code!=='OK'||graph.messages.some(row=>row.usage==='offen'&&(row.sendState==='unklar'||row.sendState==='fehler'||row.openConcerns.some(kind=>['kv_annahme','kv_ablehnung','reklamation'].includes(kind)))))?['CHALLENGE_CONCERN_SOURCE']:[])];
 
   // PL16:17: bind the existing most urgent case to its very same U2 command.
