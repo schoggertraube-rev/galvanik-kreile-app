@@ -251,7 +251,8 @@
       "exported_functions": [
         "getProtocolLogAction",
         "recordProtocolClicksAction",
-        "leseObjektVerlaufAction"
+        "leseObjektVerlaufAction",
+        "leseVorgangsakteAction"
       ],
       "classification": "PENDING_CONTRACT",
       "open_reason": "S20 authenticated diagnostics and protected protocol read. Local real Action/Auth/DB and native browser evidence exists; independent correction and exact CI delivery approval remain pending.",

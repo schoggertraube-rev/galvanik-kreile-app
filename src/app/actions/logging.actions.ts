@@ -2,12 +2,13 @@
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {readLog,logClientDiagnostics,logTechnical,observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readLoggingSettings} from '@/modules/fundament/server-public';
-import {readIntakeCapture} from '@/modules/eingang/server-public';
+import {readIntakeCapture,readDomainIntakeOriginals} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
 import {configurePageReadBudget,DEFAULT_PAGE_READ_SETTINGS,hasPageReadBudget,withPageReadBudget} from '@/db/readBudget';
 import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
-import {readPageReadSettingsAction} from '@/app/actions/orders.actions';
+import {leseVorgangsakte} from '@/lib/server/vorgangsakteRead';
+import {readOfficeHomeModelAction,readPageReadSettingsAction} from '@/app/actions/orders.actions';
 import {z} from 'zod';
 
 const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
@@ -31,6 +32,21 @@ export async function leseObjektVerlaufAction(input: unknown) {
   if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
   try{return await mitAktenLesefrist(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture));}
   catch{return {code:'SOURCE_INCOMPLETE' as const};}
+ },readLoggingSettings);
+}
+
+export async function leseVorgangsakteAction(input: unknown) {
+ return observeAction('leseVorgangsakteAction',subjectForAction('leseVorgangsakteAction',input),async()=>{
+  const bezug=objektBezug.safeParse(input);
+  if(!bezug.success||bezug.data.typ!=='auftrag')return {code:'VALIDATION_ERROR' as const};
+  const auth=await resolveAuthorization();
+  if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
+  const {id}=bezug.data;
+  try{return await mitAktenLesefrist(()=>leseVorgangsakte(auth.data,id,{
+   verlauf:()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),
+   originale:async()=>{const result=await readDomainIntakeOriginals('ORDER',id);return result.code==='OK'?{code:'OK',originale:result.originals}:{code:'SOURCE_INCOMPLETE'};},
+   grund:async()=>{const tag=await readOfficeHomeModelAction();return 'dashboard'in tag?{code:'OK',grund:tag.dashboard.items.find(zeile=>zeile.field==='action'&&zeile.orderId===id)?.title??null}:{code:'SOURCE_INCOMPLETE'};},
+  }));}catch{return {code:'SOURCE_INCOMPLETE' as const};}
  },readLoggingSettings);
 }
 

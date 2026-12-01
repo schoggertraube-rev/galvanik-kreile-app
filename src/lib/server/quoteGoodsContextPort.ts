@@ -15,8 +15,9 @@ export async function readQuoteGoodsContext(tx:PrivilegedTenantTransaction,auth:
 
 export type QuoteGoodsSummary={id:string;orderId:string|null;edition:number;location:string;blocked:boolean;version:number;packagesReceived?:number|null;packagesTotal?:number|null;condition?:string|null;deviations?:string[];procedureNote?:string|null;clearance?:{reason:string;actorId:string;at:string}|null;expectedPositions:Array<{position:number;quantity:number}>};
 const goodsSummaryProjection=sql`id::text,auftrag_id AS "orderId",kv_fassung AS edition,lagerort AS location,gesperrt AS blocked,version,packstuecke_da AS "packagesReceived",packstuecke_gesamt AS "packagesTotal",zustand AS condition,abweichung AS deviations,verfahren_abweichung AS "procedureNote",abweichung_geklaert AS clearance,(SELECT coalesce(jsonb_agg(jsonb_build_object('position',(line->>'kv_position')::integer,'quantity',(line->>'erwartet')::numeric)),'[]'::jsonb) FROM jsonb_array_elements(mengen) line WHERE (line->>'bestaetigt')::numeric=0) AS "expectedPositions"`;
-export async function readQuoteGoodsSummaries(tx:PrivilegedTenantTransaction,tenantId:string,quoteId:string):Promise<QuoteGoodsSummary[]>{
- return [...await tx.execute<QuoteGoodsSummary>(sql`SELECT ${goodsSummaryProjection} FROM public.v_quote_goods_receipt_v1 WHERE tenant_id=${tenantId} AND kv_id=${quoteId}::uuid AND status<>'entwurf' AND rueckgabe IS NULL ORDER BY erstellt_am,id`)];
+export async function readQuoteGoodsSummaries(tx:PrivilegedTenantTransaction,tenantId:string,bezug:string|{orderId:string}):Promise<QuoteGoodsSummary[]>{
+ const filter=typeof bezug==='string'?sql`kv_id=${bezug}::uuid`:sql`auftrag_id=${bezug.orderId}`;
+ return [...await tx.execute<QuoteGoodsSummary>(sql`SELECT ${goodsSummaryProjection} FROM public.v_quote_goods_receipt_v1 WHERE tenant_id=${tenantId} AND ${filter} AND status<>'entwurf' AND rueckgabe IS NULL ORDER BY erstellt_am,id`)];
 }
 
 export async function readQuoteGoodsSummariesForQuotes(tx:PrivilegedTenantTransaction,tenantId:string,quoteIds:string[]){

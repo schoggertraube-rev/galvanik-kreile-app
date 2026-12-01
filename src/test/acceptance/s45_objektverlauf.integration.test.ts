@@ -7,7 +7,7 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 
 import { createFixture, full, sql, withSession } from '../../../e2e/ablauf/replayHarness';
 import { readyInvoiceOrder } from '../../../e2e/ablauf/orderFixture';
-import { leseObjektVerlaufAction } from '@/app/actions/logging.actions';
+import { leseObjektVerlaufAction, leseVorgangsakteAction } from '@/app/actions/logging.actions';
 import { confirmPaymentAction, setPaymentModeAction } from '@/app/actions/payments.actions';
 import { formatEuro } from '@/lib/domain/formatEuro';
 import { OfflineManager } from '@/lib/offline/OfflineManager';
@@ -59,4 +59,17 @@ it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async (
       expect(await withSession(ohneGeldrecht, () => timelineRepository.getForOrder(auftrag.orderId))).toEqual(neutral.zeilen);
     });
   } finally { offline.mockRestore(); }
+});
+
+it('FZ-1a liest die Auftragsakte und meldet einen fehlenden Auftrag ohne Metadaten', async () => {
+  const auftrag = await readyInvoiceOrder('TEST FZ-1a Auftragsakte');
+  const mitBelegrecht = await createFixture(['auftraege', 'preise', 'zahlungen']);
+  const bezug = { typ: 'auftrag', id: auftrag.orderId } as const;
+  const akte = await withSession(mitBelegrecht, () => leseVorgangsakteAction(bezug));
+  expect(akte).toMatchObject({ code: 'OK', unterlagen: expect.arrayContaining([
+    expect.objectContaining({ art: 'auftrag', id: auftrag.orderId }),
+    expect.objectContaining({ art: 'rechnung', id: auftrag.invoice.invoiceId }),
+  ]) });
+  const fremd = await withSession(mitBelegrecht, () => leseVorgangsakteAction({ ...bezug, id: randomUUID() }));
+  expect(fremd).toEqual({ code: 'NOT_FOUND' });
 });
