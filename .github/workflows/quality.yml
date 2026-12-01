@@ -1013,6 +1013,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check validator download retries and read cache pins
+        if: steps.berlin-night.outputs.run != 'no'
+        id: validator-pins
+        run: |
+          python -m unittest discover -s scripts/quality -p test_validate_invoice_hybrids.py
+          pins=$(python -c "import runpy; print('-'.join(pin for _, pin in runpy.run_path('scripts/quality/validate-invoice-hybrids.py')['TOOLS'].values()))")
+          echo "sha256=$pins" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned S54o validators
+        if: steps.berlin-night.outputs.run != 'no'
+        uses: actions/cache@v4
+        with:
+          path: .cache/s54o-validators
+          key: s54o-validators-${{ steps.validator-pins.outputs.sha256 }}
       - name: KoSIT CII, veraPDF individual rules and Mustang third reader
         if: steps.berlin-night.outputs.run != 'no'
         run: python scripts/quality/validate-invoice-hybrids.py --evidence test-results/s54o-originals --tools .cache/s54o-validators --output test-results/s54o-validators
