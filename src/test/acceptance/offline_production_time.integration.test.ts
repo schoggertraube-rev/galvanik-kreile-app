@@ -29,6 +29,18 @@ async function bookedWeek(eventId:string){
  if(!row?.week)throw Error('TEST_BOOKING_WEEK_MISSING');
  return row.week as string;
 }
+it('nennt das Teil bei Ablehnung vor der Galvanik und bewahrt die Offline-Fertigmeldung auf',async()=>{
+ const label='Vorbereitung',customer=await customerFixture(label),created=await intakeOrderFixture(label,customer);
+ const orderId=created.receipt.orderId,itemId=created.receipt.items[0].id;
+ const input={orderId,itemId,expectedVersion:1,clientEventId:randomUUID(),finished:true};
+ const message='Teil TEST Vorbereitung Teil ist nicht in der Galvanik.';
+ expect(await withSession(full,()=>setOrderItemFinishedAction(input))).toMatchObject({code:'CONFLICT',message});
+
+ const original={kind:'workshop' as const,command:'item.finished' as const,id:input.clientEventId,itemId:orderId,deviceCapturedAt:new Date().toISOString(),input};
+ const scope=offlinePartition({tenantId:KREILE_TENANT_SLUG,userId:full.actorId});
+ expect(await withSession(full,()=>replayOfflineWorkshopAction(scope,original))).toMatchObject({code:'PRESERVED',message,rejectionReceipt:{rejection:'CONFLICT'}});
+ expect(await sql`SELECT version FROM public.orders WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${orderId}`).toEqual([{version:1}]);
+});
 it('does not backdate today’s price, supplements only on an actual pricing event and reverses original values',async()=>{
  const {created,orderId,itemId,version}=await setup('Offline KW unbewertet'),at=new Date(Date.now()-8*86400000).toISOString();
  const saved=await finish(orderId,itemId,version,at);

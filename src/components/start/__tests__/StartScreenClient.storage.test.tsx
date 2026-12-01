@@ -21,6 +21,29 @@ it('shows the canonical storage warning while the PIN request still starts exact
  fireEvent.keyDown(window,{key:'4'});expect(ports.pin).toHaveBeenCalledTimes(1);
 });
 
+it('cancels the rejected PIN animation timer when the sign-in screen is closed', async () => {
+  vi.stubGlobal('indexedDB', undefined);
+  ports.pin.mockResolvedValueOnce({ ok: false, message: 'TEST PIN abgelehnt' });
+  const setTimeout = vi.spyOn(window, 'setTimeout');
+  const clearTimeout = vi.spyOn(window, 'clearTimeout');
+  const { unmount } = render(<StartScreenClient users={[{
+    loginHandle: 'TEST-closed-sign-in', fullName: 'TEST Anmeldung',
+    designation: 'TEST', role: 'meister', emailLoginAvailable: false,
+  }]} />);
+
+  for (const digit of '7654') fireEvent.keyDown(window, { key: digit });
+  await screen.findByText('TEST PIN abgelehnt');
+  const timerIndex = await waitFor(() => {
+    const index = setTimeout.mock.calls.findIndex(([, delay]) => delay === 420);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index;
+  });
+  const animationTimer = setTimeout.mock.results[timerIndex]?.value;
+
+  unmount();
+  expect(clearTimeout).toHaveBeenCalledWith(animationTimer);
+});
+
 it.each(['G', 'G-1', 'G_1', 'G1000000'])('ignores the stored short code %s when selecting a person', async (shortCode) => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('indexedDB', undefined);

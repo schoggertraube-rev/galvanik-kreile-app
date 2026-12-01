@@ -257,9 +257,13 @@ describe("W4 attachment server actions", () => {
       ["getGalvanikEvidenceByTargetAction", "reserveGalvanikHandoffAttachmentAction", "perm_view_leitstand"],
       ["reserveGalvanikHandoffAttachmentAction", "finalizeGalvanikHandoffAttachmentAction", "perm_op_photos"],
       ["finalizeGalvanikHandoffAttachmentAction", "getGalvanikHandoffAttachmentOriginalAction", "perm_op_photos"],
-      ["getGalvanikHandoffAttachmentOriginalAction", "startProcessingStation", "perm_op_photos"],
+      ["getGalvanikHandoffAttachmentOriginalAction", null, "perm_op_photos"],
     ] as const) {
-      const section = source.slice(source.indexOf(`export async function ${startName}`), source.indexOf(`export async function ${endName}`));
+      const start = source.indexOf(`export async function ${startName}`);
+      const end = endName === null ? source.length : source.indexOf(`export async function ${endName}`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(end).toBeGreaterThan(start);
+      const section = source.slice(start, end);
       expect(section).toContain(`authorizeOrderStationAttachment("${permission}")`);
       expect(section.indexOf("authorizeOrderStationAttachment")).toBeLessThan(section.indexOf('import("@/lib/server/'));
     }

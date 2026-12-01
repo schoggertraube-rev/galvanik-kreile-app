@@ -3,6 +3,27 @@
 @import "../styles/ci-tokens.css";
 @import "tw-animate-css";
 
+.kr-schleier {
+  background: var(--kr-ebene-schleier);
+  backdrop-filter: var(--kr-ebene-schleier-filter);
+  -webkit-backdrop-filter: var(--kr-ebene-schleier-filter);
+}
+
+/* Die Medienregeln überstimmen auch die einfachen Selektoren der CSS-Module. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .kr-schleier.kr-schleier {
+    background: var(--kr-ebene-schleier-ohne-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .kr-schleier.kr-schleier {
+    background: var(--kr-ebene-schleier-ruhig);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* Framework aliases only. The imported Endversion bundle owns the visual values. */
 @theme inline {
   --font-sans: var(--sans);

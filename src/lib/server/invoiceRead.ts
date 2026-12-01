@@ -161,7 +161,7 @@ function isCancellationReceiptInput(value: unknown): value is ReadInvoiceCancell
     && UUID_PATTERN.test(input.clientEventId);
 }
 
-function canReadInvoices(authorization: AuthorizationSnapshot): boolean {
+export function canReadInvoices(authorization: AuthorizationSnapshot): boolean {
   return authorization.permissions.includes("perm_view_prices");
 }
 

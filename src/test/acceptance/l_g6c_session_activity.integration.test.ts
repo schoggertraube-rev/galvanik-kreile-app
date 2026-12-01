@@ -77,22 +77,28 @@ it('continues a real mobile login across requests and revokes it at PIN change',
     return { cookie: COOKIE_NAME + '=' + credential, issuedAt: result.session.issuedAt };
   }, false, browser);
 
+  const halfwayAt = issuedAt + 15 * day;
+  const renewedAt = halfwayAt + hour;
+  const renewedExpiresAt = renewedAt + 30 * day;
   let renewedCookie = cookie;
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt + 13 * hour);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(halfwayAt);
   try {
+    const halfwayResponse = await proxy(new NextRequest('http://127.0.0.1/start', { headers: { ...browser, cookie } }));
+    expect(halfwayResponse.cookies.getAll().some(({ name }) => name.startsWith('kreile_app_handy_lease_'))).toBe(false);
+    clock.mockReturnValue(renewedAt);
     const response = await proxy(new NextRequest('http://127.0.0.1/start', { headers: { ...browser, cookie } }));
     expect(response.cookies.get(COOKIE_NAME)).toBeUndefined();
     const lease = response.cookies.getAll().find(({ name }) => name.startsWith('kreile_app_handy_lease_'));
     if (!lease) throw Error('TEST_HANDY_LEASE_MISSING');
-    expect(lease).toMatchObject({ httpOnly: true, expires: new Date(issuedAt + 13 * hour + 30 * day) });
+    expect(lease).toMatchObject({ httpOnly: true, expires: new Date(renewedExpiresAt) });
     renewedCookie = `${cookie}; ${lease.name}=${lease.value}`;
     expect(await withRequest(renewedCookie, readAppSession, false, browser)).toMatchObject({
-      ok: true, session: { issuedAt, expiresAt: issuedAt + 13 * hour + 30 * day },
+      ok: true, session: { issuedAt, expiresAt: renewedExpiresAt },
     });
     clock.mockReturnValue(issuedAt + 30 * day + hour);
     expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: true });
-    clock.mockReturnValue(issuedAt + 31 * day);
     expect(await withRequest(cookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+    clock.mockReturnValue(renewedExpiresAt + hour);
     expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
     expect(await withRequest(`${lease.name}=${lease.value}`, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'NO_SESSION' });
   } finally {
@@ -101,7 +107,12 @@ it('continues a real mobile login across requests and revokes it at PIN change',
 
   const nextPin = String(pin === 9999 ? 1000 : pin + 1);
   expect(await withSession(manager, () => saveManagedUserAction({ ...account, pin: nextPin }))).toMatchObject({ code: 'OK' });
-  expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+  const revocationClock = vi.spyOn(Date, 'now').mockReturnValue(renewedAt + hour);
+  try {
+    expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+  } finally {
+    revocationClock.mockRestore();
+  }
 });
 
 it('expires a tablet session and resumes the same login’s saved draft and original', async () => {

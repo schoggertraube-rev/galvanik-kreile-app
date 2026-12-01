@@ -55,6 +55,13 @@
       "src/test/acceptance/s20_click_protocol.integration.test.ts",
       "src/test/acceptance/s20_review_corrections.integration.test.ts"
     ],
+    "src/app/actions/logging.actions.ts#leseObjektVerlaufAction": [
+      "src/test/acceptance/s05k_legacy_read_rights.integration.test.ts",
+      "src/test/acceptance/s45_objektverlauf.integration.test.ts"
+    ],
+    "src/app/actions/logging.actions.ts#leseVorgangsakteAction": [
+      "src/test/acceptance/s45_objektverlauf.integration.test.ts"
+    ],
     "src/app/actions/invoices.actions.ts#payoutCustomerCreditAction": [
       "src/test/acceptance/s08b_customer_credit_payout.integration.test.ts"
     ],
@@ -586,10 +593,6 @@
     "src/app/actions/items.actions.ts#updateItemDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/mahnung.actions.ts#sendeMahnung": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/mahnung.actions.ts#sendeZahlungserinnerung": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/actions/orders.actions.ts#createOrderDb": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/actions/orders.actions.ts#createOrderFromScan": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/actions/orders.actions.ts#transitionOrderProcess": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/actions/orders.actions.ts#updateOrderDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/price-lines.actions.ts#createPriceLineDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/price-lines.actions.ts#deletePriceLineDb": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/actions/price-lines.actions.ts#updatePriceLineDb": "H18.8 Bestand ohne Replay-Action-Test",
@@ -607,7 +610,6 @@
     "src/app/marketing/segmente/actions.ts#createSegment": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/marketing/segmente/actions.ts#deleteSegment": "H18.8 Bestand ohne Replay-Action-Test",
     "src/app/marketing/segmente/actions.ts#updateSegment": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/warendurchlauf/actions.ts#reserveGalvanikHandoffAttachmentAction": "H18.8 Bestand ohne Replay-Action-Test",
-    "src/app/warendurchlauf/actions.ts#startProcessingStation": "H18.8 Bestand ohne Replay-Action-Test"
+    "src/app/warendurchlauf/actions.ts#reserveGalvanikHandoffAttachmentAction": "H18.8 Bestand ohne Replay-Action-Test"
   }
 }

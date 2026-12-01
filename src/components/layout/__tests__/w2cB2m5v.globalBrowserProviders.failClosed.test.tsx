@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +36,7 @@ const boundary = vi.hoisted(() => ({
   } as ShellPermissionSnapshot,
   parkedCallProvider: vi.fn(),
   pathname: { value: "/start" },
+  prefetch: vi.fn(),
   push: vi.fn(),
   realtimeSyncProvider: vi.fn(),
 }));
@@ -66,7 +68,7 @@ function setPermissionSnapshot(role: string, permissions: string[]) {
 vi.mock("next/navigation", () => ({
   usePathname: () => boundary.pathname.value,
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: boundary.push }),
+  useRouter: () => ({ push: boundary.push, prefetch: boundary.prefetch }),
 }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => boundary.permissions,
@@ -123,7 +125,7 @@ import { KreileAppShell } from "@/components/layout/KreileAppShell";
 function renderShell(pathname: string, loginHandle?: string) {
   boundary.pathname.value = pathname;
   return render(
-    <KreileAppShell loginHandle={loginHandle} globalCreate={<div data-testid="global-create-marker" />}>
+    <KreileAppShell betriebsdatum="Di., 01.12." loginHandle={loginHandle} globalCreate={<div data-testid="global-create-marker" />}>
       <div data-testid="children-marker" />
     </KreileAppShell>,
   );
@@ -148,6 +150,82 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("Navigation vorladen", () => {
+  it("lädt sichtbare Ziele erst im Leerlauf und je Ziel einmal vor", () => {
+    setPermissionSnapshot("buero", ["perm_view_leitstand", "perm_sys_users"]);
+    boundary.permissions.hasArea = area => area === "mails";
+    const idle = vi.fn<(run: () => void) => number>(() => 1);
+    vi.stubGlobal("requestIdleCallback", idle);
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+    boundary.prefetch.mockImplementationOnce(() => { throw Error("TEST_PREFETCH"); });
+
+    const view = renderShell("/");
+    expect(boundary.prefetch).not.toHaveBeenCalled();
+    act(() => idle.mock.calls[0][0]());
+    const routes = boundary.prefetch.mock.calls.map(([route]) => route);
+    expect(routes).toContain("/orders");
+    expect(routes).not.toContain("/customers");
+    expect(routes).not.toContain("/settings");
+    expect(routes).not.toContain("/nachrichten");
+    expect(new Set(routes).size).toBe(routes.length);
+
+    view.rerender(<KreileAppShell betriebsdatum="Di., 01.12."><div /></KreileAppShell>);
+    expect(idle).toHaveBeenCalledTimes(1);
+    expect(boundary.prefetch).toHaveBeenCalledTimes(routes.length);
+  });
+
+  it("plant ohne Anmeldung keinen Vorabruf ein", () => {
+    boundary.permissions.status = "unauthenticated";
+    const idle = vi.fn();
+    vi.stubGlobal("requestIdleCallback", idle);
+
+    renderShell("/");
+    expect(idle).not.toHaveBeenCalled();
+    expect(boundary.prefetch).not.toHaveBeenCalled();
+  });
+});
+
+it("übernimmt beim Laden von Dein Tag das Betriebsdatum über Mitternacht", () => {
+  boundary.pathname.value = "/";
+  vi.stubGlobal("innerWidth", 1440);
+  const datum = "Mo., 30.11.";
+  const shell = <KreileAppShell betriebsdatum={datum}><div /></KreileAppShell>;
+  const container = document.createElement("div");
+  document.body.append(container);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-11-30T22:59:59Z"));
+    container.innerHTML = renderToString(shell);
+    expect(container.querySelector(".kr-datum")?.textContent).toBe(datum);
+
+    vi.setSystemTime(new Date("2026-11-30T23:00:01Z"));
+    const onRecoverableError = vi.fn();
+    const view = render(shell, { container, hydrate: true, onRecoverableError });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
+    view.unmount();
+  } finally {
+    container.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("aktualisiert das Betriebsdatum in der geöffneten Hülle nach Mitternacht", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("innerWidth", 1440);
+  let view: ReturnType<typeof renderShell> | undefined;
+  try {
+    vi.setSystemTime(new Date("2026-11-30T22:59:59Z"));
+    view = renderShell("/");
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Mo., 30.11.");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
+  } finally {
+    view?.unmount();
+    vi.useRealTimers();
+  }
 });
 
 describe("W2C-B2M5V global browser provider containment", () => {

@@ -522,7 +522,6 @@ describe("W4 operational order read actions", () => {
     vi.resetModules();
     vi.doMock("@/app/actions/orders.actions", () => ({
       getOrdersDb: repositoryRead,
-      updateOrderDb: vi.fn(),
     }));
 
     try {

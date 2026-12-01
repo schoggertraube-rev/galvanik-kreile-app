@@ -484,26 +484,6 @@
       "Kunde anlegen": 1,
       "KV anlegen": 1
     },
-    "src/components/context/CustomerContextOverlay.tsx": {
-      "Offene Rechnungen": 1,
-      "Überfällig": 1,
-      "Zahlungsverhalten": 1,
-      "Der Kunde zahlt aktuell sehr unzuverlässig und wird gemahnt.": 1,
-      "Zahlungseingänge erfolgen in der Regel pünktlich innerhalb von 14 Tagen.": 1,
-      "Aktuell im Umlauf": 1,
-      "#8102 (Verchromen)": 1,
-      "Galvanik": 1,
-      "#8105 (Verzinken)": 1,
-      "Warenausgang": 1,
-      "Letzte Kontakte": 1,
-      "Gestern, 14:30 Uhr (Telefon)": 1,
-      "Frage zur Fertigstellung von Auftrag #8102.": 1,
-      "Vor 3 Tagen (E-Mail)": 1,
-      "Angebot bestätigt.": 1,
-      "Keine Daten verfügbar.": 1,
-      "Kontextfenster": 1,
-      "Zurück zur Kundenakte": 1
-    },
     "src/components/diagnostics/DiagnosticsWidget.tsx": {
       "Testanalyse aktivieren": 1,
       "TESTMODUS": 1,
@@ -524,38 +504,6 @@
       "Screenshot & Zeichnen": 1,
       "Abbrechen": 1,
       "Markieren": 1
-    },
-    "src/components/entities/CustomerFocusView.tsx": {
-      "Kundenkartei": 1,
-      "ID:": 1,
-      "Kontaktdaten (Inline Edit)": 1,
-      "Telefon": 1,
-      "Telefonnummer...": 1,
-      "E-Mail": 1,
-      "E-Mail Adresse...": 1,
-      "Schließen": 1,
-      "Speichere...": 1,
-      "Änderungen speichern": 1
-    },
-    "src/components/entities/EntityDecisionOverlay.tsx": {
-      "Was möchtest du sehen?": 1,
-      "Auftrag ansehen": 1,
-      "Kunde ansehen": 1,
-      "Abbrechen": 1
-    },
-    "src/components/entities/OrderFocusView.tsx": {
-      "Keine weitere Beschreibung": 1,
-      "Priorität / Status": 1,
-      "Im Plan": 1,
-      "Achtung": 1,
-      "Gefahr": 1,
-      "Kritisch": 1,
-      "Wartend": 1,
-      "Aktuelle Arbeitsstation": 1,
-      "Schließen": 1,
-      "Laufkarte drucken": 1,
-      "Speichere...": 1,
-      "Änderungen speichern": 1
     },
     "src/components/feedback/FeedbackFooter.tsx": {
       "PROVIDER_NOT_CONFIGURED": 1,
@@ -578,10 +526,6 @@
       "Die vorgesehenen Produktprofile konnten nicht vollständig und eindeutig bestätigt werden. Es wurden keine Daten verändert. Bitte wenden Sie sich an den Systemadministrator.": 1,
       "Supportdetails": 1,
       "Referenz:": 1
-    },
-    "src/components/galvanik/GalvanikOrderRow.tsx": {
-      "Unbekannt": 1,
-      "Nicht erfasst": 1
     },
     "src/components/home/OfficeHomeClient.tsx": {
       "Mails nicht erreichbar · Zuordnen ohne Mails": 1,
@@ -629,17 +573,6 @@
       "Zurück": 1,
       "Weiter": 1,
       "Alles verstanden!": 1
-    },
-    "src/components/intake/SuggestedItemsPanel.tsx": {
-      "Bauteile erfassen": 1,
-      "Diese Teile haben wir aus dem Scan abgeleitet.": 1,
-      "Menge": 1,
-      "Bezeichnung": 1,
-      "Gewünschte Oberfläche (optional)": 1,
-      "Vorher-Foto ergänzen": 1,
-      "Teil entfernen": 1,
-      "Weiteres Teil hinzufügen": 1,
-      "Teile bestätigen": 1
     },
     "src/components/kommunikation/ContextAnalysisOverlay.tsx": {
       "Auftrag im Chat-Kontext": 1,
@@ -769,26 +702,6 @@
       "Bitte die Seite neu laden und erneut versuchen. Fehlercode:": 1,
       "Fehlermeldung schließen": 1,
       "Schließen": 1
-    },
-    "src/components/layout/F1SourceDialogs.tsx": {
-      "Zettel, Etikett oder Karte im Rahmen ausrichten": 1,
-      "Beleg wählen oder fotografieren": 1,
-      "Original": 1,
-      "Gesichertes Original": 1,
-      "gesichert · unverändert": 1,
-      "Vorschläge": 1,
-      "Seite": 1,
-      "· Sicherheit": 1,
-      "Am Original geprüft": 1,
-      "Mails sind für dieses Profil nicht freigegeben.": 1,
-      "Postfach wird gelesen …": 1,
-      "Keine neuen Mails.": 1,
-      "Keine Vorschau vorhanden.": 1,
-      "Kunde für": 1,
-      "wählen": 2,
-      "Kunde wählen": 1,
-      "Auftrag für": 1,
-      "Auftrag wählen": 1
     },
     "src/components/layout/GlobalSearchAIResult.tsx": {
       "Kreile KI analysiert...": 1,
@@ -928,17 +841,6 @@
     "src/components/ui/PreviewDrawer.tsx": {
       "Schließen": 1,
       "Vollständig öffnen": 1
-    },
-    "src/components/warenausgang/WarenausgangQueue.tsx": {
-      "Aufträge im Warenausgang": 1,
-      "Nach Kunde gruppiert": 1,
-      "Keine fertigen Aufträge im Warenausgang.": 1,
-      "Bereit zum Versand": 1,
-      "Unvollständig": 1,
-      "Lieferschein erstellen": 1,
-      "Zahlungslink-Versand in Vorbereitung": 2,
-      "Zahlungs-QR anfordern (Demo)": 2,
-      "Fertigstellungsdatum nicht erfasst": 1
     },
     "src/components/warnings/WarningBell.tsx": {
       "aktive Warnungen": 1,

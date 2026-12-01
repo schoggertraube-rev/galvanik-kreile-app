@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import {captureDeviceReadFence,retainDevicePortResponse,readDevicePortResponse} from '@/lib/offline/devicePortRead';
 import {foldedIncludes,nameSearchAlternative} from '@/lib/domain/searchText';
 import {SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
-import { getCustomersDb } from "@/app/actions/customers.actions";
-import {readServerReachability,readWithDeviceFallback,subscribeServerReachability} from '@/lib/offline/serverReachability';
+import { fetchCustomersList } from "@/lib/offline/customersListClient";
+import type { CustomersListRead } from "@/lib/server/customersListRead";
+import {readDeviceFirst,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import { useOverlayStore } from "@/lib/overlayStore";
@@ -35,25 +36,42 @@ export function CustomersAppAdapter() {
   useEffect(() => {
     let active = true;
     let loadRevision=0;
+    const controller = new AbortController();
     const load = async () => {
       const revision=++loadRevision;
       setState({ kind: "loading" });
       try {
-        let device=!!(offline24h&&offlineScope&&!readServerReachability());
-        let result:Awaited<ReturnType<typeof getCustomersDb>>;
         const readDevice=async()=>{
           if(!offlineScope)throw Error('OFFLINE_CUSTOMER_SCOPE_REQUIRED');
-          device=true;
           const read=await readDevicePortResponse(offlineScope,true,{port:'customers.list',objectId:'customers'});
           if(read.code!=='OK'||read.value.port!=='customers.list')throw Error('OFFLINE_CUSTOMER_LIST_SOURCE_INCOMPLETE');
           return read.value.response.result;
         };
-        if(device){result=await readDevice();}else{
-          const fence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
-          result=await readWithDeviceFallback(getCustomersDb,readDevice,!!(offline24h&&offlineScope));
-          if(!active||revision!==loadRevision)return;
-          if(!device&&offline24h&&offlineScope&&result.serverReadAt&&result.cacheLoginScope&&(result.ok||result.error==='FORBIDDEN'||result.error==='UNAUTHORIZED'))await retainDevicePortResponse(offlineScope,true,{port:'customers.list',portVersion:1,objectId:'customers',serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:{result:result.ok?{ok:true,data:result.data}:{ok:false,error:result.error,message:result.message},datenluecken:[]}},fence);
-        }
+        const showCustomers = (read: CustomersListRead) => {
+          if (!active || revision !== loadRevision || !read.ok) return;
+          setState({
+            kind: "data",
+            customers: read.data.map((customer) => ({
+              id: customer.id,
+              customerNumber: customer.customerNumber,
+              name: customer.name,
+              type: customer.type,
+              city: customer.city ?? null,
+              activeOrderCount: customer.activeOrderCount,
+              activeQuoteCount:customer.activeQuoteCount,contactPerson:customer.contactPerson,email:customer.email,hints:customer.hints,complete:customer.complete,
+            })),
+          });
+        };
+        let fence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
+        const readOnline = async () => {
+          if (offlineScope) fence = await captureDeviceReadFence(offlineScope, offline24h);
+          return fetchCustomersList(controller.signal);
+        };
+        const { value: result, source } = await readDeviceFirst<CustomersListRead>(
+          readOnline, readDevice, !!(offline24h&&offlineScope), showCustomers,
+        );
+        if(!active||revision!==loadRevision)return;
+        if(source==='online'&&offline24h&&offlineScope&&result.serverReadAt&&result.cacheLoginScope&&(result.ok||result.error==='FORBIDDEN'||result.error==='UNAUTHORIZED'))await retainDevicePortResponse(offlineScope,true,{port:'customers.list',portVersion:1,objectId:'customers',serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:{result:result.ok?{ok:true,data:result.data}:{ok:false,error:result.error,message:result.message},datenluecken:[]}},fence);
         if(!active||revision!==loadRevision)return;
         if (!result.ok) {
           setState(
@@ -65,19 +83,9 @@ export function CustomersAppAdapter() {
           );
           return;
         }
-        setState({
-          kind: "data",
-          customers: result.data.map((customer) => ({
-            id: customer.id,
-            customerNumber: customer.customerNumber,
-            name: customer.name,
-            type: customer.type,
-            city: customer.city ?? null,
-            activeOrderCount: customer.activeOrderCount,
-            activeQuoteCount:customer.activeQuoteCount,contactPerson:customer.contactPerson,email:customer.email,hints:customer.hints,complete:customer.complete,
-          })),
-        });
+        showCustomers(result);
       } catch(error) {
+        if (controller.signal.aborted) return;
         console.error('[CUSTOMER_LIST_READ_FAILED]',error);
         if (active&&revision===loadRevision) setState({ kind: "error", message: "Kundenstamm konnte nicht sicher geladen werden." });
       }
@@ -87,6 +95,7 @@ export function CustomersAppAdapter() {
     const unsubscribe=subscribeServerReachability(()=>void load());
     return () => {
       active = false;
+      controller.abort();
       window.removeEventListener("kreile-sync-customers", load);
       unsubscribe();
     };

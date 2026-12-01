@@ -33,6 +33,19 @@ test("Lagerlesen, Werkstattentwurf und Wertsicht haben verschiedene Rechte", () 
   assert.equal(hasLagerCapability(werkstatt, "lager.stamm"), false);
 });
 
+test("Meister darf Inventurwerte lesen und abschließen, Büro und Werkstatt dürfen zählen", () => {
+  const meister = { role: "meister", active: true } as const;
+  const buero = { role: "buero", active: true } as const;
+  const werkstatt = { role: "werkstatt", active: true } as const;
+  for (const login of [buero, werkstatt]) {
+    assert.equal(hasLagerCapability(login, "lager.zaehlen"), true);
+    assert.equal(hasLagerCapability(login, "lager.werte"), false);
+    assert.equal(hasLagerCapability(login, "lager.inventur_abschliessen"), false);
+  }
+  assert.equal(hasLagerCapability(meister, "lager.werte"), true);
+  assert.equal(hasLagerCapability(meister, "lager.inventur_abschliessen"), true);
+});
+
 
 // Unchanged approved P1 cases: quantity.test.ts
 

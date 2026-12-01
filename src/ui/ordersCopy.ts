@@ -61,6 +61,7 @@ export const ORDER_ITEM_COMPLETION_COPY = {
   alreadyChanged: 'Der Teilstatus hat sich bereits geändert. Öffne den Auftrag erneut.',
   forbidden: 'Diese Rolle darf den Teilstatus nicht ändern.',
   invalid: 'Teilstatus ist ungültig.',
+  notInGalvanik: (name: string) => `Teil ${name} ist nicht in der Galvanik.`,
 };
 export const ORDER_SCRAP_COPY = {
   allParts: "Alle Teile sind Ausschuss. Leg in der Auftragskarte fest, ob du reklamierst oder nacharbeitest.",

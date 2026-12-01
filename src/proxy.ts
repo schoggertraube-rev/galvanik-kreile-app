@@ -3,8 +3,15 @@ import { NextResponse, type NextRequest } from 'next/server'
 import {
   COOKIE_NAME,
   readAppSessionCookies,
+  type AppSession,
 } from '@/lib/server/appSession'
 import { hasValidCronCredential } from '@/lib/server/cronCredential'
+
+function shouldRenewHandyLease(session: AppSession, now: number): boolean {
+  const leaseStart = session.handyRequestAt ?? session.issuedAt
+  const lifetime = session.expiresAt - leaseStart
+  return !Number.isFinite(lifetime) || lifetime <= 0 || session.expiresAt - now < lifetime / 2
+}
 
 const LEGACY_AUTH_COOKIES = ['bypass-auth', 'kreile_role'] as const
 
@@ -196,7 +203,7 @@ export async function proxy(request: NextRequest) {
     )
   }
 
-  if (session?.ok && session.session.handySliding) {
+  if (session?.ok && session.session.handySliding && shouldRenewHandyLease(session.session, Date.now())) {
     try {
       const { renewAuthorizedHandyRequest } = await import('@/lib/server/authorization')
       const lease = await renewAuthorizedHandyRequest(request.cookies)

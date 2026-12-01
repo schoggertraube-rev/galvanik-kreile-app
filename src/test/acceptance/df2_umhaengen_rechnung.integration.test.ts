@@ -9,7 +9,9 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {createFixture,full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {createCustomerAction} from '@/app/actions/customers.actions';
 import {assignIntakeCustomerAction,changeIncomingInvoiceStatusAction,clarifyIncomingInvoiceAction,finishIntakeFileAction,getIncomingInvoiceAction,prepareIntakeFileAction,saveIncomingInvoiceAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
+import {leseObjektVerlaufAction} from '@/app/actions/logging.actions';
 import {createAdminClient} from '@/lib/supabase/admin';
+import {ACTOR_COPY} from '@/ui/allgemeinCopy';
 import {eingangCopy} from '@/ui/eingangCopy';
 
 let lieferantA:string,lieferantB:string,kunde:string;
@@ -79,8 +81,23 @@ it('gibt das Umhängen an einen Kunden nach der Ungültigerklärung der verknüp
  const {itemId,invoice}=await eingang('unklar');
  const vorher=await stand(itemId);
  expect(vorher.vorgang_id).toBe(invoice.id);
- expect(await withSession(full,()=>clarifyIncomingInvoiceAction({invoiceId:invoice.id,version:invoice.version,clientKey:randomUUID(),
-  result:'ungueltig',reason:'TEST ungültiger Beleg',paidDate:null,proofFileId:null,duplicateId:null,fields:null}))).toMatchObject({code:'OK'});
+ const clientKey=randomUUID(), grund='TEST ungültiger Beleg';
+ expect(await withSession(full,()=>clarifyIncomingInvoiceAction({invoiceId:invoice.id,version:invoice.version,clientKey,
+  result:'ungueltig',reason:grund,paidDate:null,proofFileId:null,duplicateId:null,fields:null}))).toMatchObject({code:'OK'});
+ const [{id}]=await sql<{id:string}[]>`SELECT id::text FROM public.intake_event
+  WHERE tenant_id=${tenant} AND item_id=${itemId}::uuid AND befehl_id=${clientKey}::uuid`;
+ const bezug={typ:'eingang',id:itemId};
+ expect(await withSession(full,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'OK',zeilen:expect.arrayContaining([
+  expect.objectContaining({id,text:'Rechnung geklärt',grund}),
+ ])});
+ const mitBuchhaltung=await createFixture(['eingang','buchhaltung']);
+ expect(await withSession(mitBuchhaltung,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'OK',zeilen:expect.arrayContaining([
+  expect.objectContaining({id,text:'Rechnung geklärt',grund}),
+ ])});
+ const mitPreisrecht=await createFixture(['eingang','preise']);
+ expect(await withSession(mitPreisrecht,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'OK',zeilen:expect.arrayContaining([
+  expect.objectContaining({id,text:ACTOR_COPY.objektVerlaufNeutral,grund:null}),
+ ])});
  const geklaert=await stand(itemId);
  expect(await withSession(full,()=>assignIntakeCustomerAction({
   itemId,version:geklaert.version,customerId:kunde,mode:'move',clientEventId:randomUUID(),

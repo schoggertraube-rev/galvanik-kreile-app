@@ -85,7 +85,7 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
             <GlasNavigationsSymbol bereich="nachrichten" /><strong>Nachrichten</strong>
           </a> : null}
           {!amDock && erfassen}
-          {!amDock && hasPermission("perm_view_leitstand") ? <Link className={zielStil} href="/warendurchlauf" prefetch={false} onNavigate={event=>{closeIfCurrentRoute('/warendurchlauf',event.preventDefault);}}>
+          {!amDock && hasPermission("perm_view_leitstand") ? <Link className={zielStil} href="/warendurchlauf" onNavigate={event=>{closeIfCurrentRoute('/warendurchlauf',event.preventDefault);}}>
             <GlasNavigationsSymbol bereich="werkstatt" /><strong>Werkstatt</strong>
           </Link> : null}
           {ziele?.map(ziel => {
@@ -93,7 +93,7 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
             const inhalt = <><GlasNavigationsSymbol bereich={ziel.id} ersatz={<Icon name={ziel.icon}/>} /><strong>{ziel.text}</strong></>;
             return amDock
               ? <a key={ziel.id} {...props} onClick={nativeLink}>{inhalt}</a>
-              : <Link key={ziel.id} {...props} prefetch={false} onNavigate={event => {closeIfCurrentRoute(ziel.route,() => event.preventDefault());}}>{inhalt}</Link>;
+              : <Link key={ziel.id} {...props} onNavigate={event => {closeIfCurrentRoute(ziel.route,() => event.preventDefault());}}>{inhalt}</Link>;
           })}
           {settingsVisible ? (
             <a className={zielStil} data-spec-id="navigation.einstellungen" href="/settings" onClick={nativeLink}>
