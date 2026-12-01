@@ -9,7 +9,6 @@ import {withPageReadPhase} from '@/db/readBudget';
 import {PIN_LOGIN_COPY} from "@/ui/situationCatalog";
 import { offlinePartition } from "@/lib/server/offlinePartition";
 import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
 import { appUsers } from "@/db/schema";
 import type {
   AccessArea,
@@ -200,7 +199,8 @@ export async function loginWithPin(
       return { ok: false, message: "Code falsch · bitte neu eingeben" };
     }
 
-    const candidates = await withPageReadPhase('auth.candidates',()=>db
+    const clientIp=process.env.VERCEL==='1'?trustedPinClientIp(await (await import('next/headers')).headers()):null;
+    const readCandidates = (tx: PrivilegedTenantTransaction) => withPageReadPhase('auth.candidates', () => tx
       .select({
         id: appUsers.id,
         active: appUsers.active,
@@ -210,30 +210,28 @@ export async function loginWithPin(
         fullName: appUsers.fullName,
       })
       .from(appUsers)
-      .where(
-        and(
-          eq(appUsers.tenantId, APP_TENANT_ID),
-          eq(appUsers.active, true),
-        ),
-      ));
-    const user = resolvePinLoginCandidate(loginHandle, candidates);
-
-    const loginRole=user&&canUsePinLogin(user.role)?user.role:null;
-    const eligible=user!==undefined&&user!==null&&loginRole!==null&&user.tenantId===APP_TENANT_ID;
-    const clientIp=process.env.VERCEL==='1'?trustedPinClientIp(await (await import('next/headers')).headers()):null;
-
-    const verifiedPin: { fingerprint: string | null } = { fingerprint: null };
+      .where(and(eq(appUsers.tenantId, APP_TENANT_ID), eq(appUsers.active, true))));
+    const identity: {
+      user?: Awaited<ReturnType<typeof readCandidates>>[number];
+      fingerprint?: string;
+    } = {};
     const pinAttempt = await withPageReadPhase('auth.tx',()=>runPinAttempt(
-      eligible?user.id:null,
+      async tx => {
+        const user = resolvePinLoginCandidate(loginHandle, await readCandidates(tx));
+        if (!user || !canUsePinLogin(user.role) || user.tenantId !== APP_TENANT_ID) return null;
+        identity.user = user;
+        return user.id;
+      },
       async (tx) => {
-        if(!eligible)return false;
+        const user=identity.user;
+        if(!user)return false;
         // A PIN reset uses the same operator lock. Read its persisted value
         // after obtaining that lock, never verify a previously read old PIN.
         const [current] = await tx.select({id:appUsers.id,pinHash:appUsers.pinHash})
           .from(appUsers).where(and(eq(appUsers.id,user.id),eq(appUsers.tenantId,APP_TENANT_ID),eq(appUsers.active,true)));
         const pinHash = current ? await verifyAndMigratePin(current, pin, tx) : null;
         if (!pinHash) return false;
-        verifiedPin.fingerprint = pinCredentialFingerprint(pinHash);
+        identity.fingerprint = pinCredentialFingerprint(pinHash);
         return true;
       },
       clientIp,
@@ -249,7 +247,9 @@ export async function loginWithPin(
       return { ok: false, message: "Code falsch · bitte neu eingeben" };
     }
 
-    if(!eligible||loginRole===null||!verifiedPin.fingerprint)throw Error("PIN_IDENTITY_REQUIRED");
+    const {user,fingerprint}=identity;
+    if(!user||!canUsePinLogin(user.role)||!fingerprint)throw Error("PIN_IDENTITY_REQUIRED");
+    const loginRole=user.role;
     const now = Date.now();
     await setAppSession({
       userId: user.id,
@@ -258,7 +258,7 @@ export async function loginWithPin(
       displayName: user.fullName,
       issuedAt: now,
       expiresAt: now + SESSION_TTL_MS,
-      pinFingerprint: verifiedPin.fingerprint,
+      pinFingerprint: fingerprint,
     }, tabletInput === 'tablet' ? tabletInput : undefined, readLoginSessionSettings);
 
     const lastSeen = await withPageReadPhase('auth.last_seen',()=>recordUserLastSeenForLogin());

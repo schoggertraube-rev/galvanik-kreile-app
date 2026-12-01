@@ -47,7 +47,7 @@ function ipBlocked(row:IpLimitRow):PinAttemptResult|null {
   return {status:'blocked',retryAtMs,retryAfterMinutes:Math.max(1,Math.ceil((retryAtMs-Date.now())/60000))};
 }
 export async function runPinAttempt(
-  operatorId: string|null,
+  operator: string|null|((tx:PrivilegedTenantTransaction)=>Promise<string|null>),
   verifyPin: (tx:PrivilegedTenantTransaction) => Promise<boolean>,
   clientIp:string|null=null,
 ): Promise<PinAttemptResult> {
@@ -61,6 +61,7 @@ export async function runPinAttempt(
       if(rows.length>1)throw Error('PIN_IP_SOURCE_AMBIGUOUS');
       if(rows[0]){const blocked=ipBlocked(rows[0]);if(blocked)return blocked;}
     }
+    const operatorId=typeof operator==='function'?await operator(tx):operator;
     if(operatorId!==null){
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${operatorId}::text,0))`);
       const [row]=await tx.execute<PinRateLimitRow>(sql`SELECT failed_attempts,last_failed_at FROM pin_rate_limits WHERE operator_id=${operatorId} AND tenant_id=${KREILE_TENANT_SLUG}`);
