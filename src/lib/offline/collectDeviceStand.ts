@@ -37,7 +37,9 @@ export async function collectDeviceStand(fence:DeviceReadFence,ports:DeviceStand
  }
  if(values.some(row=>row.sourceLoginScope!==fence.loginScope))return stale();
  const today=sources.find(row=>row.source==='today')?.result;
- return {code:sources.every(row=>row.result.code==='COLLECTED')?'COLLECTED':'SOURCE_INCOMPLETE',sources,values,serverReadAt:today?.code==='COLLECTED'?today.serverReadAt:null};
+ const complete=sources.every(({source,result})=>result.code==='COLLECTED'||source==='today'&&result.code==='UNCHANGED');
+ return {code:complete?'COLLECTED':'SOURCE_INCOMPLETE',sources,values,
+  serverReadAt:today?.code==='COLLECTED'||today?.code==='UNCHANGED'?today.serverReadAt:null};
 }
 
 type RefreshResult={code:'DISABLED'|'STALE'|'SOURCE_INCOMPLETE'|'STORED'};

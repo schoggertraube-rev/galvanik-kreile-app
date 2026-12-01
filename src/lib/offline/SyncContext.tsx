@@ -4,6 +4,7 @@ import {scheduleIdleRead} from '@/lib/client/scheduleIdleRead';
 
 import {fetchCustomersList} from './customersListClient';
 import {refreshDeviceStand} from './collectDeviceStand';
+import {fetchDeviceToday} from './refreshDeviceToday';
 import {readDeviceStandResponse} from './devicePortRead';
 import {readCacheScopeMarker} from './cacheScopeMarker';
 import {OFFLINE_NOTE_QUARANTINE_COPY} from '@/ui/situationCatalog';
@@ -52,7 +53,7 @@ const deviceStandPorts={
   customers:{list:()=>fetchCustomersList(),read:async(id:string)=>(await import('@/app/actions/customers.actions')).getCustomerSummaryAction({customerId:id})},
   quotes:{list:async()=>(await import('@/app/actions/quotes.actions')).listOpenQuotesAction({purpose:'device'}),read:async(id:string)=>(await import('@/app/actions/quotes.actions')).readQuoteAction({quoteId:id,purpose:'operations'})},
   messages:{read:async()=>(await import('@/app/actions/eingang.actions')).getIntakeMessagesAction({purpose:'device'})},
-  today:{read:async()=>(await import('@/app/actions/today.actions')).getTodayDeviceAction()},currentScope:()=>activeScope,
+  today:{read:fetchDeviceToday},currentScope:()=>activeScope,
 };
 
 function subscribeToOutbox(onStoreChange: () => void): () => void {
