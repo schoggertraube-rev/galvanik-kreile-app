@@ -69,6 +69,9 @@ it.each([0,1,200])('liest %i gespeicherte Lieferpositionen und den berichtigten 
   await sql`UPDATE public.intake_item SET einsatz_aktion='kein_gv' WHERE tenant_id=${tenant} AND id=${itemId}`;
   expect(await read()).toMatchObject({fileId,erkennungFertig:false,gueltig:false});
   await sql`UPDATE public.intake_item SET anliegen=ARRAY['kontakt'] WHERE tenant_id=${tenant} AND id=${itemId}`;
+  expect(await read()).toMatchObject({fileId,belegart:'lieferschein'});
+  await sql`UPDATE public.intake_suggestion SET status='verworfen'
+   WHERE tenant_id=${tenant} AND item_id=${itemId} AND file_id=${fileId} AND feld='beleg.nummer'`;
   expect(await read()).toBeNull();
  }
 });
@@ -108,7 +111,7 @@ it('wechselt Lieferanten nur für offene oder unklare Rechnungen im Rechnungsker
  if(!session.ok)throw Error('TEST_I3_RECHNUNG_AUTH');
  const auth=session.data;
  const lieferschein=dateien[4];
- await sql`UPDATE public.intake_item SET anliegen=ARRAY['rechnung','lieferschein'],kanal='mail',
+ await sql`UPDATE public.intake_item SET anliegen=ARRAY['rechnung'],kanal='mail',
   graph_message_id=${'TEST-i3-'+itemId},absender_adresse='test-i3@example.invalid'
   WHERE tenant_id=${tenant} AND id=${itemId}::uuid`;
  await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,file_id,feld,wert,sicherheit,sicherheit_wert,status)

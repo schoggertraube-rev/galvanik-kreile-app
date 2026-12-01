@@ -76,10 +76,8 @@ async function leseFachbelege(tx: PrivilegedTenantTransaction, tenantId: string,
   if(!original)throw Error('EINGANG_BELEG_ORIGINAL_FEHLT');
   return {original,belegart:'lieferantenrechnung',rechnung};
  });
- if(eingang.anliegen.includes('lieferschein')){
-  for(const original of eingang.dateien){
-   if(original.lieferschein&&!rechnungsdateien.has(original.id))belege.push({original,belegart:'lieferschein'});
-  }
+ for(const original of eingang.dateien){
+  if(original.lieferschein&&!rechnungsdateien.has(original.id))belege.push({original,belegart:'lieferschein'});
  }
  // Die bisherige H6a-Vorschau liefert bei einer einzelnen erkannten Rechnung auch vor dem Speichern den Originalbeleg.
  if(!belege.length&&eingang.dateien.length===1&&eingang.anliegen.includes('rechnung')){
