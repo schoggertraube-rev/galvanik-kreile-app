@@ -4,6 +4,7 @@ No rendering, database writes or financial calculations happen here. A green
 Mustang process alone is insufficient: its PDF and XML reports both must pass.
 """
 from pathlib import Path
+from email.utils import parsedate_to_datetime
 import argparse
 import hashlib
 import json
@@ -31,17 +32,26 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 def open_validator(url):
-    try:
-        return urllib.request.urlopen(url, timeout=60)
-    except urllib.error.HTTPError as error:
-        if error.code != 429:
-            raise
-        delay = error.headers.get('Retry-After', '5')
-        if not delay.isdecimal() or int(delay) > 30:
-            raise
-        error.close()
-        time.sleep(max(1, int(delay)))
-    return urllib.request.urlopen(url, timeout=60)
+    delays = (5, 15, 30, 60)
+    for attempt in range(len(delays) + 1):
+        try:
+            return urllib.request.urlopen(url, timeout=60)
+        except urllib.error.HTTPError as error:
+            if attempt == len(delays) or not (error.code == 429 or 500 <= error.code < 600):
+                raise
+            retry_after = (error.headers.get('Retry-After') or '').strip()
+            error.close()
+            delay = delays[attempt]
+            if retry_after.isascii() and retry_after.isdecimal():
+                delay = int(retry_after)
+            elif retry_after:
+                try:
+                    date = parsedate_to_datetime(retry_after)
+                    if date.tzinfo is not None:
+                        delay = date.timestamp() - time.time()
+                except (ValueError, OverflowError):
+                    pass
+            time.sleep(max(0, min(delay, 60)))
 
 
 def download_tools(directory):
