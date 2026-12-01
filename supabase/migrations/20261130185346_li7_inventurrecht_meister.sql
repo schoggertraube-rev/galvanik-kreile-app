@@ -8,7 +8,6 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $funktion$
 $funktion$;
 
 REVOKE ALL ON FUNCTION private.lager_darf_inventur_abschliessen(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION private.lager_darf_inventur_abschliessen(uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION private.lager_inventur_abschluss_vorbereiten(p_session uuid, p_akteur uuid, p_methode text)
 RETURNS integer LANGUAGE plpgsql SET search_path = '' AS $funktion$
