@@ -1,11 +1,12 @@
 import { Customer } from "@/lib/types/customer";
-import { getCustomersDb, getCustomerByIdDb, searchCustomersDb } from "@/app/actions/customers.actions";
+import { fetchCustomersList } from "@/lib/offline/customersListClient";
+import { getCustomerByIdDb, searchCustomersDb } from "@/app/actions/customers.actions";
 
 export type { Customer };
 
 export const customersRepository = {
   async getAll(): Promise<Customer[]> {
-    const res = await getCustomersDb();
+    const res = await fetchCustomersList();
     if (!res.ok) {
       if (res.error === "UNAUTHORIZED" || res.error === "FORBIDDEN") {
         return [];
