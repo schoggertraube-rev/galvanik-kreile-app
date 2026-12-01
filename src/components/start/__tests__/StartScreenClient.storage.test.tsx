@@ -33,8 +33,11 @@ it('cancels the rejected PIN animation timer when the sign-in screen is closed',
 
   for (const digit of '7654') fireEvent.keyDown(window, { key: digit });
   await screen.findByText('TEST PIN abgelehnt');
-  const timerIndex = setTimeout.mock.calls.findIndex(([, delay]) => delay === 420);
-  expect(timerIndex).toBeGreaterThanOrEqual(0);
+  const timerIndex = await waitFor(() => {
+    const index = setTimeout.mock.calls.findIndex(([, delay]) => delay === 420);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index;
+  });
   const animationTimer = setTimeout.mock.results[timerIndex]?.value;
 
   unmount();
