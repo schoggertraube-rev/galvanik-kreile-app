@@ -18,7 +18,9 @@ function checkTypes() {
   if (!fullProject && !input.some(file => typescript.test(file) || file.endsWith('.json'))) return;
   const configFile = ts.readConfigFile('tsconfig.json', ts.sys.readFile);
   if (configFile.error) return [configFile.error];
-  const { fileNames, options, errors } = ts.parseJsonConfigFileContent(configFile.config, ts.sys, process.cwd());
+  const { fileNames, options, errors } = ts.parseJsonConfigFileContent(
+    configFile.config, ts.sys, process.cwd(), { incremental: false }, 'tsconfig.json',
+  );
   if (errors.length) return errors;
   const program = ts.createProgram(fileNames, options);
   const key = file => {
