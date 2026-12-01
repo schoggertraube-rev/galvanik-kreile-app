@@ -62,7 +62,8 @@ export async function readDevicePortResponse(scope:string,enabled:boolean,target
  }catch{reportProtocolClientError('OFFLINE_DEVICE_PORT_READ_FAILED');return {code:'SOURCE_INCOMPLETE' as const};}
 }
 
-export type CollectedDeviceReads={code:'COLLECTED';values:PendingDeviceRead[];serverReadAt:string;denial?:{code:'FORBIDDEN';message:string}}|{code:'STALE'|'SOURCE_INCOMPLETE'};
+export type CollectedDeviceReads={code:'COLLECTED';values:PendingDeviceRead[];serverReadAt:string;denial?:{code:'FORBIDDEN';message:string}}
+ |{code:'UNCHANGED';etag:string;serverReadAt:string}|{code:'STALE'|'SOURCE_INCOMPLETE'};
 type CohortResult={code:'DISABLED'|'STALE'|'SOURCE_INCOMPLETE'}|{code:'STORED';readCount:number};
 const refreshingCohorts=new Map<string,Promise<CohortResult>>();
 /** One request-generation fence, coalescer and existing cache writer for all
@@ -75,8 +76,10 @@ export async function refreshDevicePortCohort(scope:string,enabled:boolean,port:
  const existing=refreshingCohorts.get(key);if(existing)return existing;
  const work=(async():Promise<CohortResult>=>{
   try{
-   const collected=await collect(fence);if(collected.code!=='COLLECTED')return collected;
-   if(currentScope()!==scope)return {code:'STALE'};
+   const collected=await collect(fence);
+   if(currentScope()!==scope||readCacheScopeMarker()!==fence.loginScope)return {code:'STALE'};
+   if(collected.code==='UNCHANGED')return port==='today.u3'?{code:'STORED',readCount:0}:{code:'SOURCE_INCOMPLETE'};
+   if(collected.code!=='COLLECTED')return collected;
    if(collected.values.some(row=>row.port!==port)||port==='today.u3'&&collected.values.length!==1)return {code:'SOURCE_INCOMPLETE'};
    const stored=port==='today.u3'
     ?await retainDevicePortResponse(scope,true,collected.values[0],fence)
@@ -92,13 +95,19 @@ export async function refreshDevicePortCohort(scope:string,enabled:boolean,port:
 export async function retainDeviceStandResponse(scope:string,enabled:boolean,collection:DeviceStandCollection,fence:DeviceReadFence|null){
  if(!enabled)return {code:'DISABLED' as const};
  if(!fence||fence.scope!==scope||readCacheScopeMarker()!==fence.loginScope)return {code:'STALE' as const};
- if(collection.code!=='COLLECTED'||collection.sources.map(row=>row.source).join(',')!=='orders,customers,quotes,messages,today'||collection.sources.some(row=>row.result.code!=='COLLECTED'))return {code:'SOURCE_INCOMPLETE' as const};
+ if(collection.code!=='COLLECTED'||collection.sources.map(row=>row.source).join(',')!=='orders,customers,quotes,messages,today')return {code:'SOURCE_INCOMPLETE' as const};
  const families={orders:['orders.list','order.u2'],customers:['customers.list','customer.u2'],quotes:['quote.u2'],messages:['message.u2'],today:['today.u3']} as const;
  const values:PendingDeviceRead[]=[];
- for(const source of collection.sources){if(source.result.code!=='COLLECTED')return {code:'SOURCE_INCOMPLETE' as const};if(source.result.values.some(row=>!(families[source.source] as readonly string[]).includes(row.port)))return {code:'SOURCE_INCOMPLETE' as const};values.push(...source.result.values);}
- const today=collection.sources[4].result;if(today.code!=='COLLECTED')return {code:'SOURCE_INCOMPLETE' as const};
+ for(const {source,result} of collection.sources){
+  if(source==='today'&&result.code==='UNCHANGED')continue;
+  if(result.code!=='COLLECTED'||result.values.some(row=>!(families[source] as readonly string[]).includes(row.port)))return {code:'SOURCE_INCOMPLETE' as const};
+  values.push(...result.values);
+ }
+ const today=collection.sources[4].result;
+ if(today.code!=='COLLECTED'&&today.code!=='UNCHANGED')return {code:'SOURCE_INCOMPLETE' as const};
  try{
-  const stored=await retainPendingDeviceRead(scope,fence.loginScope,fence.generation,values.map(metadataForDevice),{port:'stand',serverReadAt:today.serverReadAt});
+  const stored=await retainPendingDeviceRead(scope,fence.loginScope,fence.generation,values.map(metadataForDevice),
+   {port:'stand',serverReadAt:today.serverReadAt,...(today.code==='UNCHANGED'?{todayEtag:today.etag}:{})});
   if(readCacheScopeMarker()!==fence.loginScope)return {code:'STALE' as const};
   if(stored.code==='STORED')window.dispatchEvent(new Event('kreile-device-stand-changed'));
   return stored;
