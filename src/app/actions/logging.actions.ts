@@ -6,11 +6,23 @@ import {readIntakeCapture} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
 import {configurePageReadBudget,DEFAULT_PAGE_READ_SETTINGS,hasPageReadBudget,withPageReadBudget} from '@/db/readBudget';
-import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
+import {leseObjektVerlauf,OBJEKT_VERLAUF_TYPEN} from '@/lib/server/objektVerlauf';
+import {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import {readPageReadSettingsAction} from '@/app/actions/orders.actions';
+import {readQuoteAction} from '@/app/actions/quotes.actions';
 import {z} from 'zod';
 
-const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
+const objektBezug = z.object({typ:z.enum(OBJEKT_VERLAUF_TYPEN),id:z.string().min(1).max(128)}).strict();
+
+function objektLesestatus({code}:{code:string}) {
+ return code==='OK'||code==='NOT_FOUND'||code==='FORBIDDEN'||code==='VALIDATION_ERROR' ? code : 'UNAVAILABLE' as const;
+}
+
+const objektLeser = {
+ eingang:readIntakeCapture,
+ kv:async (quoteId:string)=>objektLesestatus(await readQuoteAction({quoteId})),
+ kunde:async (customerId:string)=>objektLesestatus(await getCustomerSummaryAction({customerId})),
+};
 
 function mitAktenLesefrist<T>(lesen:()=>Promise<T>):Promise<T>{
  const geerbt=hasPageReadBudget();
@@ -29,7 +41,7 @@ export async function leseObjektVerlaufAction(input: unknown) {
   if(!bezug.success)return {code:'VALIDATION_ERROR' as const};
   const auth=await resolveAuthorization();
   if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
-  try{return await mitAktenLesefrist(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture));}
+  try{return await mitAktenLesefrist(()=>leseObjektVerlauf(auth.data,bezug.data,objektLeser));}
   catch{return {code:'SOURCE_INCOMPLETE' as const};}
  },readLoggingSettings);
 }

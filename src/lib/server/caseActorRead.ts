@@ -3,7 +3,7 @@ import {sql} from 'drizzle-orm';
 import type {PrivilegedTenantTransaction} from './privilegedDb';
 type Actor={tenantId:string};
 
-const caseActorAction=sql`event.event_type||CASE WHEN event.payload->>'action' IN ('accept','sent','reject','extend','conditional','aufnehmen','entscheiden','bewerten','nacharbeit','gutschrift','abschliessen','zurueckziehen','wieder_oeffnen') THEN ':'||(event.payload->>'action') ELSE '' END`;
+export const caseActorAction=sql`event.event_type||CASE WHEN event.payload->>'action' IN ('accept','sent','reject','extend','conditional','aufnehmen','entscheiden','bewerten','nacharbeit','gutschrift','abschliessen','zurueckziehen','wieder_oeffnen') THEN ':'||(event.payload->>'action') ELSE '' END`;
 import type {CaseActorEvidence,CaseActorTrace} from '@/lib/domain/caseActorContract';
 /** Batched, value-free audit facts. Domain callers authorize and validate their own objects first. */
 export async function readCaseActorTraces(tx:PrivilegedTenantTransaction,actor:Actor,targets:readonly {kind:'order'|'quote'|'complaint';id:string;version:number}[]){

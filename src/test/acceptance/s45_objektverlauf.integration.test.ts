@@ -8,7 +8,9 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 import { createFixture, full, sql, withSession } from '../../../e2e/ablauf/replayHarness';
 import { readyInvoiceOrder } from '../../../e2e/ablauf/orderFixture';
 import { leseObjektVerlaufAction } from '@/app/actions/logging.actions';
+import { createCustomerAction } from '@/app/actions/customers.actions';
 import { confirmPaymentAction, setPaymentModeAction } from '@/app/actions/payments.actions';
+import { createQuoteAction } from '@/app/actions/quotes.actions';
 import { formatEuro } from '@/lib/domain/formatEuro';
 import { OfflineManager } from '@/lib/offline/OfflineManager';
 import { timelineRepository } from '@/lib/repositories/timelineRepository';
@@ -59,4 +61,33 @@ it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async (
       expect(await withSession(ohneGeldrecht, () => timelineRepository.getForOrder(auftrag.orderId))).toEqual(neutral.zeilen);
     });
   } finally { offline.mockRestore(); }
+});
+
+it('liest den Verlauf von Kunde, KV und Rechnung nur mit dem jeweiligen Leserecht', async () => {
+  const kunde = await withSession(full, () => createCustomerAction({
+    clientEventId: randomUUID(), customerType: 'business', companyName: 'TEST S45 Kundenverlauf', phone: '+49 711 5550190',
+  }));
+  if (kunde.code !== 'OK') throw Error(`TEST S45 Kunde: ${kunde.code}`);
+
+  const auftrag = await readyInvoiceOrder('TEST S45 Rechnungsverlauf');
+  const kv = await withSession(full, () => createQuoteAction({
+    clientEventId: randomUUID(), customerId: auftrag.customerId, dueDate: '2027-05-15', note: 'TEST S45 KV-Verlauf',
+    positions: [{ name: 'TEST Teil', quantity: 1, material: 'Messing', surfaceRequested: 'verchromen', unitPriceCents: 2500, lineTotalCents: 2500 }],
+  }));
+  if (kv.code !== 'OK') throw Error(`TEST S45 KV: ${kv.code}`);
+
+  const ohneFachrechte = await createFixture(['auftraege']);
+  const faelle = [
+    [{ typ: 'kunde', id: kunde.receipt.customerId }, 'Kunde angelegt'],
+    [{ typ: 'kv', id: kv.quote.quoteId }, 'KV angelegt'],
+    [{ typ: 'rechnung', id: auftrag.invoice.invoiceId }, 'Rechnung erstellt'],
+  ] as const;
+
+  for (const [bezug, text] of faelle) {
+    expect(await withSession(full, () => leseObjektVerlaufAction(bezug))).toMatchObject({
+      code: 'OK', zeilen: expect.arrayContaining([expect.objectContaining({ text })]),
+    });
+    expect(await withSession(ohneFachrechte, () => leseObjektVerlaufAction(bezug))).toEqual({ code: 'FORBIDDEN' });
+    expect(await withSession(full, () => leseObjektVerlaufAction({ ...bezug, id: randomUUID() }))).toEqual({ code: 'NOT_FOUND' });
+  }
 });
