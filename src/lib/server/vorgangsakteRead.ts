@@ -1,7 +1,9 @@
 import 'server-only';
 import { assertPageReadBudgetActive } from '@/db/readBudget';
+import { canReadInvoiceCancellationProof } from '@/lib/auth/authorizationContract';
 import { hasAuthorizationArea, type AuthorizationSnapshot } from '@/lib/server/authorization';
 import { readOrderEvidenceBatch } from '@/lib/server/evidenceRead';
+import { canReadInvoices } from '@/lib/server/invoiceRead';
 import { readLiveOrderCard } from '@/lib/server/orderCardRead';
 import { mapInvoiceCancellationReceipt, readCancellationInvoiceReceipts, readCreateInvoiceReceipts } from '@/lib/server/commands/immutableInvoiceCommand';
 import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
@@ -33,12 +35,11 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
 
   const karte = auftrag.data;
   const preise = hasAuthorizationArea(auth, 'preise');
-  const darfRechnungenLesen = hasAuthorizationArea(auth, 'zahlungen') || hasAuthorizationArea(auth, 'buchhaltung');
-  const [verlauf, fotos, originale, grund, rechnungen] = await Promise.all([
+  const [verlauf, { unterlagen: fotobelege, quellenFehlen }, originale, grund, rechnungen] = await Promise.all([
     leser.verlauf(), leseAktenFotos(auth, id),
     leser.originale().catch(() => ({ code: 'SOURCE_INCOMPLETE' as const })),
     leser.grund().catch(() => ({ code: 'SOURCE_INCOMPLETE' as const })),
-    darfRechnungenLesen
+    canReadInvoices(auth)
       ? withPrivilegedTenantTransaction(auth, tx => readCreateInvoiceReceipts(tx, { orderId: id }))
         .then(daten => ({ code: 'OK' as const, daten }))
         .catch(() => ({ code: 'SOURCE_INCOMPLETE' as const }))
@@ -47,7 +48,6 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
   assertPageReadBudgetActive();
 
   const unterlagen: AkteVerweis[] = [{ art: 'auftrag', id, titel: AKTE_COPY.auftrag, zusatz: karte.orderNumber, ziel: { typ: 'auftrag', id } }];
-  const quellenFehlen: string[] = [...fotos.quellenFehlen];
   if (verlauf.code !== 'OK') quellenFehlen.push(AKTE_COPY.historienTitel);
   if (preise && karte.commercialQuote) {
     const { quoteId, quoteNumber } = karte.commercialQuote;
@@ -58,7 +58,7 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
   } else {
     for (const { invoice_id, invoice_number, current_status } of rechnungen.daten) {
       unterlagen.push({ art: 'rechnung', id: invoice_id, titel: AKTE_COPY.rechnungsbeleg, zusatz: invoice_number, ziel: { typ: 'rechnung', id: invoice_id } });
-      if (current_status === 'cancelled') {
+      if (current_status === 'cancelled' && canReadInvoiceCancellationProof(auth)) {
         const nummer = await withPrivilegedTenantTransaction(auth, async tx => {
           const belege = await readCancellationInvoiceReceipts(tx, { invoiceId: invoice_id });
           if (belege.length !== 1 || belege[0].invoice_id !== invoice_id) return undefined;
@@ -70,7 +70,7 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
       }
     }
   }
-  unterlagen.push(...fotos.unterlagen);
+  unterlagen.push(...fotobelege);
   if (originale.code === 'OK') {
     for (const original of originale.originale) {
       if (original.secured) unterlagen.push({ art: 'original', id: original.id, titel: original.name, zusatz: '', ziel: { typ: 'original', id: `${original.itemId}#${original.id}` } });
@@ -85,14 +85,11 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
   if (grund.code === 'SOURCE_INCOMPLETE') quellenFehlen.push(AKTE_COPY.tag);
   const teile = karte.items.map(teil => teil.name).join(' · ');
   const offenerGrund = grund.code === 'OK' ? grund.grund?.trim() || null : null;
-  const quoteId = karte.commercialQuote?.quoteId;
-  const wareneingaenge = offenerGrund || !quoteId ? { code: 'OK' as const, daten: [] } : await withPrivilegedTenantTransaction(
-    auth, tx => readQuoteGoodsSummaries(tx, auth.tenantId, quoteId),
-  ).then(daten => ({ code: 'OK' as const, daten })).catch(() => ({ code: 'SOURCE_INCOMPLETE' as const }));
+  const wareneingaenge = offenerGrund ? [] : await withPrivilegedTenantTransaction(
+    auth, tx => readQuoteGoodsSummaries(tx, auth.tenantId, { orderId: id }),
+  ).catch(() => { quellenFehlen.push(AKTE_COPY.lagerortQuelle); return []; });
   assertPageReadBudgetActive();
-  if (wareneingaenge.code !== 'OK') quellenFehlen.push(AKTE_COPY.lagerortQuelle);
-  const orte = [...new Set((wareneingaenge.code === 'OK' ? wareneingaenge.daten : [])
-    .filter(zeile => zeile.orderId === id).map(zeile => zeile.location?.trim()).filter(Boolean))];
+  const orte = [...new Set(wareneingaenge.map(zeile => zeile.location?.trim()).filter(Boolean))];
   const lagerort = orte.length === 1 ? AKTE_COPY.lagerort(orte[0]) : AKTE_COPY.lagerortUnbekannt;
   return {
     code: 'OK' as const,
@@ -103,23 +100,20 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
   };
 }
 
-export async function leseAktenFotos(auth: AuthorizationSnapshot, auftragId: string) {
+export async function leseAktenFotos(auth: AuthorizationSnapshot, auftragId: string): Promise<{ unterlagen: AkteVerweis[]; quellenFehlen: string[] }> {
   try {
     const fotos = (await readOrderEvidenceBatch(auth, [auftragId])).get(auftragId);
     assertPageReadBudgetActive();
     if (fotos?.code !== 'OK') return { unterlagen: [], quellenFehlen: [AKTE_COPY.fotos] };
-
     const unterlagen: AkteVerweis[] = [];
     for (const foto of fotos.data) {
-      if (foto.source === 'LEGACY_SCAN_UPLOAD') continue;
-      const position = foto.targets.find(ziel => ziel.targetType === 'ORDER_ITEM');
-      if (!position) continue;
+      if (foto.source === 'LEGACY_SCAN_UPLOAD' || !foto.targets.some(ziel => ziel.targetType === 'ORDER_ITEM')) continue;
       unterlagen.push({
         art: 'foto',
         id: foto.sourceId,
         titel: foto.source === 'ORDER_STATION_ATTACHMENT' ? AKTE_COPY.teilebild : AKTE_COPY.eingangsfoto,
         zusatz: datum.format(new Date(foto.recordedAt)),
-        ziel: { typ: 'original', id: `${position.targetId}#${foto.sourceId}` },
+        ziel: { typ: foto.source, id: foto.sourceId },
       });
     }
     return { unterlagen, quellenFehlen: fotos.intakePhotoParts === null ? [AKTE_COPY.fotos] : [] };

@@ -63,13 +63,13 @@ it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async (
 
 it('FZ-1a liest die Auftragsakte und meldet einen fehlenden Auftrag ohne Metadaten', async () => {
   const auftrag = await readyInvoiceOrder('TEST FZ-1a Auftragsakte');
-  const mitGeldrecht = await createFixture(['auftraege', 'zahlungen']);
+  const mitPreisrecht = await createFixture(['auftraege', 'preise']);
   const bezug = { typ: 'auftrag', id: auftrag.orderId } as const;
-  const akte = await withSession(mitGeldrecht, () => leseVorgangsakteAction(bezug));
+  const akte = await withSession(mitPreisrecht, () => leseVorgangsakteAction(bezug));
   expect(akte).toMatchObject({ code: 'OK', unterlagen: expect.arrayContaining([
     expect.objectContaining({ art: 'auftrag', id: auftrag.orderId }),
     expect.objectContaining({ art: 'rechnung', id: auftrag.invoice.invoiceId }),
   ]) });
-  const fremd = await withSession(mitGeldrecht, () => leseVorgangsakteAction({ ...bezug, id: randomUUID() }));
+  const fremd = await withSession(mitPreisrecht, () => leseVorgangsakteAction({ ...bezug, id: randomUUID() }));
   expect(fremd).toEqual({ code: 'NOT_FOUND' });
 });
