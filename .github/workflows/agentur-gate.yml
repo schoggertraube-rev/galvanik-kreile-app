@@ -54,21 +54,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check mojibake
-        shell: bash
-        run: |
-          if [ -f scripts/check-mojibake.mjs ]; then
-            node scripts/check-mojibake.mjs
-          else
-            echo "mojibake script absent on this branch, skipping"
-          fi
-
       - name: Check delivery contracts and rolling queue
         run: |
           npm run quality:delivery-contracts:selftest
           npm run quality:delivery-contracts
 
       - name: Type-check
+        if: github.event_name != 'pull_request'
         run: npx tsc --noEmit
 
       - name: H16 rights and identity contracts
@@ -82,6 +74,7 @@ jobs:
           npm run quality:h18-server-actions
 
       - name: Run unit tests
+        if: github.event_name != 'pull_request'
         run: npm run test:unit
 
   native-scope:

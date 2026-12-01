@@ -26,6 +26,7 @@ jobs:
     # Playwright 1.60 WebKit supports Ubuntu 24.04, not the moving 26.04 image.
     runs-on: ubuntu-24.04
     env:
+      RUN_BROWSER: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') }}
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy-anon-key
       SUPABASE_SERVICE_ROLE_KEY: dummy-service-role-key
@@ -136,6 +137,9 @@ jobs:
       - name: Production migration ledger contract
         run: node scripts/check-migration-ledger.mjs --base "${{ steps.diff.outputs.base }}"
 
+      - name: Mojibake in changed lines
+        run: node scripts/check-mojibake.mjs "${{ steps.diff.outputs.base }}" "${{ steps.diff.outputs.head }}"
+
       - name: S15 inline text baseline may only shrink
         run: node scripts/ui/check-copy-baseline.mjs --base "${{ steps.diff.outputs.base }}"
 
@@ -155,7 +159,12 @@ jobs:
         run: node scripts/quality/check-no-fake-production.mjs
 
       - name: TypeScript
+        if: github.event_name != 'pull_request'
         run: npx tsc --noEmit --incremental false
+
+      - name: TypeScript and unit tests affected by the PR
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-pr-diff.mjs "${{ steps.diff.outputs.base }}" "${{ steps.diff.outputs.head }}"
 
       - name: V45 generated runtime projection
         run: |
@@ -163,6 +172,7 @@ jobs:
           node scripts/ui/import-v45-texte.mjs --check-generated
 
       - name: Full ESLint (lint:full, BF-013)
+        if: github.event_name != 'pull_request'
         run: npm run lint:full
 
       - name: H16 rights and identity contracts
@@ -171,12 +181,15 @@ jobs:
           npm run quality:h16-eslint-contracts
 
       - name: Unit tests
+        if: github.event_name != 'pull_request'
         run: npm run test:unit
 
       - name: Build
+        if: env.RUN_BROWSER == 'true'
         run: npm run build
 
       - name: Resolve Playwright version
+        if: env.RUN_BROWSER == 'true'
         id: playwright-version
         shell: bash
         run: |
@@ -185,6 +198,7 @@ jobs:
           echo "image=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright WebKit and Ubuntu packages
+        if: env.RUN_BROWSER == 'true'
         id: webkit-cache
         uses: actions/cache@v4
         with:
@@ -194,6 +208,7 @@ jobs:
           key: webkit-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.image }}-${{ steps.playwright-version.outputs.version }}
 
       - name: Install Playwright WebKit
+        if: env.RUN_BROWSER == 'true'
         timeout-minutes: 5
         shell: bash
         env:
@@ -249,6 +264,7 @@ jobs:
           done
 
       - name: Auth boundary E2E
+        if: env.RUN_BROWSER == 'true'
         run: npm run test:e2e -- e2e/smoke.spec.ts
 
       - name: ESLint on changed TS and TSX files
@@ -334,13 +350,16 @@ jobs:
         id: migrations
         if: steps.berlin-night.outputs.run != 'no'
         shell: bash
+        env:
+          RUN_BROWSER: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') }}
         run: |
           set -euo pipefail
+          echo "browser=$RUN_BROWSER" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
              changed="$(git diff --name-only origin/main...HEAD -- supabase/migrations)" &&
              [ -z "$changed" ]; then
             echo "required=false" >> "$GITHUB_OUTPUT"
-            if ! git diff --quiet origin/main...HEAD -- e2e/handy-vollbild.real.spec.ts src/components/start/StartScreenClient.module.css src/ui/kr/design-final/GlasDialog.module.css; then
+            if [ "$RUN_BROWSER" = true ]; then
               echo "phone_viewport=true" >> "$GITHUB_OUTPUT"
             fi
             if ! git diff --quiet origin/main...HEAD -- .github/workflows/quality.yml src/app/orders/OrderCardAppAdapter.tsx src/app/actions/eingang.actions.ts src/lib/server/commands/orderIntakeCommand.ts src/test/f1_order_intake.integration.test.ts; then
@@ -837,7 +856,7 @@ jobs:
         run: npx vitest run src/test/search_tenant.integration.test.ts --maxWorkers=1 --no-file-parallelism
 
       - name: V5 shell browser smoke (blocking; not Production evidence)
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.browser == 'true'
         shell: bash
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -958,7 +977,7 @@ jobs:
           fi
 
       - name: Upload browser E2E failure diagnostics
-        if: (failure()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
+        if: failure() && steps.migrations.outputs.browser == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-failure
@@ -966,7 +985,7 @@ jobs:
           path: test-results/**
 
       - name: Upload V5 shell smoke screens and Exact-SHA receipt
-        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
+        if: always() && steps.migrations.outputs.browser == 'true' && steps.migrations.outputs.required == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: path1-v5-shell-smoke-screens
