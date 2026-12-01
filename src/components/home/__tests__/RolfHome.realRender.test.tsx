@@ -145,6 +145,20 @@ it('B-20 Tagesnotiz retains the newest edit across navigation while the previous
  expect(other).toHaveValue('');
 });
 
+it.each([' ', '\u2009'])('rendert dieselbe Datumsbeschreibung für beide ICU-Ausgaben (%j)',(space)=>{
+ const formatRange=vi.spyOn(Intl.DateTimeFormat.prototype,'formatRange')
+  .mockReturnValue(`30. November${space}–${space}1. Dezember 2026`);
+ try {
+  const week={weekStart:'2026-11-30',weekEndExclusive:'2026-12-07',netCents:0,currentlyUnpricedItemCount:0};
+  const read=vi.fn(async()=>({code:'OK' as const,data:week}));
+  render(<OfficeWeekControl initial={{code:'OK',data:week}} read={read} today="2026-12-01"/>);
+  fireEvent.click(screen.getByRole('button',{name:'Diese Woche fertig – Liste öffnen'}));
+  const sheet=screen.getByRole('dialog',{name:'Diese Woche fertig'});
+  expect(document.getElementById(sheet.getAttribute('aria-describedby')??'')?.textContent)
+   .toBe('30. November – 1. Dezember 2026 · Werkstatt');
+ } finally { formatRange.mockRestore(); }
+});
+
 it('zeigt die freigegebene Wochensumme und schließt zum Auslöser zurück',()=>{
  // Synthetic display boundary; the server role split is covered with real logins.
  const week={weekStart:'2026-11-16',weekEndExclusive:'2026-11-23',netCents:386000,currentlyUnpricedItemCount:0};
