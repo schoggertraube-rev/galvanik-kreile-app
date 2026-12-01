@@ -90,8 +90,11 @@ describe("loginWithPin() active app user security", () => {
     ports.bcryptCompare.mockResolvedValue(true);
     ports.bcryptHash.mockResolvedValue("$2b$10$synthetic-migrated-hash");
     ports.runPinAttempt.mockImplementation(
-      async (_operatorId: string, verifyPin: (tx:unknown) => Promise<boolean>) =>
-        (await verifyPin((await import("@/db")).db)) ? { status: "valid" } : { status: "invalid" },
+      async (resolveOperator: (tx: unknown) => Promise<string | null>, verifyPin: (tx: unknown) => Promise<boolean>) => {
+        const tx = (await import("@/db")).db;
+        await resolveOperator(tx);
+        return (await verifyPin(tx)) ? { status: "valid" } : { status: "invalid" };
+      },
     );
     ports.dbUpdateWhere.mockReturnValue({ returning: ports.dbUpdateReturning });
     ports.dbUpdateReturning.mockResolvedValue([{ id: "synthetic-phillip-id" }]);
@@ -160,6 +163,7 @@ describe("loginWithPin() active app user security", () => {
         message: "Zu viele Versuche. Versuch es um 13:15 wieder.",
       });
     expect(ports.bcryptCompare).not.toHaveBeenCalled();
+    expect(ports.dbSelect).not.toHaveBeenCalled();
   });
 
   it("accepts every active tenant app user instead of a hard-coded actor list", async () => {
