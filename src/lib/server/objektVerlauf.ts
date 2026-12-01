@@ -69,12 +69,13 @@ export async function leseObjektVerlauf(auth: AuthorizationSnapshot, bezug: Obje
     if (quelle.code !== 'OK') return { code: quelle.code === 'UNAVAILABLE' ? 'SOURCE_INCOMPLETE' as const : quelle.code };
 
     const betragLesbar = canReadPaymentSummary(auth);
-    const geldrecht = betragLesbar || hasAuthorizationArea(auth, 'buchhaltung');
+    const buchhaltungLesbar = auth.active && hasAuthorizationArea(auth, 'buchhaltung');
+    const geldrecht = betragLesbar || buchhaltungLesbar;
     return { code: 'OK' as const, zeilen: quelle.zeilen.map((zeile): ObjektVerlaufZeile => {
-      const geld = /^(?:PAYMENT_|INVOICE_|CUSTOMER_CREDIT_|rechnung\.)/.test(zeile.art)
+      const geld = /^(?:PAYMENT_|INVOICE_|CUSTOMER_CREDIT_)/.test(zeile.art)
         || zeile.art === 'COSTS_BOOKED' || zeile.art === 'ORDER_INVOICE_PRICES_SET_V1'
         || zeile.art === 'ORDER_GOODS_OUT_DEBT_OVERRIDE_V1';
-      const neutral = geld && !geldrecht;
+      const neutral = zeile.art.startsWith('rechnung.') ? !buchhaltungLesbar : geld && !geldrecht;
       const cents = Number(zeile.betrag);
       const betrag = betragLesbar && zeile.betrag !== null && Number.isSafeInteger(cents) ? formatEuro(cents) : null;
       const text = neutral ? ACTOR_COPY.objektVerlaufNeutral : ACTOR_COPY.action(zeile.art);
