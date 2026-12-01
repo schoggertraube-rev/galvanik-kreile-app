@@ -25,7 +25,7 @@ it('keeps sent facts read-only until the explicit new-edition action and opens t
 
 it('shows the saved quote immediately and enables changes after the server read',async()=>{
  const saved={code:'OK' as const,quote,canEdit:true,canOperate:true,source:'device' as const};
- const server={code:'OK' as const,quote:{...quote,customerDisplayName:'TEST Aktueller Name'},canEdit:true};
+ const server={code:'OK' as const,quote:{...quote,customerDisplayName:'TEST Aktueller Name',totalNetCents:4400},canEdit:true};
  let finishRead!: (result:typeof server)=>void;
  const ports:QuoteCardPorts={read:(_id,showDevice)=>{
   showDevice?.(saved);
@@ -36,12 +36,17 @@ it('shows the saved quote immediately and enables changes after the server read'
  const edit=await screen.findByRole('button',{name:'Ändern · Fassung 2 anlegen'});
  expect(edit).toBeDisabled();
  expect(edit).toHaveAttribute('aria-busy','true');
+ expect(screen.queryByText('Preis')).not.toBeInTheDocument();
+ expect(screen.queryByText('40,00 € netto')).not.toBeInTheDocument();
+ expect(screen.queryByRole('link',{name:'Drucken'})).not.toBeInTheDocument();
  expect(screen.getByRole('button',{name:'TEST Schmidt hat am Telefon zugesagt'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'TEST Schmidt'}));
  expect(onCustomer).toHaveBeenCalledWith('TEST-customer');
  expect(ports.change).not.toHaveBeenCalled();
  finishRead(server);
  await screen.findByRole('button',{name:'TEST Aktueller Name'});
+ expect(screen.getByText('44,00 € netto')).toBeVisible();
+ expect(screen.getByRole('link',{name:'Drucken'})).toBeVisible();
  expect(edit).toBeEnabled();
  expect(edit).not.toHaveAttribute('aria-busy');
 });
