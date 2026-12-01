@@ -18,6 +18,7 @@
     "@/modules/eingang/server-public#ZusageLeser",
     "@/modules/eingang/server-public#recognizeInvoicePdf",
     "@/modules/eingang/server-public#openIntakePredicate",
+    "@/modules/eingang/public#formatOpenIntakePredicate",
     "@/modules/eingang/server-public#readOrderIntakeOriginals",
     "@/modules/eingang/server-public#readDomainIntakeOriginals",
     "@/modules/eingang/server-public#leseBelegoriginalFuerHandbuchungInTransaction",

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import {captureDeviceReadFence,retainDevicePortResponse,readDevicePortResponse} from '@/lib/offline/devicePortRead';
 import {foldedIncludes,nameSearchAlternative} from '@/lib/domain/searchText';
 import {SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
-import { getCustomersDb } from "@/app/actions/customers.actions";
+import { fetchCustomersList } from "@/lib/offline/customersListClient";
+import type { CustomersListRead } from "@/lib/server/customersListRead";
 import {readDeviceFirst,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
@@ -35,6 +36,7 @@ export function CustomersAppAdapter() {
   useEffect(() => {
     let active = true;
     let loadRevision=0;
+    const controller = new AbortController();
     const load = async () => {
       const revision=++loadRevision;
       setState({ kind: "loading" });
@@ -45,7 +47,7 @@ export function CustomersAppAdapter() {
           if(read.code!=='OK'||read.value.port!=='customers.list')throw Error('OFFLINE_CUSTOMER_LIST_SOURCE_INCOMPLETE');
           return read.value.response.result;
         };
-        const showCustomers = (read: Awaited<ReturnType<typeof getCustomersDb>>) => {
+        const showCustomers = (read: CustomersListRead) => {
           if (!active || revision !== loadRevision || !read.ok) return;
           setState({
             kind: "data",
@@ -63,9 +65,9 @@ export function CustomersAppAdapter() {
         let fence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
         const readOnline = async () => {
           if (offlineScope) fence = await captureDeviceReadFence(offlineScope, offline24h);
-          return getCustomersDb();
+          return fetchCustomersList(controller.signal);
         };
-        const { value: result, source } = await readDeviceFirst<Awaited<ReturnType<typeof getCustomersDb>>>(
+        const { value: result, source } = await readDeviceFirst<CustomersListRead>(
           readOnline, readDevice, !!(offline24h&&offlineScope), showCustomers,
         );
         if(!active||revision!==loadRevision)return;
@@ -83,6 +85,7 @@ export function CustomersAppAdapter() {
         }
         showCustomers(result);
       } catch(error) {
+        if (controller.signal.aborted) return;
         console.error('[CUSTOMER_LIST_READ_FAILED]',error);
         if (active&&revision===loadRevision) setState({ kind: "error", message: "Kundenstamm konnte nicht sicher geladen werden." });
       }
@@ -92,6 +95,7 @@ export function CustomersAppAdapter() {
     const unsubscribe=subscribeServerReachability(()=>void load());
     return () => {
       active = false;
+      controller.abort();
       window.removeEventListener("kreile-sync-customers", load);
       unsubscribe();
     };
