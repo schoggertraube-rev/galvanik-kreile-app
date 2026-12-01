@@ -81,7 +81,7 @@ export function PreviewDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-40 bg-navy-900/40 backdrop-blur-sm"
+            className="fixed inset-0 z-40 kr-schleier"
             onClick={onClose}
             aria-hidden="true"
           />

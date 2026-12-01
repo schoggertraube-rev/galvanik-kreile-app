@@ -96,7 +96,7 @@ export function WarningDrawer({
     <>
       {/* Overlay */}
       <div
-        className="fixed inset-0 bg-navy-900/30 backdrop-blur-xs z-40"
+        className="fixed inset-0 kr-schleier z-40"
         onClick={onClose}
       />
 

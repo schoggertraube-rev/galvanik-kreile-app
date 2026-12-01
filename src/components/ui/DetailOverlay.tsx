@@ -68,7 +68,7 @@ export function DetailOverlay({ open, onClose, title, subtitle, badgeContent, ch
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-navy-900/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center kr-schleier"
       onClick={handleBackdropClick}
     >
       <div
