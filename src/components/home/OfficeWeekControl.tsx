@@ -135,6 +135,10 @@ export function OfficeWeekControl({initial,read,today}: {
   const state = retry?.initial===initial ? retry.current : initial;
   const week = state.code==='OK' ? state.data : undefined;
   const through = week && today>=week.weekStart && today<week.weekEndExclusive ? today : week?.weekStart;
+  // ICU-Versionen setzen im Datumsbereich unterschiedliche Leerzeichen.
+  const weekLabel = week && through
+    ? weekRange.formatRange(atNoon(week.weekStart),atNoon(through)).replaceAll('\u2009',' ')
+    : undefined;
   function refresh() {
     const pending:WeekRetry = {initial,current:{code:'LOADING'}};
     setRetry(pending);
@@ -157,7 +161,7 @@ export function OfficeWeekControl({initial,read,today}: {
       text={week ? TODAY_WEEK_COPY.header(formatEuro(week.netCents)) : TODAY_WEEK_COPY.title}
       onClick={event => {setOpener(event.currentTarget);setOpen(true);}} />
     <GlasDialog offen={open} titel={TODAY_WEEK_COPY.title} ansicht="blatt" dataSpecId="wochenleistung"
-      beschreibung={week&&through?weekRange.formatRange(atNoon(week.weekStart),atNoon(through))+' · '+TODAY_WEEK_COPY.workshop:undefined}
+      beschreibung={weekLabel?weekLabel+' · '+TODAY_WEEK_COPY.workshop:undefined}
       schliessenText={TODAY_WEEK_COPY.close} schliessenSymbol={<Icon name="x"/>}
       oeffner={opener} onSchliessen={() => setOpen(false)} onGeschlossen={() => setOpener(null)}>
       {opener ? <>
