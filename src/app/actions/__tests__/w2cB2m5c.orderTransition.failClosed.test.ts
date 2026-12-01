@@ -2,7 +2,17 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as orderActions from "../orders.actions";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/db", () => ({ db: {} }));
+
+describe("W2C-B2M5C transitionOrderProcess quarantine", () => {
+  it("exportiert den entfernten Stationswechsel nicht mehr", () => {
+    expect(orderActions).not.toHaveProperty("transitionOrderProcess");
+  });
+});
 
 describe("Auftragsübergabe", () => {
   it("verwendet den vorhandenen Übergabebefehl ausschließlich in der Auftragskarte", async () => {
