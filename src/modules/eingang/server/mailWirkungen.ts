@@ -25,11 +25,11 @@ const mailWirkungen={
   A20:['spedition_einzeltermin_verlegen','betroffene_pakete_markieren'],
   A21:['auf_kundenantwort_warten','wiedervorlage_vor_annahmeschluss'],
   A22:['ungebundene_mail_aussortieren'],
-  A23:['auswahl_anzeigen','rueckfrage_senden'],
+  A23:['auswahl_anzeigen'],
   A24:['anliegen_einzeln_bearbeiten','anliegen_begruendet_ablegen','gemeinsame_antwort_senden'],
   A25:['anhang_zuordnen','anliegen_zuordnen','rueckfrage_senden'],
   A26:['neues_anliegen_mit_bezug','gewaehrleistung_admin_vorlegen'],
-  A27:['auswahl_anzeigen','rueckfrage_senden'],
+  A27:['gelesen_ablegen','zur_ansicht_an'],
   A28:['rueckruf_hinterlegter_kontakt','antwort_senden','rueckfrage_senden'],
   A29:['bankverbindung_telefonisch_bestaetigen'],
   A30:['rueckruf_kontakt','mailadresse_uebernehmen','original_erneut_senden'],
@@ -37,6 +37,10 @@ const mailWirkungen={
 
 export type MailAnliegen=keyof typeof mailWirkungen;
 export type MailWirkung=typeof mailWirkungen[MailAnliegen][number];
+const kundenangabenFuerRueckfrage:ReadonlySet<string>=new Set([
+  'lieferanschrift','rechnungsanschrift','abholer_name','bestellnummer_kunde',
+]);
+
 export type MailWirkungsKontext={
   dublette?:boolean;
   belegDublette?:boolean;
@@ -52,7 +56,14 @@ export type MailWirkungsKontext={
   zuordnungBestaetigt?:boolean;
   kundeOderLieferant?:boolean;
   neueMailadresseBestaetigt?:boolean;
+  kundeBestaetigt?:boolean;
+  fehlendeKundenangabe?:string;
 };
+
+function rueckfrageErlaubt(kontext:MailWirkungsKontext):boolean{
+  return kontext.kundeBestaetigt===true&&kontext.fehlendeKundenangabe!==undefined
+    &&kundenangabenFuerRueckfrage.has(kontext.fehlendeKundenangabe);
+}
 
 export function istMailWirkung(anliegen:string,wirkung:string):wirkung is MailWirkung{
   if(!Object.hasOwn(mailWirkungen,anliegen))return false;
@@ -63,6 +74,7 @@ export function istMailWirkung(anliegen:string,wirkung:string):wirkung is MailWi
 export function erlaubteWirkung(anliegen:string,wirkung:string,kontext:MailWirkungsKontext):boolean{
   if(!istMailWirkung(anliegen,wirkung))return false;
   switch(wirkung){
+    case 'rueckfrage_senden': return rueckfrageErlaubt(kontext);
     case 'kunde_ohne_dublette_anlegen': return kontext.dublette===false;
     case 'auftrag_mit_preisquelle_anlegen': return kontext.preisquelle===true;
     case 'auftrag_aus_kv_anlegen': return kontext.kvAuftrag===true;
