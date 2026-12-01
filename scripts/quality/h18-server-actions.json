@@ -59,6 +59,9 @@
       "src/test/acceptance/s05k_legacy_read_rights.integration.test.ts",
       "src/test/acceptance/s45_objektverlauf.integration.test.ts"
     ],
+    "src/app/actions/logging.actions.ts#leseVorgangsakteAction": [
+      "src/test/acceptance/s45_objektverlauf.integration.test.ts"
+    ],
     "src/app/actions/invoices.actions.ts#payoutCustomerCreditAction": [
       "src/test/acceptance/s08b_customer_credit_payout.integration.test.ts"
     ],

@@ -7,7 +7,7 @@ vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
 
 import { createFixture, full, withSession } from '../../../e2e/ablauf/replayHarness';
 import { readyInvoiceOrder } from '../../../e2e/ablauf/orderFixture';
-import { leseObjektVerlaufAction } from '@/app/actions/logging.actions';
+import { leseObjektVerlaufAction, leseVorgangsakteAction } from '@/app/actions/logging.actions';
 import { confirmPaymentAction } from '@/app/actions/payments.actions';
 import { formatEuro } from '@/lib/domain/formatEuro';
 import { ACTOR_COPY } from '@/ui/allgemeinCopy';
@@ -39,4 +39,12 @@ it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async (
     expect.objectContaining({ id: zahlung.receipt.eventId, text: ACTOR_COPY.objektVerlaufNeutral, grund: null }),
   ]) });
   expect(JSON.stringify(neutral)).not.toContain(betrag);
+
+  const akte = await withSession(mitGeldrecht, () => leseVorgangsakteAction(bezug));
+  expect(akte).toMatchObject({ code: 'OK', unterlagen: expect.arrayContaining([
+    expect.objectContaining({ art: 'auftrag', id: auftrag.orderId }),
+    expect.objectContaining({ art: 'rechnung', id: auftrag.invoice.invoiceId }),
+  ]) });
+  const fremd = await withSession(ohneGeldrecht, () => leseVorgangsakteAction({ ...bezug, id: randomUUID() }));
+  expect(fremd).toEqual({ code: 'NOT_FOUND' });
 });

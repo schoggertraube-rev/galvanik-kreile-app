@@ -2,11 +2,13 @@
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {readLog,logClientDiagnostics,logTechnical,observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readLoggingSettings} from '@/modules/fundament/server-public';
-import {readIntakeCapture} from '@/modules/eingang/server-public';
+import {readIntakeCapture,readDomainIntakeOriginals} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
 import {DEFAULT_PAGE_READ_SETTINGS,withPageReadBudget} from '@/db/readBudget';
 import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
+import {leseVorgangsakte} from '@/lib/server/vorgangsakteRead';
+import {readOfficeHomeModelAction} from '@/app/actions/orders.actions';
 import {z} from 'zod';
 
 const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
@@ -18,6 +20,21 @@ export async function leseObjektVerlaufAction(input: unknown) {
   const auth=await resolveAuthorization();
   if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
   return withPageReadBudget(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+ },readLoggingSettings);
+}
+
+export async function leseVorgangsakteAction(input: unknown) {
+ return observeAction('leseVorgangsakteAction',subjectForAction('leseVorgangsakteAction',input),async()=>{
+  const bezug=objektBezug.safeParse(input);
+  if(!bezug.success||bezug.data.typ!=='auftrag')return {code:'VALIDATION_ERROR' as const};
+  const auth=await resolveAuthorization();
+  if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
+  const {id}=bezug.data;
+  try{return await withPageReadBudget(()=>leseVorgangsakte(auth.data,id,{
+   verlauf:()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),
+   originale:async()=>{const result=await readDomainIntakeOriginals('ORDER',id);return result.code==='OK'?{code:'OK',originale:result.originals}:{code:'SOURCE_INCOMPLETE'};},
+   grund:async()=>{const tag=await readOfficeHomeModelAction();return 'dashboard'in tag?{code:'OK',grund:tag.dashboard.items.find(zeile=>zeile.field==='action'&&zeile.orderId===id)?.title??null}:{code:'SOURCE_INCOMPLETE'};},
+  }),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);}catch{return {code:'SOURCE_INCOMPLETE' as const};}
  },readLoggingSettings);
 }
 
