@@ -8,6 +8,7 @@ import {isWorkshopRejectionReceipt,type WorkshopRejectionReceipt} from './worksh
 import {hasCacheScopeMarker,readCacheScopeMarker} from './cacheScopeMarker';
 import type {IntakeFileContext,IntakeOriginalTakeover} from '@/modules/eingang/public';
 import type {getLiveOrderCardAction,setOrderItemFinishedAction,changeOrderItemExtraWorkAction,OrderResponse} from '@/app/actions/orders.actions';
+import type {readQuoteAction} from '@/app/actions/quotes.actions';
 import type {cancelInvoiceAction} from '@/app/actions/invoices.actions';
 import type {sendCustomerMailAction} from '@/app/actions/communications.actions';
 import {isCreateInvoiceInput,isCancelInvoiceInput} from '@/lib/domain/invoiceIntentContract';
@@ -120,9 +121,12 @@ type DeviceDashboard={items:readonly unknown[];visibleFields:readonly unknown[];
 type CustomerCardData=Omit<Extract<Awaited<ReturnType<typeof getCustomerSummaryAction>>,{code:'OK'}>['data'],'nextActionRule'>;
 export type DeviceOrderCardData=Pick<Extract<Awaited<ReturnType<typeof getLiveOrderCardAction>>,{code:'OK'}>['data'],
  'card'|'handoverConsequences'|'pickupAppointment'|'customerInformed'|'manualShipping'|'printQueue'>;
+export type DeviceQuoteCardData=Pick<Extract<Awaited<ReturnType<typeof readQuoteAction>>,{code:'OK'}>,
+ 'quote'|'undo'|'conversion'|'preview'>;
 type DeviceActionRule=import('@/lib/domain/u2ReadContract').U2Read;
 export type PendingDeviceRead=DeviceEnvelope&(
- |{port:'quote.u2'|'message.u2';response:DeviceActionRule}
+ |{port:'message.u2';response:DeviceActionRule}
+ |{port:'quote.u2';response:DeviceActionRule;data?:DeviceQuoteCardData}
  |{port:'order.u2';response:DeviceActionRule;data?:DeviceOrderCardData}
  |{port:'customer.u2';response:DeviceActionRule;data?:CustomerCardData}
  |{port:'today.u3';response:DeviceDashboard}
@@ -148,7 +152,7 @@ function fullDeviceValues(values:PendingDeviceRead[],serverReadAt:string){
 function isDeviceRead(value:unknown):value is PendingDeviceRead{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const row=value as Record<string,unknown>,response=row.response;
- const optionalKeys=row.port==='customer.u2'||row.port==='order.u2'?['serverChangedAt','data']:['serverChangedAt'];
+ const optionalKeys=row.port==='customer.u2'||row.port==='order.u2'||row.port==='quote.u2'?['serverChangedAt','data']:['serverChangedAt'];
  if(Object.keys(row).filter(key=>!optionalKeys.includes(key)).sort().join(',')!=='objectId,port,portVersion,response,serverReadAt,sourceLoginScope'||Object.prototype.hasOwnProperty.call(row,'serverChangedAt')&&row.serverChangedAt!==null&&(typeof row.serverChangedAt!=='string'||!Number.isFinite(Date.parse(row.serverChangedAt)))||typeof row.sourceLoginScope!=='string'||! /^[a-f0-9]{64}$/.test(row.sourceLoginScope)||!DEVICE_READ_PORTS.includes(row.port as PendingDeviceRead['port'])||row.portVersion!==1||typeof row.objectId!=='string'||!row.objectId.length||row.objectId.length>128||typeof row.serverReadAt!=='string'||!Number.isFinite(Date.parse(row.serverReadAt))||!response||typeof response!=='object'||Array.isArray(response))return false;
  if(row.port==='customer.u2'&&'data' in row){
   if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
@@ -165,6 +169,16 @@ function isDeviceRead(value:unknown):value is PendingDeviceRead{
     !['orderNumber','customerId','customerName','title','station','status','intakeAt'].every(key=>typeof card[key]==='string')||
     !Array.isArray(card.items)||!card.items.every(item=>item&&typeof item.id==='string'&&Array.isArray(item.extraWork))||
     !Array.isArray(card.dueDateChanges)||!Array.isArray(card.labelPrints))return false;
+ }
+ if(row.port==='quote.u2'&&'data' in row){
+  if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
+  const data=row.data as Record<string,unknown>;
+  if(Object.keys(data).sort().join(',')!=='conversion,preview,quote,undo')return false;
+  if(!data.quote||typeof data.quote!=='object'||Array.isArray(data.quote))return false;
+  const quote=data.quote as Record<string,unknown>;
+  if(quote.quoteId!==row.objectId||!Number.isSafeInteger(quote.version)||
+    !['quoteNumber','customerId','customerDisplayName','createdAt','dueDate'].every(key=>typeof quote[key]==='string')||
+    !Array.isArray(quote.positions)||!quote.positions.every(row=>row&&typeof row==='object'))return false;
  }
  const u2=response as Record<string,unknown>;
  if(row.port==='orders.list'||row.port==='customers.list'){

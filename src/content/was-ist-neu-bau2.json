@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-12-01",
+    "pr": 435,
+    "seite": "nachrichten",
+    "ziel": "/nachrichten",
+    "punkte": [
+      "Eine bereits geladene Kostenvoranschlagskarte öffnet mit dem Stand auf deinem Gerät. Sobald der aktuelle Stand da ist, kannst du die verfügbaren Aktionen wieder nutzen."
+    ]
+  },
+  {
+    "datum": "2026-12-01",
     "pr": 434,
     "seite": "auftraege",
     "ziel": "/orders",
