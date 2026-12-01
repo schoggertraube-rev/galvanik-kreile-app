@@ -109,6 +109,8 @@ test("Eine fremde Inventursitzung bleibt verborgen und kann über keinen Inventu
 
 test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiederholung mit offenem Nachtrag", async () => {
   const admin = await createFixture(["auftraege"], "admin");
+  const meister = await createFixture(["auftraege"], "meister");
+  const buero = await createFixture(["auftraege"], "buero");
   const werkstatt = await createFixture(["auftraege"], "werkstatt");
   const leser = await createFixture([], "readonly");
   const artikelId = "TEST-" + randomUUID();
@@ -257,9 +259,15 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
   expect(await sql`SELECT id FROM public.stock_movements WHERE tenant_id = ${mandant}
     AND inventory_item_id = ${artikelId} AND movement_type = 'count_correction'`).toHaveLength(0);
 
-  const geschlossen = await withSession(admin, () => schliesseLagerInventurAbAction(abschluss));
+  expect(await withSession(buero, () => schliesseLagerInventurAbAction(abschluss)))
+    .toEqual({ ok: false, error: "FORBIDDEN", message: LAGER_INVENTUR_COPY.abschlussRecht });
+  expect(await sql`SELECT status, abschluss_befehl_id FROM public.inventory_sessions
+    WHERE id = ${sessionId}::uuid AND tenant_id = ${mandant}`)
+    .toEqual([{ status: "offen", abschluss_befehl_id: null }]);
+
+  const geschlossen = await withSession(meister, () => schliesseLagerInventurAbAction(abschluss));
   if (!geschlossen.ok) throw Error("TEST_INVENTURABSCHLUSS_FEHLT");
-  expect(await withSession(admin, () => schliesseLagerInventurAbAction(abschluss))).toEqual(geschlossen);
+  expect(await withSession(meister, () => schliesseLagerInventurAbAction(abschluss))).toEqual(geschlossen);
   expect(await withSession(werkstatt, () => setzeLagerInventurGrundAction({ ...grund, befehlId: randomUUID() })))
     .toEqual({ ok: false, error: "CONFLICT", message: LAGER_INVENTUR_COPY.abgeschlossen });
   expect(await sql`SELECT quantity::float8 AS menge, geschaeftsgrund FROM public.stock_movements
@@ -272,10 +280,10 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
   }] });
   expect(await withSession(leser, () => leseLagerInventurOriginalAction(sessionId, "csv")))
     .toMatchObject({ ok: false, error: "FORBIDDEN" });
-  const original = await withSession(admin, () => leseLagerInventurOriginalAction(sessionId, "csv"));
+  const original = await withSession(meister, () => leseLagerInventurOriginalAction(sessionId, "csv"));
   if (!original.ok || Array.isArray(original.data)) throw Error("TEST_ORIGINAL_FEHLT");
   expect(original.data.dokumentId).toBe(geschlossen.data.csv.dokumentId);
-  const eingefroreneWerte = await withSession(admin, () => leseLagerInventurwerteAction(sessionId));
+  const eingefroreneWerte = await withSession(meister, () => leseLagerInventurwerteAction(sessionId));
   if (!eingefroreneWerte.ok) throw Error("TEST_INVENTURWERTE_FEHLEN");
   expect(eingefroreneWerte.data).toHaveLength(1);
   const [zaehlzeile] = eingefroreneWerte.data;
@@ -301,7 +309,7 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
   }
 
   const nachtrag = { sessionId: randomUUID(), ursprungId: sessionId, grund: "TEST neue Zählung" };
-  expect(await withSession(admin, () => starteLagerInventurNachtragAction(nachtrag))).toMatchObject({ ok: true });
+  expect(await withSession(meister, () => starteLagerInventurNachtragAction(nachtrag))).toMatchObject({ ok: true });
   expect(await withSession(admin, () => starteLagerInventurAction({
     ...start, ortIds: [zweiterOrtId, ort.id.toUpperCase()],
   }))).toEqual({ ok: true, data: sessionId });

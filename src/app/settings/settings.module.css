@@ -107,16 +107,6 @@
   margin: 0;
 }
 
-.dialogBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: var(--scrim);
-}
-
 .ownCode h2,
 .ownCode p { margin: 0; }
 .ownCode p { margin-top: var(--space-1); color: var(--text-muted); font-size: 12px; }

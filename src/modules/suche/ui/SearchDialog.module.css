@@ -1,4 +1,5 @@
 .backdrop {
+  composes: kr-schleier from global;
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -8,8 +9,9 @@
   justify-content: center;
   padding: clamp(4.5rem, 12vh, 7rem) 1rem 1rem;
   overflow-x: hidden;
-  background: rgb(17 35 58 / 48%);
-  backdrop-filter: blur(5px);
+  background: var(--kr-ebene-schleier);
+  backdrop-filter: var(--kr-ebene-schleier-filter);
+  -webkit-backdrop-filter: var(--kr-ebene-schleier-filter);
 }
 
 .dialog {

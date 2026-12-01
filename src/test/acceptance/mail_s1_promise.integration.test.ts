@@ -573,13 +573,17 @@ it('reads the actual station and authorized material value without cancelling th
       fachzeit:new Date(Date.now()-5000).toISOString(),mengenqualitaet:'exakt',movementType:'consumption',geschaeftsgrund:'verbrauch'}));
     if(!booked.ok)throw Error('TEST_S1_MATERIAL_NOT_BOOKED:'+booked.error);
     const authorization=await withSession(admin,()=>resolveAuthorization());
-    const restricted=await withSession(full,()=>resolveAuthorization());
-    if(!authorization.ok||!restricted.ok)throw Error('TEST_S1_STORNO_AUTH_REQUIRED');
+    const meister=await withSession(full,()=>resolveAuthorization());
+    const werkstatt=await createFixture(['mails','auftraege'],'werkstatt');
+    const restricted=await withSession(werkstatt,()=>resolveAuthorization());
+    if(!authorization.ok||!meister.ok||!restricted.ok)throw Error('TEST_S1_STORNO_AUTH_REQUIRED');
     const [order]=await sql`SELECT order_number,version FROM public.orders WHERE tenant_id=${tenant} AND id=${orderId}`;
     const snapshot=await leser.verbrauch(authorization.data,orderId);
     expect(snapshot).toMatchObject([{wertEur:'8.16',preisFehlt:false,vorlaeufig:false}]);
     const input={art:'storno' as const,orderId,customerId,sourceItemId:await originalFixture(customerId)};
     expect(await pruefeZusage(authorization.data,input)).toEqual({frei:false,grund:'storno',
+      text:MAIL_PROMISE_COPY.cancellation(),hinweis:MAIL_PROMISE_COPY.cancellationHint(order.order_number,'Fertig','8,16\u00a0€')});
+    expect(await pruefeZusage(meister.data,input)).toEqual({frei:false,grund:'storno',
       text:MAIL_PROMISE_COPY.cancellation(),hinweis:MAIL_PROMISE_COPY.cancellationHint(order.order_number,'Fertig','8,16\u00a0€')});
     expect(await pruefeZusage(restricted.data,input)).toEqual({frei:false,grund:'storno',
       text:MAIL_PROMISE_COPY.cancellation(),hinweis:MAIL_PROMISE_COPY.cancellationHint(order.order_number,'Fertig',null)});
