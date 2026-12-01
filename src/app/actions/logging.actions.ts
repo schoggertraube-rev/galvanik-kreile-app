@@ -5,13 +5,24 @@ import {readLoggingSettings} from '@/modules/fundament/server-public';
 import {readIntakeCapture,readDomainIntakeOriginals} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
-import {DEFAULT_PAGE_READ_SETTINGS,withPageReadBudget} from '@/db/readBudget';
+import {configurePageReadBudget,DEFAULT_PAGE_READ_SETTINGS,hasPageReadBudget,withPageReadBudget} from '@/db/readBudget';
 import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
 import {leseVorgangsakte} from '@/lib/server/vorgangsakteRead';
-import {readOfficeHomeModelAction} from '@/app/actions/orders.actions';
+import {readOfficeHomeModelAction,readPageReadSettingsAction} from '@/app/actions/orders.actions';
 import {z} from 'zod';
 
 const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
+
+function mitAktenLesefrist<T>(lesen:()=>Promise<T>):Promise<T>{
+ const geerbt=hasPageReadBudget();
+ return withPageReadBudget(async()=>{
+  if(!geerbt){
+   const einstellung=await readPageReadSettingsAction();
+   if(einstellung.code==='OK')configurePageReadBudget(einstellung.settings.queryTimeoutMs);
+  }
+  return lesen();
+ },DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+}
 
 export async function leseObjektVerlaufAction(input: unknown) {
  return observeAction('leseObjektVerlaufAction',subjectForAction('leseObjektVerlaufAction',input),async()=>{
@@ -19,7 +30,8 @@ export async function leseObjektVerlaufAction(input: unknown) {
   if(!bezug.success)return {code:'VALIDATION_ERROR' as const};
   const auth=await resolveAuthorization();
   if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
-  return withPageReadBudget(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+  try{return await mitAktenLesefrist(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture));}
+  catch{return {code:'SOURCE_INCOMPLETE' as const};}
  },readLoggingSettings);
 }
 
@@ -30,11 +42,11 @@ export async function leseVorgangsakteAction(input: unknown) {
   const auth=await resolveAuthorization();
   if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
   const {id}=bezug.data;
-  try{return await withPageReadBudget(()=>leseVorgangsakte(auth.data,id,{
+  try{return await mitAktenLesefrist(()=>leseVorgangsakte(auth.data,id,{
    verlauf:()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),
    originale:async()=>{const result=await readDomainIntakeOriginals('ORDER',id);return result.code==='OK'?{code:'OK',originale:result.originals}:{code:'SOURCE_INCOMPLETE'};},
    grund:async()=>{const tag=await readOfficeHomeModelAction();return 'dashboard'in tag?{code:'OK',grund:tag.dashboard.items.find(zeile=>zeile.field==='action'&&zeile.orderId===id)?.title??null}:{code:'SOURCE_INCOMPLETE'};},
-  }),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);}catch{return {code:'SOURCE_INCOMPLETE' as const};}
+  }));}catch{return {code:'SOURCE_INCOMPLETE' as const};}
  },readLoggingSettings);
 }
 
