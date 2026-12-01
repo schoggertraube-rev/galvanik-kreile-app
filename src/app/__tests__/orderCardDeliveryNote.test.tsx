@@ -19,6 +19,7 @@ const ports = vi.hoisted(() => ({
   shippingState: { storedTrackingNumber: null as string | null, expectedUpdatedAt: null as string | null, orderVersion: 1 },
   shippingPartition: null as string | null,
   pendingItem: vi.fn(),
+  deviceRead: vi.fn(),
   offlineEnabled: false,
   readPayment: vi.fn().mockResolvedValue({ code: "FORBIDDEN" }),
 }));
@@ -56,14 +57,17 @@ vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: vi
 vi.mock("@/lib/offline/pendingStore", () => ({ capturePendingItemFinished: ports.pendingItem }));
 vi.mock("@/lib/offline/devicePortRead", () => ({
   captureDeviceReadFence: vi.fn().mockResolvedValue(null),
+  readDevicePortResponse: ports.deviceRead,
   retainDevicePortResponse: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/offline/workshopRejectionContract", () => ({}));
 vi.mock("@/components/communication/CommunicationPanel", () => ({ CommunicationPanel: () => null }));
 vi.mock("@/modules/orders/public", () => ({
   ComplaintPanel: () => null,
-  OrderCardView: ({ state, actions }: { state: OrderCardState; actions: OrderCardActionPorts }) => state.kind === "data" && <>
+  OrderCardView: ({ state, actions, deviceInvoiceId }: { state: OrderCardState; actions: OrderCardActionPorts; deviceInvoiceId?: string }) => state.kind === "data" && <>
     <p>{actions.feedback.message}</p>
+    <p>{state.card.title}</p>
+    {deviceInvoiceId && <p>{deviceInvoiceId}</p>}
     <button onClick={() => void actions.onPrintDeliveryNote?.()}>Lieferschein drucken</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onChangeDueDate?.("2026-12-03", "TEST")}>Termin speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
@@ -110,6 +114,46 @@ afterEach(() => {
   delete state.authStatus;
   delete state.offlineScope;
   delete state.offlineLoginScope;
+});
+
+it("keeps the device order open after repeated failed reads and replaces it with the first fresh response", async () => {
+  ports.offlineEnabled = true;
+  document.cookie = `kreile_offline_cache_scope=${firstShippingLogin}; Path=/`;
+  const card = {
+    id: orderId, orderNumber: "TEST-1", title: "TEST Gerätestand", version: 1,
+    station: "angenommen", items: [],
+  };
+  let finishRead!: (result: unknown) => void;
+  ports.load.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }))
+    .mockResolvedValueOnce({ code: "UNAVAILABLE", message: "TEST Nicht erreichbar" })
+    .mockResolvedValueOnce({ code: "OK", data: { card: { ...card, title: "TEST Serverstand" }, evidence: [] } });
+  ports.readPayment.mockResolvedValueOnce({
+    code: "OK", data: { orderId, invoiceState: "issued", payment: { invoiceId: "TEST-PDF" } },
+  });
+  ports.deviceRead.mockResolvedValueOnce({
+    code: "OK", value: {
+      port: "order.u2", sourceLoginScope: firstShippingLogin,
+      serverReadAt: "2026-11-30T16:00:00Z", data: { card }, response: {},
+    },
+  });
+  try {
+    render(<OrderCardAppAdapter orderId={orderId} />);
+    expect(await screen.findByText("TEST Gerätestand")).toBeInTheDocument();
+    expect(await screen.findByText("TEST-PDF")).toBeInTheDocument();
+    vi.useFakeTimers();
+    await act(async () => {
+      finishRead({ code: "UNAVAILABLE", message: "TEST Nicht erreichbar" });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText("TEST Gerätestand")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByText("TEST Serverstand")).toBeInTheDocument();
+    expect(screen.queryByText("TEST Gerätestand")).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(ports.load).toHaveBeenCalledTimes(3);
+  } finally {
+    document.cookie = "kreile_offline_cache_scope=; Path=/; Max-Age=0";
+  }
 });
 it.each([
   "Firmendaten fehlen. Trag sie in den Einstellungen ein.",
