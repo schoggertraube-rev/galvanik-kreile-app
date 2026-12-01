@@ -41,12 +41,13 @@ describe('Vorgangsakte', () => {
     });
   });
 
-  it.each([true, false])('liefert belegte Unterlagen und beachtet das Preisrecht (%s)', async geldrecht => {
-    leser.rechte.mockImplementation((_auth, bereich) => bereich === (geldrecht ? 'preise' : 'buchhaltung'));
-    const leserecht = { ...auth, permissions: geldrecht ? ['perm_view_prices'] : [] } as AuthorizationSnapshot;
+  it.each([[true, null], [false, 'buchhaltung'], [true, 'zahlungen'], [true, 'buchhaltung']] as const)('Rechnungsbelege: Preisrecht %s, Geldbereich %s', async (preise, geldbereich) => {
+    const geldrecht = preise && geldbereich !== null;
+    leser.rechte.mockImplementation((_auth, bereich) => (preise && bereich === 'preise') || bereich === geldbereich);
+    const leserecht = { ...auth, permissions: preise ? ['perm_view_prices'] : [] } as AuthorizationSnapshot;
     leser.auftrag.mockResolvedValue({ code: 'OK', data: {
       customerName: 'TEST Kundin', orderNumber: 'TEST-A1', items: [{ name: 'TEST Teil', extraWork: [] }],
-      commercialQuote: geldrecht ? { quoteId: 'TEST-KV-ID', quoteNumber: 'TEST-KV-NR' } : undefined,
+      commercialQuote: preise ? { quoteId: 'TEST-KV-ID', quoteNumber: 'TEST-KV-NR' } : undefined,
     } });
     leser.rechnungen.mockResolvedValue([{ invoice_id: 'TEST-RE-ID', invoice_number: 'TEST-RE-NR', tenant_id: auth.tenantId, integrity_ok: true, current_status: 'cancelled' }]);
     leser.stornobelege.mockResolvedValue([{ invoice_id: 'TEST-RE-ID' }]);
@@ -67,21 +68,20 @@ describe('Vorgangsakte', () => {
     const akte = await leseVorgangsakte(leserecht, id, ports);
     if (akte.code !== 'OK' || !akte.unterlagen) throw Error(`TEST Akte: ${akte.code}`);
     expect(akte.kopf?.satz).toContain('Lagerort TEST Regal');
-    expect(akte.unterlagen.map(verweis => verweis.art)).toEqual(geldrecht
-      ? ['auftrag', 'kv', 'rechnung', 'storno', 'foto', 'foto', 'original']
-      : ['auftrag', 'foto', 'foto', 'original']);
+    expect(akte.unterlagen.map(verweis => verweis.art)).toEqual([
+      'auftrag', ...(preise ? ['kv'] : []), ...(geldrecht ? ['rechnung', 'storno'] : []), 'foto', 'foto', 'original',
+    ]);
     expect(akte.unterlagen.find(verweis => verweis.art === 'storno')).toEqual(geldrecht
       ? expect.objectContaining({ zusatz: 'TEST-STORNO-NR', ziel: { typ: 'storno', id: 'TEST-RE-ID' } }) : undefined);
+    expect(leser.rechnungen).toHaveBeenCalledTimes(geldrecht ? 1 : 0);
     expect(leser.stornobelege).toHaveBeenCalledTimes(geldrecht ? 1 : 0);
     expect(akte.unterlagen.filter(verweis => verweis.art === 'foto').map(verweis => verweis.ziel)).toEqual([
       { typ: 'ORDER_STATION_ATTACHMENT', id: 'TEST-FOTO-1' }, { typ: 'ORDER_INTAKE_ATTACHMENT', id: 'TEST-FOTO-2' },
     ]);
-
     leser.fotos.mockRejectedValueOnce(Error('TEST Fotoleser'));
     const rest = await leseVorgangsakte(leserecht, id, ports);
     expect(rest).toMatchObject({ code: 'OK', quellenFehlen: ['Fotos'] });
     expect(rest.unterlagen?.map(verweis => verweis.art)).not.toContain('foto');
-
     if (geldrecht) {
       leser.stornobelege.mockResolvedValueOnce([]);
       const ohneStorno = await leseVorgangsakte(leserecht, id, ports);

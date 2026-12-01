@@ -39,7 +39,7 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
     leser.verlauf(), leseAktenFotos(auth, id),
     leser.originale().catch(() => ({ code: 'SOURCE_INCOMPLETE' as const })),
     leser.grund().catch(() => ({ code: 'SOURCE_INCOMPLETE' as const })),
-    canReadInvoices(auth)
+    canReadInvoices(auth) && (hasAuthorizationArea(auth, 'zahlungen') || hasAuthorizationArea(auth, 'buchhaltung'))
       ? withPrivilegedTenantTransaction(auth, tx => readCreateInvoiceReceipts(tx, { orderId: id }))
         .then(daten => ({ code: 'OK' as const, daten }))
         .catch(() => ({ code: 'SOURCE_INCOMPLETE' as const }))
