@@ -356,7 +356,7 @@ export function OrderCardView({
     {next ? <KartenBlock><NaechsteAktion titel={next.title} aktionen={<Button art={actions.freeze.visible ? "erledigen" : "primaer"} icon={next.icon} text={next.text} disabled={serverBusy||!next.enabled} aria-busy={commandBusy} onClick={next.onClick} />} /></KartenBlock> : null}
     <KartenBlock label="Teile" rechts={<Button art="leise" icon="plus" text="Teil hinzufügen" aria-busy={commandBusy} disabled={!contentEnabled || card.items.length >= 20} onClick={() => contentEnabled ? setItemOpen("new") : unavailable(actions.content?.reason)} />}>
       <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} fotoBusy={serverBusy} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
-        {actions.itemStatus?.visible && <Button
+        {actions.itemStatus && (actions.itemStatus.visible || item.finished) && <Button
           art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? undefined : "fertig"}
           label={`Teil ${item.finished ? "wieder öffnen" : "fertig melden"}`} aria-busy={commandBusy}
           disabled={serverBusy || !actions.onToggleItemFinished || !actions.itemStatus.enabled || current >= 2}

@@ -1292,7 +1292,8 @@ export function OrderCardAppAdapter({
       const request = requests.current[orderId]?.[key];
       if(!request||!releaseRejectedWorkshopRequest(offlineScope,proof.entry,proof.result.rejectionReceipt,{[key]:request.clientEventId},key))return;
       forgetRequest(key, proof.entry.input.clientEventId);
-      const message = proof.result.rejectionReceipt.rejection === 'CONFLICT' && typeof proof.result.message === 'string'
+      const message = proof.entry.command === 'item.finished' && proof.entry.input.finished
+        && proof.result.rejectionReceipt.rejection === 'CONFLICT' && typeof proof.result.message === 'string'
         ? proof.result.message
         : OFFLINE_RECONCILIATION_COPY.reason;
       setFeedback({kind:'conflict',message});
@@ -1303,7 +1304,7 @@ export function OrderCardAppAdapter({
     return()=>{active=false;window.removeEventListener('kreile-workshop-acknowledged',acknowledged);window.removeEventListener('kreile-workshop-rejected',rejected);};
   },[offlineScope,orderId,load,success,authStatus,forgetRequest]);
   const onToggleItemFinished = useCallback(async (itemId: string, finished: boolean) => {
-    if (snapshot?.card.station !== "galvanik") return;
+    if (!snapshot || (finished && snapshot.card.station !== "galvanik")) return;
     setFeedback({ kind: "submitting", message: finished ? "Teil wird fertig gemeldet." : "Teil wird wieder geöffnet." });
     const key = `item:${itemId}:${finished}`;
     const request = requestId(key, snapshot.card.version);

@@ -24,7 +24,7 @@ import { fertigtermin } from "@/modules/orders/public";
 import { hatArbeitszeitAuftragInTransaction, leseBuendelLaufTeile, leseOffeneLaeufe, mehrarbeitStand, schlageLaeufeVor } from "@/modules/orders/server-public";
 import { bookLaufZeit, bookWorkTime, leseArbeitszeitZumAuftrag, readWorkMinutes } from "@/modules/werkstatt/server-public";
 import { KALENDER_COPY } from "@/ui/kalenderCopy";
-import { ORDER_BUENDEL_LAUF_COPY, ORDER_CONTENT_COPY, ORDER_SCRAP_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
+import { ORDER_BUENDEL_LAUF_COPY, ORDER_CONTENT_COPY, ORDER_ITEM_COMPLETION_COPY, ORDER_SCRAP_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
 import { INVOICE_SCRAP_COPY } from "@/ui/accountingCopy";
 import { WORK_TIME_COPY } from "@/ui/werkstattCopy";
 
@@ -704,7 +704,7 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     WHERE tenant_id = ${mandant} AND id = ${werkstatt.actorId}::uuid`;
   const [schalter] = await sql<{ enabled: boolean }[]>`SELECT enabled FROM public.feature_flags WHERE id = 'p3_werkstatt'`;
   if (!schalter) throw Error("TEST_WERKSTATT_SCHALTER_FEHLT");
-  const { starteBuendelLaufAction, beendeBuendelLaufAction } = await import("@/app/actions/orders.actions");
+  const { starteBuendelLaufAction, beendeBuendelLaufAction, transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
   const itemIds = [erster.items[0].id, zweiter.items[0].id];
   const start = { oberflaeche: "verchromen", itemIds, clientEventId: randomUUID() } as const;
   const offeneLaeufe = () => withPrivilegedTenantTransaction({ tenantId: mandant }, tx => leseOffeneLaeufe(tx, mandant));
@@ -747,6 +747,20 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     expect(await teilstand()).toEqual(vorher);
     expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
 
+    const uebergabe = (orderId: string) => withSession(full, () => transitionWareneingangToGalvanikAction({
+      orderId, expectedVersion: 1, clientEventId: randomUUID(),
+    }));
+    expect(await uebergabe(erster.orderId)).toMatchObject({ code: "OK" });
+    const vorAbschlussversuch = await teilstand();
+    expect(await withSession(werkstatt, () => beendeBuendelLaufAction(ende))).toEqual({
+      code: "CONFLICT",
+      message: ORDER_ITEM_COMPLETION_COPY.notInGalvanik("TEST TEST Lauf zweiter Auftrag Teil"),
+    });
+    expect(await zeilen()).toEqual([]);
+    expect(await teilstand()).toEqual(vorAbschlussversuch);
+    expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
+
+    expect(await uebergabe(zweiter.orderId)).toMatchObject({ code: "OK" });
     const komplett = await withSession(werkstatt, () => beendeBuendelLaufAction(ende));
     expect(komplett).toMatchObject({ code: "OK", quittung: { fertigMeldenVorschlag: [erster.orderId, zweiter.orderId] } });
     expect(await withSession(werkstatt, () => beendeBuendelLaufAction(ende))).toEqual(komplett);
