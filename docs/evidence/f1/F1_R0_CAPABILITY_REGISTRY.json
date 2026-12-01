@@ -71,6 +71,16 @@
       "open_reason": "A-25 S38b authenticated Home read with unchanged response and a throttled Takt catch-up after a successful full read. Exact native route and role acceptance pending."
     },
     {
+      "stable_id": "api.read.customers",
+      "kind": "API_ROUTE",
+      "entry_point": "src/app/api/lesen/kunden/route.ts",
+      "route": "/api/lesen/kunden",
+      "visible": false,
+      "reachable": true,
+      "classification": "PENDING_CONTRACT",
+      "open_reason": "TEMPO-T5 authenticated customer list read uses the existing customer-area authorization and response. Native route acceptance pending."
+    },
+    {
       "stable_id": "page.root",
       "kind": "PAGE_ROUTE",
       "entry_point": "src/app/page.tsx",
@@ -398,7 +408,6 @@
         "createCustomerAction",
         "readCustomerCreateReceiptAction",
         "getCustomerSummaryAction",
-        "getCustomersDb",
         "getCustomerByIdDb",
         "createCustomerDb",
         "updateCustomerDb",

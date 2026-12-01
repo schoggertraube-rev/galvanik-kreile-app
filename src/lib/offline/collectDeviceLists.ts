@@ -1,14 +1,14 @@
 import type {getOrdersDb,getLiveOrderCardAction} from '@/app/actions/orders.actions';
-import type {getCustomersDb,getCustomerSummaryAction} from '@/app/actions/customers.actions';
+import type {CustomersListRead} from '@/lib/server/customersListRead';
+import type {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import type {DeviceOrderCardData,PendingDeviceRead} from './pendingStore';
 import type {CollectedDeviceReads,DeviceReadFence} from './devicePortRead';
 type Orders=Awaited<ReturnType<typeof getOrdersDb>>;
-type Customers=Awaited<ReturnType<typeof getCustomersDb>>;
 export function deviceOrderCardData({card,handoverConsequences,pickupAppointment,customerInformed,manualShipping,printQueue}:DeviceOrderCardData):DeviceOrderCardData{
  return {card,handoverConsequences,pickupAppointment,customerInformed,manualShipping,printQueue};
 }
 export type DeviceOrderReadPorts={list:()=>Promise<Orders>;read:(id:string)=>ReturnType<typeof getLiveOrderCardAction>;currentScope:()=>string|null};
-export type DeviceCustomerReadPorts={list:()=>Promise<Customers>;read:(id:string)=>ReturnType<typeof getCustomerSummaryAction>;currentScope:()=>string|null};
+export type DeviceCustomerReadPorts={list:()=>Promise<CustomersListRead>;read:(id:string)=>ReturnType<typeof getCustomerSummaryAction>;currentScope:()=>string|null};
 function identity(fence:DeviceReadFence,source:{serverReadAt?:string;cacheLoginScope?:string}){
  if(!source.serverReadAt||!source.cacheLoginScope||!Number.isFinite(Date.parse(source.serverReadAt)))return 'SOURCE_INCOMPLETE' as const;
  return source.cacheLoginScope===fence.loginScope?'OK' as const:'STALE' as const;

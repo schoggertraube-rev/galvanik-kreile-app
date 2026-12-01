@@ -14,6 +14,9 @@ vi.mock("@/db", () => ({ db }));
 vi.mock("@/db/schema", () => ({ customers: {} }));
 vi.mock("drizzle-orm", () => ({ and: vi.fn(), eq: vi.fn(), ilike: vi.fn(), or: vi.fn(), sql: vi.fn() }));
 vi.mock("@/lib/server/authHelper", () => ({ checkAppAuth }));
+vi.mock("@/lib/server/customerSummaryRead", () => ({ readCustomerSummary: vi.fn(), readCustomerListSignals: vi.fn() }));
+vi.mock("@/modules/eingang/server-public", () => ({ openIntakePredicate: vi.fn() }));
+vi.mock("@/modules/fundament/server-public", () => ({ readBetriebsruheInTransaction: vi.fn(), readLoggingSettings: vi.fn(), readPageReadSettings: vi.fn() }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization,
   hasAuthorizationArea,
@@ -47,13 +50,15 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
       data: { tenantId: "synthetic-tenant", role: "meister", areas: ["auftraege"] },
     });
     hasAuthorizationArea.mockReturnValue(false);
-    const { getCustomersDb } = await import("@/app/actions/customers.actions");
+    const { GET } = await import("@/app/api/lesen/kunden/route");
+    const response = await GET();
+    expect(response.status).toBe(403);
 
-    await expect(getCustomersDb()).resolves.toEqual({
+    expect(await response.json()).toEqual({
       ok: false,
       error: "FORBIDDEN",
       message: "Kundenstamm ist für diesen Login nicht freigegeben.",
-      serverReadAt:expect.any(String),cacheLoginScope:undefined,
+      serverReadAt: expect.any(String),
     });
     expect(hasAuthorizationArea).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: "synthetic-tenant" }),
@@ -88,7 +93,7 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
     for (const body of actionBodies) {
       expect(body).not.toMatch(/db|checkAppAuth|resolveAuthorization|Date|Math|import|revalidate|console/);
     }
-    expect(repository).toContain("getCustomersDb");
+    expect(repository).toContain("fetchCustomersList");
     expect(repository).toContain("getCustomerByIdDb");
     expect(repository).toContain("searchCustomersDb");
     expect(repository).not.toContain("createCustomerDb");

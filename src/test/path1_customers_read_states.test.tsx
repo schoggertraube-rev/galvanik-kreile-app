@@ -14,8 +14,9 @@ const ports = vi.hoisted(() => ({
   canAction: vi.fn(),offline24h:false,offlineScope:null as string|null,readDevice:vi.fn(),retainDevice:vi.fn(),
 }));
 
+vi.mock("@/lib/offline/customersListClient", () => ({ fetchCustomersList: ports.getCustomersDb }));
 vi.mock("@/app/actions/customers.actions", () => ({
-  getCustomersDb: ports.getCustomersDb, getCustomerSummaryAction: ports.getCustomerSummary,
+  getCustomerSummaryAction: ports.getCustomerSummary,
   readCustomerAddressAction: vi.fn(), saveCustomerAgreementAction: vi.fn(),
   revokeCustomerAgreementAction: vi.fn(), updateCustomerAction: vi.fn(),
 }));
@@ -180,10 +181,14 @@ describe("CustomersAppAdapter", () => {
   });
   it("shows loading until the customer read has settled", () => {
     ports.getCustomersDb.mockReturnValue(new Promise(() => undefined));
-    render(<CustomersAppAdapter />);
+    const { unmount } = render(<CustomersAppAdapter />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Kunden werden geladen.");
     expect(screen.queryByText("Keine Kunden.")).not.toBeInTheDocument();
+    const signal = ports.getCustomersDb.mock.calls[0][0] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   it("shows an empty list only after a successful empty read", async () => {

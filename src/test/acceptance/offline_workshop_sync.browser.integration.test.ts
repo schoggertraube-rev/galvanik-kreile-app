@@ -17,7 +17,8 @@ import {getIntakeMessagesAction,finishIntakeUseAction,saveIntakeNoteAction,saveG
 import {importOutlookMailAction} from '@/app/actions/communications.actions';
 import {installMailProvider} from '../../../e2e/ablauf/mailProvider';
 import {getTodayDeviceAction} from '@/app/actions/today.actions';
-import {getCustomerSummaryAction,getCustomersDb} from '@/app/actions/customers.actions';
+import {getCustomersDb} from '@/lib/server/customersListRead';
+import {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import {createQuoteAction,readQuoteAction,listOpenQuotesAction,changeQuoteLifecycleAction,convertQuoteToOrderAction} from '@/app/actions/quotes.actions';
 import {offlinePartition} from '@/lib/server/offlinePartition';
 

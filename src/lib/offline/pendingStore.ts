@@ -1,7 +1,8 @@
 
 import {reportProtocolClientError} from '@/modules/logging/public';
 import {OFFLINE_CLOCK_TOLERANCE_MS} from '@/lib/domain/offlineOriginal';
-import type {CustomerListResponse,getCustomerSummaryAction} from '@/app/actions/customers.actions';
+import type {CustomerListResponse} from '@/lib/server/customersListRead';
+import type {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import type {ActionResult} from '@/lib/server/authHelper';
 import {canonicalJson} from '@/lib/domain/canonicalJson';
 import {isWorkshopRejectionReceipt,type WorkshopRejectionReceipt} from './workshopRejectionContract';

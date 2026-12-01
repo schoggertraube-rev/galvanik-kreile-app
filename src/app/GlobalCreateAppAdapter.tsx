@@ -9,7 +9,8 @@ import { logoutWithReadCleanup, PENDING_QUOTE_KEY, PENDING_QUOTE_CONVERSION_KEY 
 import {saveIntakeTaskAction,completeIntakeTaskAction,getIntakeTaskAction,createCustomerForIntakeAction,getIntakeAssignmentAction,assignIntakeCustomerAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
 import type {TaskPorts,AssignmentPorts} from '@/modules/eingang/public';
 import {fuehreEingangVorschlagAusAction,leseEingangVorschlagAction} from "@/app/actions/eingang.actions";
-import { createCustomerAction, getCustomersDb, readCustomerCreateReceiptAction, readCustomerAddressAction } from "@/app/actions/customers.actions";
+import { fetchCustomersList } from "@/lib/offline/customersListClient";
+import { createCustomerAction, readCustomerCreateReceiptAction, readCustomerAddressAction } from "@/app/actions/customers.actions";
 import { erfasseAuftragAusEingangAction, getIntakeDraftsAction, saveIntakeDraftAction, discardIntakeDraftAction, createIntakeContinuationAction, getIntakePendingScopeAction, saveIntakeNoteAction, recognizeIntakeNoteAction, prepareIntakeFileAction, finishIntakeFileAction, getIntakeCaptureAction, saveIntakeDeviceRequestAction, discardIntakeCaptureAction } from "@/app/actions/eingang.actions";
 import {getOrderIntakeSuggestionsAction,getGoodsReceiptsAction,saveGoodsReceiptAction,openIntakeOriginalAction,confirmIntakeOriginalAction,retryIntakeRecognitionAction} from "@/app/actions/eingang.actions";
 import { readOnsiteQuoteProgressAction, receiveOnsiteQuoteAction, prepareQuoteFromIntakeAction, changeQuoteLifecycleAction, convertQuoteToOrderAction, createQuoteAction, listOpenQuotesAction, readQuoteAction, readQuoteCreateReceiptAction, readQuoteConversionReceiptAction, readQuoteUpdateReceiptAction, updateQuoteAction } from "@/app/actions/quotes.actions";
@@ -229,7 +230,7 @@ export function GlobalCreateAppAdapter() {
         resumeQuoteId,
         resumeQuoteConversionId,
         listCustomers: async () => {
-          const result = await getCustomersDb();
+          const result = await fetchCustomersList().catch(() => ({ ok: false as const, error: "DB_ERROR" as const }));
           if (!result.ok) {
             return {
               code: result.error === "UNAUTHORIZED" || result.error === "FORBIDDEN" ? "DENIED" as const : "UNAVAILABLE" as const,
@@ -373,7 +374,7 @@ export function GlobalCreateAppAdapter() {
             return order ? { code: "OK", context: { customerId: order.customerId, label: `${order.reference} · ${order.customerName}` } }
               : { code: "NOT_FOUND", message: "Auftrag des geöffneten Kontexts wurde nicht gefunden." };
           }
-          const result = await getCustomersDb();
+          const result = await fetchCustomersList().catch(() => ({ ok: false as const, error: "DB_ERROR" as const }));
           if (!result.ok) return { code: "UNAVAILABLE", message: "Kundenkontext konnte nicht sicher gelesen werden." };
           const customer = result.data.find(entry => entry.id === overlay.id.split("#")[0]);
           return customer ? { code: "OK", context: { customerId: customer.id, label: customer.name } }

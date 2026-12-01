@@ -198,7 +198,7 @@ it('malformed legacy customer lookups return validation instead of a thrown rend
 });
 
 it('supplier operational visibility uses the same customer boundary in list, search and direct readers',async()=>{
- const {createCustomerAction,getCustomersDb,searchCustomersDb,getCustomerByIdDb,getCustomerSummaryAction}=await import('@/app/actions/customers.actions');
+ const {createCustomerAction,searchCustomersDb,getCustomerByIdDb,getCustomerSummaryAction}=await import('@/app/actions/customers.actions');
  const name='TEST Lieferant Grenze '+randomUUID();
  const created=await withSession(full,()=>createCustomerAction({clientEventId:randomUUID(),customerType:'lieferant',companyName:name}));
  expect(created,JSON.stringify(created)).toMatchObject({code:'OK'});if(created.code!=='OK')throw Error('SUPPLIER_CREATE:'+created.code);
@@ -209,9 +209,10 @@ it('supplier operational visibility uses the same customer boundary in list, sea
  expect(await withSession(operational,()=>searchCustomersDb(name))).toMatchObject({ok:true,data:expect.arrayContaining([expect.objectContaining({id:customerId,type:'lieferant'})])});
  expect(await withSession(operational,()=>getCustomerByIdDb(customerId))).toMatchObject({ok:true,data:{id:customerId,type:'lieferant'}});
  expect(await withSession(operational,()=>getCustomerSummaryAction({customerId}))).toMatchObject({code:'OK'});
- const list=await withSession(operational,()=>getCustomersDb());
- expect(list.ok).toBe(true);if(!list.ok)throw Error('SUPPLIER_LIST:'+list.error);
- expect(list.data.some(customer=>customer.id===customerId)).toBe(true);
+ const {GET}=await import('@/app/api/lesen/kunden/route');
+ const response=await withSession(operational,GET);
+ expect(response.status).toBe(200);
+ expect(await response.json()).toMatchObject({ok:true,data:expect.arrayContaining([expect.objectContaining({id:customerId})])});
  const noCustomers=await createFixture(['auftraege']);
  expect(await withSession(noCustomers,()=>searchCustomersDb(name))).toMatchObject({ok:false,error:'FORBIDDEN'});
  expect(await withSession(noCustomers,()=>getCustomerByIdDb(customerId))).toMatchObject({ok:false,error:'FORBIDDEN'});

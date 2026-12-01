@@ -544,6 +544,19 @@ function validNamedServerFacadeReader(file, source, facadePath, readerName) {
 }
 
 export function allowedServerFacadeConsumer(file, source) {
+  if (file === 'src/lib/server/customersListRead.ts') {
+    const tree = todayReadCompositionTree(file, source);
+    const imports = tree?.statements.filter(statement => ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&
+      (resolveSpec(file, statement.moduleSpecifier.text) ?? '').endsWith('/server-public'));
+    const permitted = new Map([['@/modules/eingang/server-public', 'openIntakePredicate'],
+      ['@/modules/fundament/server-public', 'readBetriebsruheInTransaction']]);
+    return imports?.length === permitted.size && imports.every(statement => {
+      const clause = statement.importClause, bindings = clause?.namedBindings;
+      return clause && !clause.name && !clause.isTypeOnly && bindings && ts.isNamedImports(bindings) && bindings.elements.length === 1 &&
+        !bindings.elements[0].isTypeOnly &&
+        (bindings.elements[0].propertyName ?? bindings.elements[0].name).text === permitted.get(statement.moduleSpecifier.text);
+    }) && new Set(imports.map(statement => statement.moduleSpecifier.text)).size === permitted.size;
+  }
   if(file===TODAY_PROJECTOR_FILE)return validTodayProjectorComposition(source);
   if(file===TODAY_TAG_COMPOSITION_FILE)return validTodayTagComposition(source);
   if(file==='src/lib/server/weekPlanPort.ts')return validNamedServerFacadeReader(
