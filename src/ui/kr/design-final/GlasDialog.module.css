@@ -14,6 +14,7 @@
   border: var(--r53-form-modal-border);
   border-radius: var(--r53-form-modal-radius);
   box-shadow: var(--r53-form-modal-shadow);
+  -webkit-backdrop-filter: var(--r53-form-modal-filter);
   backdrop-filter: var(--r53-form-modal-filter);
   overflow: hidden;
 }
@@ -31,10 +32,11 @@
 
 .dialog::backdrop {
   background: var(--r53-form-modal-backdrop);
+  -webkit-backdrop-filter: var(--r53-form-modal-backdrop-filter);
   backdrop-filter: var(--r53-form-modal-backdrop-filter);
 }
 
-.dialog[data-r53-form="dock"]::backdrop { background: transparent; backdrop-filter: none; }
+.dialog[data-r53-form="dock"]::backdrop { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .dialog[data-r53-form="dock"] .inhalt { padding: 0; }
 .dialog[data-r53-form="dock"] .kopf { display: contents; }
 .dialog[data-r53-form="dock"] .schliessen {
@@ -65,6 +67,7 @@
   position: absolute;
   inset: 0;
   background: var(--r53-form-modal-backdrop);
+  -webkit-backdrop-filter: var(--r53-form-modal-backdrop-filter);
   backdrop-filter: var(--r53-form-modal-backdrop-filter);
   pointer-events: auto;
 }
@@ -117,7 +120,27 @@
   inline-size: var(--r53-form-zahl-width);
   max-block-size: var(--r53-form-zahl-height);
   border-bottom-color: var(--r53-form-zahl-bodenkante);
+  -webkit-backdrop-filter: var(--r53-form-zahl-filter);
   backdrop-filter: var(--r53-form-zahl-filter);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .dialog::backdrop, .seitenhintergrund {
+    background: var(--kr-ebene-schleier-ohne-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dialog::backdrop, .seitenhintergrund {
+    background: var(--kr-ebene-schleier-ruhig);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dialog:not([data-r53-form="dock"]) {
+    background: var(--kr-ebene-flaeche-ruhig);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .dialog[data-r53-form="zahlwahl"] .schliessen {
