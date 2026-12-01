@@ -96,7 +96,7 @@ describe("order content command", () => {
       role: "werkstatt", displayName: "TEST Werkstatt", areas: ["auftraege"],
     };
     const laufExecute = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "TEST-order-1", version: 2 }]);
+      .mockResolvedValueOnce([{ id: "TEST-order-1", version: 2, station: "galvanik" }]);
     const laufTransaktion = { execute: laufExecute } as unknown as PrivilegedTenantTransaction;
     await expect(setOrderItemFinishedInTransaction(laufTransaktion, auth, {
       orderId: "TEST-order-1", itemId, expectedVersion: 1, clientEventId, finished: true,
@@ -104,5 +104,21 @@ describe("order content command", () => {
     expect(laufExecute).toHaveBeenCalledTimes(3);
     expect(resolveAuthorization).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("names the locked item and leaves a queued completion outside Galvanik unbooked", async () => {
+    resolveAuthorization.mockResolvedValue({ ok: true, data: {
+      userId: actor, tenantId: KREILE_TENANT_SLUG, permissions: ["perm_op_status"], active: true,
+      role: "werkstatt", displayName: "TEST Werkstatt", areas: ["auftraege"],
+    } });
+    execute.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "TEST-order-1", version: 2, station: "angenommen" }])
+      .mockResolvedValueOnce([{ name: "TEST Halter", current_station_id: "angenommen" }]);
+
+    await expect(setOrderItemFinished({
+      orderId: "TEST-order-1", itemId, expectedVersion: 1, clientEventId, finished: true,
+      offlineOriginal: { actorId: actor, clientEventId, deviceCapturedAt: "2026-12-01T05:00:00Z" },
+    })).resolves.toEqual({ code: "CONFLICT", message: "Teil TEST Halter ist nicht in der Galvanik." });
+    expect(execute).toHaveBeenCalledTimes(4);
   });
 });
