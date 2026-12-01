@@ -87,7 +87,8 @@ type Snapshot = {
 };
 type OnlineOrderRead=Awaited<ReturnType<typeof getLiveOrderCardAction>>;
 type SavedOrderRead=Extract<PendingDeviceRead,{port:'order.u2'}>;
-type LoadedOrderState=OrderCardState & {device?:{scope:string;read:SavedOrderRead}};
+type LoadedOrderState=OrderCardState & {device?:{scope:string;read:SavedOrderRead;invoiceId?:string}};
+type DeviceCardSync = { active: () => boolean; showingDevice: boolean };
 type ManualShippingPort = NonNullable<OrderCardActionPorts["manualShipping"]>;
 type PendingManualShipment = {
   key: string;
@@ -113,6 +114,7 @@ class OrderCardLoadError extends Error {
 
 const ORDER_CARD_RESPONSE_TIMEOUT_MS = 10_000;
 const ORDER_CARD_RECONCILIATION_RETRY_MS = 1_000;
+const ORDER_CARD_RECONCILIATION_MAX_RETRY_MS = 30_000;
 class OrderCardResponseTimeout extends Error {}
 
 type ConfirmedCardRequest = { key: string; clientEventId: string };
@@ -402,9 +404,10 @@ export function OrderCardAppAdapter({
   const labelPrintInFlight = useRef(false);
   const deliveryNoteInFlight = useRef(false);
   const load = useCallback(
-    async (preserve = false, onLateRead?: () => void, active?:()=>boolean): Promise<Snapshot | null> => {
+    async (preserve = false, onLateRead?: () => void, sync?: DeviceCardSync): Promise<Snapshot | null> => {
       if (!preserve) setState({ kind: "loading" });
       if (!preserve) setFeedback({ kind: "idle", message: "" });
+      const active = () => sync?.active() !== false;
       try {
         const readFence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
         const online=()=>invokeOrderCardLoadStep(
@@ -417,27 +420,48 @@ export function OrderCardAppAdapter({
           const found=await readDevicePortResponse(offlineScope,offline24h,{port:'order.u2',objectId:orderId});
           return found.code==='OK'&&found.value.port==='order.u2'&&canUseSavedOrder(found.value)?{code:'DEVICE',read:found.value}:null;
         };
+        let paymentRead: ReturnType<typeof getOrderPaymentStateAction> | undefined;
+        const readPayment = () => paymentRead ??= invokeOrderCardLoadStep(
+          "ORDER_CARD_PAYMENT_ACTION_FAILED",
+          () => getOrderPaymentStateAction({ orderId }),
+          onLateRead,
+        );
+        const readDeviceInvoice = () => {
+          if (!mayReadPrices || !readServerReachability()) return;
+          void readPayment().then(result => {
+            if (!active() || !sync?.showingDevice) return;
+            const invoiceId = result.code === "OK" && result.data.orderId === orderId && result.data.invoiceState === "issued"
+              ? result.data.payment?.invoiceId ?? undefined : undefined;
+            setState(current => current.kind === "data" && current.card.id === orderId && current.device
+              ? { ...current, device: { ...current.device, invoiceId } } : current);
+          }, () => {});
+        };
+        if (sync?.showingDevice) readDeviceInvoice();
         const showDevice=(saved:OnlineOrderRead|Awaited<ReturnType<typeof device>>)=>{
-          if(saved?.code!=='DEVICE'||!offlineScope||active?.()===false)return;
+          if(saved?.code!=='DEVICE'||!offlineScope||!sync||!active()||sync.showingDevice)return;
           const card=saved.read.data?.card;
           if(!card||!canUseSavedOrder(saved.read))return;
+          sync.showingDevice = true;
           setSnapshot(null);
           setState({
             kind:'data',
             card:mapCard(card,[],{kind:'unavailable',message:''},[],null),
             device:{scope:offlineScope,read:saved.read},
           });
+          readDeviceInvoice();
         };
         const {value:result}=await readDeviceFirst<OnlineOrderRead|Awaited<ReturnType<typeof device>>>(
-          online,device,Boolean(active&&!preserve&&offline24h&&offlineScope&&mayReadOrder),showDevice,
+          online,device,Boolean(sync&&!preserve&&offline24h&&offlineScope&&mayReadOrder),showDevice,
         );
-        if(active?.()===false)return null;
+        if(!active())return null;
         if(!result)throw new OrderCardLoadError('ORDER_CARD_ACTION_FAILED');
         if(result.code==='DEVICE'){
           showDevice(result);
           return null;
         }
         if (result.code !== "OK") {
+          if (sync?.showingDevice && result.code === "UNAVAILABLE") return null;
+          if (sync) sync.showingDevice = false;
           setSnapshot(null);
           setState(failure(result));
           return null;
@@ -454,20 +478,23 @@ export function OrderCardAppAdapter({
             getExtraWorkMasterDataAction,
             onLateRead,
           ),
-          invokeOrderCardLoadStep(
-            "ORDER_CARD_PAYMENT_ACTION_FAILED",
-            () => getOrderPaymentStateAction({ orderId }),
-            onLateRead,
-          ),
+          readPayment(),
           invokeOrderCardLoadStep(
             "ORDER_CARD_CATALOG_ACTION_FAILED",
             getActiveCatalogAction,
             onLateRead,
           ),
         ]);
-        if(active?.()===false)return null;
+        if(!active())return null;
+        if (sync?.showingDevice && paymentResult.code === "UNAVAILABLE") return null;
+        if (sync?.showingDevice && paymentResult.code === "UNAUTHENTICATED") {
+          sync.showingDevice = false;
+          setState(failure(paymentResult));
+          return null;
+        }
         const context = paymentContext(paymentResult, card);
         if ("conflict" in context) {
+          if (sync?.showingDevice) return null;
           setSnapshot(null);
           setState({ kind: "conflict", message: context.conflict });
           return null;
@@ -478,6 +505,7 @@ export function OrderCardAppAdapter({
           payment: paymentResult.code === "OK" ? paymentResult.data : null,
           catalog: catalogResult.code === "OK" ? catalogResult.services : [],
         };
+        if (sync) sync.showingDevice = false;
         setSnapshot(next);
         setState({
           kind: "data",
@@ -485,12 +513,12 @@ export function OrderCardAppAdapter({
         });
         return next;
       } catch (error) {
-        if(active?.()===false)return null;
+        if(!active())return null;
         const code = error instanceof OrderCardLoadError
           ? error.code
           : "ORDER_CARD_LOAD_UNEXPECTED";
         console.error("[ORDER_CARD_LOAD_ERROR]", { code, orderId });
-        if (preserve) return null;
+        if (preserve || sync?.showingDevice) return null;
         setSnapshot(null);
         setState({
           kind: "error",
@@ -499,24 +527,29 @@ export function OrderCardAppAdapter({
         return null;
       }
     },
-    [orderId,offline24h,offlineScope,mayReadOrder,canUseSavedOrder],
+    [orderId,offline24h,offlineScope,mayReadOrder,mayReadPrices,canUseSavedOrder],
   );
   useEffect(() => {
-    let active=true;
-    const timer = window.setTimeout(() => void load(false,undefined,()=>active), 0);
-    return () => { active=false;window.clearTimeout(timer); };
+    let active = true;
+    let reading = false;
+    let timer: number | undefined;
+    let retryDelay = ORDER_CARD_RECONCILIATION_RETRY_MS;
+    const sync: DeviceCardSync = { active: () => active, showingDevice: false };
+    const refresh = async (initial: boolean) => {
+      if (!active || reading || (!initial && (!sync.showingDevice || !readServerReachability()))) return;
+      window.clearTimeout(timer);
+      reading = true;
+      await load(!initial, undefined, sync);
+      reading = false;
+      if (!active || !sync.showingDevice || !readServerReachability()) return;
+      timer = window.setTimeout(() => void refresh(false), retryDelay);
+      retryDelay = Math.min(retryDelay * 2, ORDER_CARD_RECONCILIATION_MAX_RETRY_MS);
+    };
+    const unsubscribe = subscribeServerReachability(() => void refresh(false));
+    timer = window.setTimeout(() => void refresh(true), 0);
+    return () => { active = false; window.clearTimeout(timer); unsubscribe(); };
   }, [load]);
-  const showingDevice=Boolean(savedRead);
-  useEffect(()=>{
-    if(!showingDevice||readServerReachability())return;
-    let active=true;
-    const unsubscribe=subscribeServerReachability(()=>{
-      if(!readServerReachability())return;
-      unsubscribe();
-      void load(true,undefined,()=>active);
-    });
-    return ()=>{active=false;unsubscribe();};
-  },[showingDevice,load]);
+  const showingDevice = Boolean(savedRead);
   const interruption = useRef<{
     pending: boolean;
     reloading: boolean;
@@ -1496,6 +1529,7 @@ export function OrderCardAppAdapter({
   return <>
     <OrderCardView
       standVom={savedRead?.serverReadAt}
+      deviceInvoiceId={mayReadPrices ? state.device?.invoiceId : undefined}
       initialPhotosOpen={initialFocus==='photos'}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
       photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}

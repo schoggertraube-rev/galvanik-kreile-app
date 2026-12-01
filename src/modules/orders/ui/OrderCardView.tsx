@@ -173,6 +173,7 @@ export function OrderCardView({
   complaintsPanel,
   agreementMessage,
   standVom,
+  deviceInvoiceId,
   onOpenCustomer,
   onClose,
 }: {
@@ -186,6 +187,7 @@ export function OrderCardView({
   complaintsPanel?: ReactNode;
   agreementMessage?: string | null;
   standVom?: string;
+  deviceInvoiceId?: string;
   onOpenCustomer: (id: string) => void;
   onClose: () => void;
 }) {
@@ -229,6 +231,7 @@ export function OrderCardView({
     ? actions.feedback
     : null;
   const payment = card.payment.kind === "available" ? card.payment.value : null;
+  const invoiceId = serverBusy ? deviceInvoiceId : payment?.invoiceState === "issued" ? payment.invoiceId : null;
   if (paymentOpen && !actions.payment.visible && payment?.status === "bezahlt") {
     setPaymentOpen(false);
     setPaymentMethod("");
@@ -264,8 +267,8 @@ export function OrderCardView({
     else void actions.onIssueInvoice();
   };
   const openInvoicePdf = () => {
-    if (!payment?.invoiceId) return;
-    window.open(`/api/invoices/${payment.invoiceId}/pdf?disposition=inline`, "_blank", "noopener,noreferrer");
+    if (!invoiceId) return;
+    window.open(`/api/invoices/${invoiceId}/pdf?disposition=inline`, "_blank", "noopener,noreferrer");
   };
 
   const invokeStation = (station: (typeof STATIONS)[number]) => {
@@ -292,7 +295,7 @@ export function OrderCardView({
   if (actions.handoff.visible && actions.handoff.enabled) quickActions.push({ key: "handoff", text: "Galvanik", icon: "droplet", primaer: true, busy:commandBusy, onClick: () => void actions.onHandoff() });
   if (actions.freeze.visible && (actions.freeze.enabled||serverBusy)) quickActions.push({ key: "freeze", text: "Fertig", icon: "checkc", erledigen: true, busy:commandBusy, onClick: () => void actions.onFreeze() });
   if (actions.invoice.visible && actions.invoice.enabled) quickActions.push({ key: "invoice", text: "Rechnung", icon: "receipt", busy:commandBusy, onClick: requestInvoice });
-  if (payment?.invoiceState === "issued" && payment.invoiceId) quickActions.push({ key: "invoice-pdf", text: "PDF öffnen", icon: "file", onClick: openInvoicePdf });
+  if (invoiceId) quickActions.push({ key: "invoice-pdf", text: "PDF öffnen", icon: "file", onClick: openInvoicePdf });
   if (actions.payment.visible && actions.payment.enabled) quickActions.push({ key: "payment", text: "Zahlung", icon: "card", busy:commandBusy, onClick: () => setPaymentOpen(true) });
   if (actions.goodsOut.visible && actions.goodsOut.enabled) quickActions.push({ key: "goods", text: "Ware raus", icon: "truck", primaer: true, busy:commandBusy, onClick: openGoodsOut });
   if (device === "desktop" && actions.label.visible && actions.label.enabled) quickActions.push({ key: "label", text: "Laufzettel drucken", icon: "file", busy:commandBusy, onClick: () => void actions.onPrintLabel() });
@@ -373,7 +376,12 @@ export function OrderCardView({
       </div>
       {agreementMessage ? <Hinweis ton="ok">{agreementMessage}</Hinweis> : null}
     </KartenBlock> : null}
-    {serverBusy ? null : card.payment.kind === "available" ? <KartenBlock label="Rechnung"><Fakten zeilen={[{ k: "Zahlungsmodus", v: payment ? paymentModeLabel(payment.mode) : "Nicht belegt" }, { k: "Rechnung", v: payment?.invoiceState === "issued" ? payment.invoiceNumber ?? payment.status ?? "ausgestellt" : "noch nicht ausgestellt" }, { k: payment?.status === "bezahlt" ? "Bezahlt" : payment?.status === "teilbezahlt" ? "Noch offen" : "Offen", v: money(payment?.openAmountCents ?? null), warn: Boolean(payment?.openAmountCents) }]} />{payment?.invoiceState === "issued" && payment.invoiceId ? <><Button art="sekundaer" icon="file" text="Rechnungs-PDF öffnen" onClick={openInvoicePdf} /><Hinweis ton="warn">{E_INVOICE_COPY.printNotice}</Hinweis></> : null}</KartenBlock> : <KartenBlock label="Rechnung"><Zustand art={card.payment.kind === "restricted" ? "gesperrt" : "fehler"} text={card.payment.message} /></KartenBlock>}
+    {(!serverBusy || invoiceId) && <KartenBlock label="Rechnung">
+      {!serverBusy && (card.payment.kind === "available"
+        ? <Fakten zeilen={[{ k: "Zahlungsmodus", v: payment ? paymentModeLabel(payment.mode) : "Nicht belegt" }, { k: "Rechnung", v: payment?.invoiceState === "issued" ? payment.invoiceNumber ?? payment.status ?? "ausgestellt" : "noch nicht ausgestellt" }, { k: payment?.status === "bezahlt" ? "Bezahlt" : payment?.status === "teilbezahlt" ? "Noch offen" : "Offen", v: money(payment?.openAmountCents ?? null), warn: Boolean(payment?.openAmountCents) }]} />
+        : <Zustand art={card.payment.kind === "restricted" ? "gesperrt" : "fehler"} text={card.payment.message} />)}
+      {invoiceId ? <><Button art="sekundaer" icon="file" text="Rechnungs-PDF öffnen" onClick={openInvoicePdf} /><Hinweis ton="warn">{E_INVOICE_COPY.printNotice}</Hinweis></> : null}
+    </KartenBlock>}
     {!serverBusy && actions.freeze.visible && !actions.freeze.enabled && actions.freeze.reason?.includes("Stundensatz") ? <Hinweis ton="warn">{actions.freeze.reason} <a href={`/settings?returnTo=${encodeURIComponent(`/orders/${card.id}`)}#extra-work-rate`}>Stundensatz jetzt einrichten</a>.</Hinweis> : null}
     {!responsibilityFeedback&&actions.feedback.kind !== "idle" ? (actions.feedback.kind === "submitting"||actions.feedback.kind === "pending") ? <Zustand art="laedt" text={actions.feedback.message} /> : <Hinweis ton={actions.feedback.kind === "success" ? "ok" : "warn"}>{actions.feedback.message}{(actions.feedback.kind === "error" || actions.feedback.kind === "conflict") && actions.feedback.correction && actions.onCorrectInvoiceSource ? <Button art="sekundaer" icon="edit" text={actions.feedback.correction.label} onClick={actions.onCorrectInvoiceSource} /> : null}{actions.feedback.kind === "conflict" ? <Button art="sekundaer" icon="refresh" text="Neu laden" onClick={() => void actions.onReload()} /> : null}</Hinweis> : null}
     {card.invoiceMailWaiting?<Hinweis icon="mail"><span role="status" data-spec-id="auftrag.rechnungsmail-wartet">{card.invoiceMailWaiting}</span></Hinweis>:null}

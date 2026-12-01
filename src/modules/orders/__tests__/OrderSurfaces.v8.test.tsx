@@ -125,10 +125,12 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(screen.getByText('TEST no invoice original created')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'TEST correct issuer field'}));expect(correct).toHaveBeenCalledOnce();
   });
-  it('S54o C12 keeps the real original PDF control and places the approved paper notice beside it',()=>{
+  it.each([false, true])('keeps the original PDF control and paper notice (Gerätestand %s)', device => {
     const open=vi.spyOn(window,'open').mockImplementation(()=>null);
     try{
-      render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{kind:'data',card:{...card,payment:{kind:'available',value:{mode:'rechnung',invoiceState:'issued',invoiceId:'TEST-hybrid-original',invoiceNumber:'R-2026-0001',status:'offen',openAmountCents:11900,goodsOutAllowed:false,paymentEvent:null,goodsOut:null}}}}}/>);
+      const invoiceId = 'TEST-hybrid-original';
+      const payment = device ? card.payment : {kind:'available' as const,value:{mode:'rechnung' as const,invoiceState:'issued' as const,invoiceId,invoiceNumber:'R-2026-0001',status:'offen' as const,openAmountCents:11900,goodsOutAllowed:false,paymentEvent:null,goodsOut:null}};
+      render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{kind:'data',card:{...card,payment}}} standVom={device ? '2026-11-30T16:00:00Z' : undefined} deviceInvoiceId={device ? invoiceId : undefined}/>);
       expect(screen.getByText('Ausdruck ist für Firmenkunden keine gültige Rechnung · per Mail senden')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button',{name:'Rechnungs-PDF öffnen'}));
       expect(open).toHaveBeenCalledWith('/api/invoices/TEST-hybrid-original/pdf?disposition=inline','_blank','noopener,noreferrer');
