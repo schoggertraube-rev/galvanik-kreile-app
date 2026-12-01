@@ -3,7 +3,7 @@ import { assertPageReadBudgetActive } from '@/db/readBudget';
 import { hasAuthorizationArea, type AuthorizationSnapshot } from '@/lib/server/authorization';
 import { readOrderEvidenceBatch } from '@/lib/server/evidenceRead';
 import { readLiveOrderCard } from '@/lib/server/orderCardRead';
-import { readCreateInvoiceReceipts } from '@/lib/server/commands/immutableInvoiceCommand';
+import { mapInvoiceCancellationReceipt, readCancellationInvoiceReceipts, readCreateInvoiceReceipts } from '@/lib/server/commands/immutableInvoiceCommand';
 import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
 import { readQuoteGoodsSummaries } from '@/lib/server/quoteGoodsContextPort';
 import { formatEuro } from '@/lib/domain/formatEuro';
@@ -59,7 +59,14 @@ export async function leseVorgangsakte(auth: AuthorizationSnapshot, id: string, 
     for (const { invoice_id, invoice_number, current_status } of rechnungen.daten) {
       unterlagen.push({ art: 'rechnung', id: invoice_id, titel: AKTE_COPY.rechnungsbeleg, zusatz: invoice_number, ziel: { typ: 'rechnung', id: invoice_id } });
       if (current_status === 'cancelled') {
-        unterlagen.push({ art: 'storno', id: invoice_id, titel: AKTE_COPY.storno, zusatz: invoice_number, ziel: { typ: 'storno', id: invoice_id } });
+        const nummer = await withPrivilegedTenantTransaction(auth, async tx => {
+          const belege = await readCancellationInvoiceReceipts(tx, { invoiceId: invoice_id });
+          if (belege.length !== 1 || belege[0].invoice_id !== invoice_id) return undefined;
+          return mapInvoiceCancellationReceipt(belege[0], auth.tenantId, belege[0].actor_id).cancellationNumber;
+        }).catch(() => undefined);
+        assertPageReadBudgetActive();
+        if (nummer) unterlagen.push({ art: 'storno', id: invoice_id, titel: AKTE_COPY.storno, zusatz: nummer, ziel: { typ: 'storno', id: invoice_id } });
+        else if (!quellenFehlen.includes(AKTE_COPY.rechnungen)) quellenFehlen.push(AKTE_COPY.rechnungen);
       }
     }
   }
