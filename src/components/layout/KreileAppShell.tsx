@@ -13,6 +13,7 @@ import {
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import { sessionLayoutDevice } from '@/lib/auth/sessionInactivity';
 import { useSessionInactivity } from '@/lib/auth/useSessionInactivity';
+import { formatiereBetriebsdatum } from '@/lib/domain/workingDays';
 import { SessionWarningBanner } from "./SessionWarningBanner";
 import { EntityOverlayStack } from "./EntityOverlayStack";
 import { GlobalSearch } from "./GlobalSearch";
@@ -39,6 +40,15 @@ const readServerDevice = (): Geraet => "desktop";
 const readNavigationRail = () => window.innerWidth >= 1024;
 const readServerNavigationRail = () => true;
 
+function subscribeBetriebsdatum(onChange: () => void) {
+  const timer = window.setInterval(onChange, 60_000);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
+
 function areaForPath(pathname: string): Bereich {
   return NAVIGATION.find(entry=>entry.pfad!==null&&pathname.startsWith(entry.pfad))?.id
     ?? NAVIGATION.find(entry=>entry.pfad===null)!.id;
@@ -46,16 +56,7 @@ function areaForPath(pathname: string): Bereich {
 
 const ROUTES: Record<Bereich,string> = Object.fromEntries(NAVIGATION.map(entry=>[entry.id,entry.route])) as Record<Bereich,string>;
 
-function berlinDate() {
-  return new Intl.DateTimeFormat("de-DE", {
-    timeZone: "Europe/Berlin",
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-  }).format(new Date());
-}
-
-export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyle=false }: { children: React.ReactNode; globalCreate?: React.ReactNode;loginHandle?:string;vorfinalStyle?:boolean }) {
+export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyle=false,betriebsdatum }: { children: React.ReactNode; globalCreate?: React.ReactNode;loginHandle?:string;vorfinalStyle?:boolean;betriebsdatum:string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -63,6 +64,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const { hasArea, hasPermission } = permissions;
   const device = useSyncExternalStore(subscribeDevice, readDevice, readServerDevice);
   const navigationRail = useSyncExternalStore(subscribeDevice, readNavigationRail, readServerNavigationRail);
+  const aktuellesBetriebsdatum = useSyncExternalStore(subscribeBetriebsdatum, formatiereBetriebsdatum, () => betriebsdatum);
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreMenu, setMoreMenu] = useState<{oeffner?: HTMLButtonElement} | null>(null);
   const loginOnly = pathname === "/start" || pathname === "/login";
@@ -171,7 +173,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           navigationsleiste={navigationRail}
           aktiv={areaForPath(pathname)}
           kuerzel={permissions.initials || "K"}
-          datum={berlinDate()}
+          datum={aktuellesBetriebsdatum}
           ausgeblendet={hidden}
           suche={canUseShell ? <SuchKopf onOeffnen={() => setSearchOpen(true)} /> : <span />}
           neuigkeiten={news}
