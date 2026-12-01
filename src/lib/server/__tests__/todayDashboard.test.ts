@@ -9,15 +9,17 @@ import { classifyMoneyForToday, classifyOrderForToday, defaultTodayLayout, deriv
 vi.mock('@/db', () => ({ db: {} }));
 
 const TODAY = "2026-10-28";
+const TEST_TERMIN_KALENDER = { betriebsruhe: new Set<string>(), versandpufferArbeitstage: 2, knappAbArbeitstagen: 2 };
 
-function order(overrides: Partial<Parameters<typeof classifyOrderForToday>[0]> = {}) {
-  return {
+function order(overrides: Partial<Omit<Parameters<typeof classifyOrderForToday>[0], 'terminStand'>> = {}) {
+  const facts = {
     dueDate: `${TODAY}T00:00:00.000Z`,
     risk: "green",
     station: "fertig",
     status: "fertig",
     ...overrides,
   };
+  return { ...facts, terminStand: fertigtermin({ dueDate: facts.dueDate.slice(0, 10), handoverMode: 'pickup' }, TEST_TERMIN_KALENDER, TODAY) };
 }
 
 describe("classifyOrderForToday", () => {
@@ -34,6 +36,14 @@ describe("classifyOrderForToday", () => {
     expect(deriveOperationalOrderGuidance({ ...auftrag, terminStand: abholung }, heute)?.primaryActionLabel)
       .not.toBe('Fertig melden');
     expect(deriveOperationalOrderGuidance({ ...auftrag, risk: 'unknown', terminStand: null }, dueDate)).toBeNull();
+  });
+
+  it('zeigt bei einem fertig gemeldeten Versandauftrag den Verzug aus dem Betriebskalender', () => {
+    const heute = '2026-11-26';
+    const dueDate = '2026-11-27';
+    const terminStand = fertigtermin({ dueDate, handoverMode: 'shipping' }, TEST_TERMIN_KALENDER, heute);
+    expect(deriveOperationalOrderGuidance({ ...order({ dueDate }), terminStand }, heute))
+      .toMatchObject({ reason: 'finished_overdue', primaryActionLabel: 'Ware raus', dueDate: terminStand?.fertigtermin });
   });
 
   it("shows only a finished order due today in Heute fällig", () => {
@@ -142,7 +152,14 @@ it('SA correction never puts personal ownership above actual urgency or an earli
 
 // Explicit synthetic U2 read boundaries for the pure, production-used projection.
 describe('S05 evidenced challenges',()=>{
- const card=(id:string,number:string,due:string,finished=false):{orderId:string;version:number;read:U2Read}=>({orderId:id,version:1,read:{code:'OK',zustand:'work',farbe:'succ',erstblick:[{key:'auftrag.lage',werte:{station:'galvanik',nummer:number}},{key:'auftrag.termin',werte:{datum:due}},{key:'auftrag.teile',werte:{teile:[{fertig:finished}]}}],hauptaktion:null,weitere:null,gesperrt:[],datenluecken:[],quelle:{}} satisfies U2Read});
+ const card=(id:string,number:string,due:string,finished=false):Parameters<typeof projectTodayChallenges>[0][number]=>({orderId:id,version:1,terminStand:fertigtermin({dueDate:due,handoverMode:'pickup'},TEST_TERMIN_KALENDER,'2026-11-12'),read:{code:'OK',zustand:'work',farbe:'succ',erstblick:[{key:'auftrag.lage',werte:{station:'galvanik',nummer:number}},{key:'auftrag.termin',werte:{datum:due}},{key:'auftrag.teile',werte:{teile:[{fertig:finished}]}}],hauptaktion:null,weitere:null,gesperrt:[],datenluecken:[],quelle:{}} satisfies U2Read});
+ it('uses the production date from the shared calendar for a shipping challenge',()=>{
+  const row=card('TEST-shipping','A-001','2026-11-13');
+  row.terminStand=fertigtermin({dueDate:'2026-11-13',handoverMode:'shipping'},TEST_TERMIN_KALENDER,'2026-11-12');
+  expect(projectTodayChallenges([row],[],'2026-11-12').groups).toMatchObject([{dueDate:row.terminStand?.fertigtermin}]);
+  row.terminStand=null;
+  expect(projectTodayChallenges([row],[],'2026-11-12')).toEqual({groups:[],missing:['CHALLENGE_ORDER_FACTS:TEST-shipping']});
+ });
  it('keeps future ordinary work and missing prices out of challenges',()=>{
   const row=card('TEST-future','A-002','2026-11-17');row.read.datenluecken=['PRICES_SOURCE'];
   expect(projectTodayChallenges([row],[],'2026-11-12').groups).toEqual([]);

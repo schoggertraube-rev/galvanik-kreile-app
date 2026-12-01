@@ -12,7 +12,7 @@ export type { OperationalOrder, OperationalOrderItem } from "@/lib/types/operati
 
 export async function getOperationalOrders(
   authorization: Pick<AuthorizationSnapshot,'tenantId'>,
-  projection: {purpose:'today'} | undefined,
+  projection: Parameters<typeof readTenantOperationalOrders>[2],
   readTerminEinstellungen: TerminEinstellungenLeser,
 ): Promise<OperationalOrder[]> {
   return readTenantOperationalOrders(authorization,readTerminEinstellungen,projection);

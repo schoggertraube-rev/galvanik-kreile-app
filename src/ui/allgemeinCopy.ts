@@ -112,6 +112,7 @@ export const DIALOG_LOAD_COPY={unavailable:'Der Dialog hat sich nicht geladen �
 /** PLAN_LADEZEIT E3: only stale model facts use these refresh messages. */
 export const TODAY_MODEL_COPY={homeTitle:'Der Tag',cardRefreshing:'Diese Karte holt sich gerade den neuesten Stand.',reload:'Jetzt laden',mainRefreshing:'Ich hole gerade den neuesten Stand – dein nächster Schritt erscheint gleich.',preparedStand:(time:string)=>`Stand ${time}`,partUnavailable:(block:string)=>`${block} lädt gerade nicht – tippe zum Neuladen`,rebuildButton:'Startseite neu aufbauen',rebuildRunning:'Ich baue die Startseite gerade neu auf – das dauert ein paar Sekunden.',rebuildDone:'Die Startseite ist neu aufgebaut.'} as const;
 export const TODAY_PLAN_COPY={title:'Tagesplan',period:'Zeitraum',today:'Heute',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen'} as const;
+export const TODAY_ORDER_TERM_COPY={needsAction:'Fertigtermin braucht Handlung',finishedOverdue:'Fertigtermin überschritten · fertig zur Übergabe'} as const;
 export const TODAY_INVOICE_COPY={
  title:'Offene Rechnungen',
  count:(count:number)=>count===1?'1 offener Posten':`${count} offene Posten`,

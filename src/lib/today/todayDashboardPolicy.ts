@@ -1,5 +1,6 @@
 import type {U2Read,U2Action} from '@/lib/domain/u2ReadContract';
 import type { AppRole } from "@/lib/auth/authorizationContract";
+import type { fertigtermin } from '@/modules/orders/public';
 
 const TERMINAL_ORDER_STATES = new Set(["abgeholt", "versendet", "raus", "storniert", "cancelled", "canceled", "completed", "done", "erledigt"]);
 
@@ -192,6 +193,7 @@ export function defaultTodayLayout(role: AppRole, allowed: ReadonlySet<TodayLayo
 
 type TodayOrder = {
   dueDate: string;
+  terminStand: ReturnType<typeof fertigtermin>;
   risk: string;
   station: string;
   status: string;
@@ -230,7 +232,7 @@ export function deriveOrderGuidance(order: TodayOrder, today: string): TodayOrde
 
   const dueDate = order.dueDate.slice(0, 10);
   const dueToday = dueDate === today;
-  const overdue = Boolean(dueDate) && dueDate < today;
+  const overdue = order.terminStand?.stufe === 'ueberfaellig';
   const finished = station === "fertig" || status === "fertig";
   const risky = ["red", "blocked", "orange", "yellow"].includes(order.risk.trim().toLowerCase());
 
@@ -282,7 +284,7 @@ export type TodayChallengeReason={textKey:'day.challenge_late'|'day.challenge_de
 export type TodayChallenge={key:string;orderId:string|null;orderNumber:string|null;quoteId?:string;quoteNumber?:string|null;rank:number;dueDate:string|null;reasons:TodayChallengeReason[];action:U2Action|null};
 /** S05: only evidenced lateness/debt here, never a guessed capacity conflict.
  * Inputs are the same qualified U2 cards and already rights-filtered invoices. */
-export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;version:number;read:U2Read}>,invoices:ReadonlyArray<{id:string;orderId:string|null;number:string;dueDate:string;amountCents:number|string|null;amount:string|null}>,today:string,quotes:ReadonlyArray<{quoteId:string;version:number;read:U2Read;facts:Readonly<Record<string,unknown>>;validUntil:string|null}>=[]){
+export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;version:number;read:U2Read;terminStand:TodayOrder['terminStand']}>,invoices:ReadonlyArray<{id:string;orderId:string|null;number:string;dueDate:string;amountCents:number|string|null;amount:string|null}>,today:string,quotes:ReadonlyArray<{quoteId:string;version:number;read:U2Read;facts:Readonly<Record<string,unknown>>;validUntil:string|null}>=[]){
  const groups=new Map<string,TodayChallenge>(),missing:string[]=[];
  const cards=new Map(orderRows.map(row=>[row.orderId,row]));
  const add=(input:{orderId:string|null;orderNumber:string|null;rank:number;dueDate:string;action:U2Action|null;reason:TodayChallengeReason})=>{
@@ -297,11 +299,11 @@ export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;v
   if(typeof station!=='string'||typeof number!=='string'){missing.push('CHALLENGE_ORDER_IDENTITY:'+row.orderId);continue;}
   if(['complaint','work_update','term_update'].includes(row.read.zustand??''))missing.push('CHALLENGE_REASON_BINDING:'+row.orderId);
   if(!['angenommen','wareneingang','galvanik'].includes(station))continue;
-  const rawDue=field('auftrag.termin')?.datum,parts=field('auftrag.teile')?.teile;
-  if(typeof rawDue!=='string'||!parseDateKey(rawDue.slice(0,10))||!Array.isArray(parts)||!parts.length||parts.some(part=>!part||typeof part!=='object'||typeof (part as Record<string,unknown>).fertig!=='boolean')){missing.push('CHALLENGE_ORDER_FACTS:'+row.orderId);continue;}
-  const dueDate=rawDue.slice(0,10),allDone=parts.every(part=>(part as Record<string,unknown>).fertig===true);
+  const dueDate=row.terminStand?.fertigtermin,parts=field('auftrag.teile')?.teile;
+  if(!dueDate||!parseDateKey(dueDate)||!Array.isArray(parts)||!parts.length||parts.some(part=>!part||typeof part!=='object'||typeof (part as Record<string,unknown>).fertig!=='boolean')){missing.push('CHALLENGE_ORDER_FACTS:'+row.orderId);continue;}
+  const allDone=parts.every(part=>(part as Record<string,unknown>).fertig===true);
   if(!allDone)missing.push('CHALLENGE_PLANNING_SOURCE:'+row.orderId);
-  if(dueDate>=today||allDone)continue;
+  if(row.terminStand?.stufe!=='ueberfaellig'||allDone)continue;
   add({orderId:row.orderId,orderNumber:number,rank:15,dueDate,action:row.read.hauptaktion,reason:{textKey:'day.challenge_late',werte:{date:dueDate},sourceId:row.orderId}});
  }
  for(const invoice of invoices){
