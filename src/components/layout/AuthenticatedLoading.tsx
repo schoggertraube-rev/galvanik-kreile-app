@@ -1,5 +1,5 @@
 import { Zustand } from "@/modules/fundament/public";
 
-export default function AppLoading() {
+export function AuthenticatedLoading() {
   return <Zustand art="laedt" />;
 }

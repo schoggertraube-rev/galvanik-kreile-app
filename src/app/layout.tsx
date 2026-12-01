@@ -41,7 +41,7 @@ import { getAuthBootstrapAction } from "@/app/actions/auth.actions";
 import { GlobalCreateAppAdapter } from "./GlobalCreateAppAdapter";
 import {withPageReadBudget} from '@/db/readBudget';
 import {DEFAULT_PAGE_READ_SETTINGS} from '@/db/readBudget';
-import AppLoading from "./loading";
+import { AuthenticatedLoading } from "@/components/layout/AuthenticatedLoading";
 
 export default async function RootLayout({
   children,
@@ -79,7 +79,7 @@ export default async function RootLayout({
               <DiagnosticsProvider>
                 <FeatureFlagProvider offline24hEnabled={authState.status === 'authenticated' && authState.user.offline24h === true}>
                   <KreileAppShell vorfinalStyle={rootStyle.enabled} loginHandle={authState.status==='authenticated'?authState.user.loginHandle:undefined} globalCreate={<GlobalCreateAppAdapter />}>
-                    {authState.status==='authenticated'?<Suspense fallback={<AppLoading />}>{children}</Suspense>:children}
+                    {authState.status==='authenticated'?<Suspense fallback={<AuthenticatedLoading />}>{children}</Suspense>:children}
                   </KreileAppShell>
                 </FeatureFlagProvider>
                 {isAdmin && <DiagnosticsWidget />}
