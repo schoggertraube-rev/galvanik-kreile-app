@@ -35,7 +35,6 @@ const erfassungMustNotImport = [
 
 // H16c Bestand: Jede Datei ist einzeln gebunden; diese Listen duerfen nur schrumpfen.
 const h16SilentErrorBaselineFiles = [
-  "src/app/finanzen/FinanzenDashboardClient.tsx", // H16c Bestand: leerer catch.
   "src/components/layout/SessionWarningBanner.tsx", // H16c Bestand: leerer catch.
   "src/hooks/useAutosaveDraft.ts", // H16c Bestand: leere catch-Fallbacks.
   "src/lib/diagnostics/DiagnosticsContext.tsx", // H16c Bestand: leere catch-Fallbacks.
@@ -59,14 +58,8 @@ const h16PlaceholderTextBaselineFiles = [
   "src/app/actions/customers.actions.ts", // H16c Bestand: Demo-Datenquellenname.
   "src/app/baeder/BaederDashboardClient.tsx", // H16c Bestand: Demo-Text.
   "src/app/betrieb-kvp/BetriebKvpClient.tsx", // H16c Bestand: Mock-/Demo-Text.
-  "src/app/buchhaltung/BuchhaltungCockpitClient.tsx", // H16c Bestand: Demo-Text.
-  "src/app/finanzen/FinanzenDashboardClient.tsx", // H16c Bestand: Demo-Text.
   "src/app/layout.tsx", // H16c Bestand: historische mock-Stylesheet-Pfade.
-  "src/components/admin/AdminDashboard.tsx", // H16c Bestand: Demo-Text.
-  "src/components/admin/DataImportCenter.tsx", // H16c Bestand: Demo-Text.
-  "src/components/buchhaltung/BelegUploadOverlay.tsx", // H16c Bestand: Demo-Text.
   "src/components/kommunikation/ContextAnalysisOverlay.tsx", // H16c Bestand: Mock-/Demo-Text.
-  "src/lib/buchhaltung/stufe2/mocks.ts", // H16c Bestand: Mock-Text.
   "src/lib/demoDataGenerator.ts", // H16c Bestand: Demo-Text.
   "src/lib/server/orderIntakeRead.ts", // H16c Bestand: Demo-Datenquellenname.
   "src/lib/validation/orderSchema.ts", // H16c Bestand: Mock-Datenquellenname.
