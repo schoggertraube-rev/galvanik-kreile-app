@@ -153,6 +153,17 @@ export function workingDaysBetween(from: string, to: string, betriebsruhe: Ruhet
   return total;
 }
 
+const betriebsdatumFormat = new Intl.DateTimeFormat("de-DE", {
+  timeZone: "Europe/Berlin",
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+});
+
+export function formatiereBetriebsdatum(now = new Date()): string {
+  return betriebsdatumFormat.format(now);
+}
+
 export function berlinCalendarDay(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("de-DE", {
     timeZone: "Europe/Berlin",

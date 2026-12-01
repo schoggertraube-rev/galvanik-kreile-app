@@ -42,13 +42,7 @@ import { GlobalCreateAppAdapter } from "./GlobalCreateAppAdapter";
 import {withPageReadBudget} from '@/db/readBudget';
 import {DEFAULT_PAGE_READ_SETTINGS} from '@/db/readBudget';
 import {PAGE_READ_COPY} from '@/ui/situationCatalog';
-
-const betriebsdatumFormat = new Intl.DateTimeFormat("de-DE", {
-  timeZone: "Europe/Berlin",
-  weekday: "short",
-  day: "2-digit",
-  month: "2-digit",
-});
+import {formatiereBetriebsdatum} from '@/lib/domain/workingDays';
 
 export default async function RootLayout({
   children,
@@ -56,7 +50,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const authState = await withPageReadBudget(getAuthBootstrapAction,DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
-  const betriebsdatum = betriebsdatumFormat.format(new Date());
+  const betriebsdatum = formatiereBetriebsdatum();
   const rootStyle=readRootStyle(authState.status,authState.status==='authenticated'?authState.user.packageSwitches:undefined);
   const isAdmin =
     authState.status === "authenticated" &&

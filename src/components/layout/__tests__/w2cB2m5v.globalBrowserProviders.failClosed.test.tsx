@@ -204,10 +204,26 @@ it("übernimmt beim Laden von Dein Tag das Betriebsdatum über Mitternacht", () 
     const onRecoverableError = vi.fn();
     const view = render(shell, { container, hydrate: true, onRecoverableError });
     expect(onRecoverableError).not.toHaveBeenCalled();
-    expect(container.querySelector(".kr-datum")?.textContent).toBe(datum);
+    expect(container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
     view.unmount();
   } finally {
     container.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("aktualisiert das Betriebsdatum in der geöffneten Hülle nach Mitternacht", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("innerWidth", 1440);
+  let view: ReturnType<typeof renderShell> | undefined;
+  try {
+    vi.setSystemTime(new Date("2026-11-30T22:59:59Z"));
+    view = renderShell("/");
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Mo., 30.11.");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
+  } finally {
+    view?.unmount();
     vi.useRealTimers();
   }
 });
