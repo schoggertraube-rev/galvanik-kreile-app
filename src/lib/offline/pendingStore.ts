@@ -7,7 +7,8 @@ import {canonicalJson} from '@/lib/domain/canonicalJson';
 import {isWorkshopRejectionReceipt,type WorkshopRejectionReceipt} from './workshopRejectionContract';
 import {hasCacheScopeMarker,readCacheScopeMarker} from './cacheScopeMarker';
 import type {IntakeFileContext,IntakeOriginalTakeover} from '@/modules/eingang/public';
-import type {setOrderItemFinishedAction,changeOrderItemExtraWorkAction,OrderResponse} from '@/app/actions/orders.actions';
+import type {getLiveOrderCardAction,setOrderItemFinishedAction,changeOrderItemExtraWorkAction,OrderResponse} from '@/app/actions/orders.actions';
+import type {readQuoteAction} from '@/app/actions/quotes.actions';
 import type {cancelInvoiceAction} from '@/app/actions/invoices.actions';
 import type {sendCustomerMailAction} from '@/app/actions/communications.actions';
 import {isCreateInvoiceInput,isCancelInvoiceInput} from '@/lib/domain/invoiceIntentContract';
@@ -118,9 +119,15 @@ export type PendingShellMetadata={scope:string|null;cacheGeneration:number;updat
 type DeviceEnvelope={serverChangedAt?:string|null;portVersion:1;objectId:string;serverReadAt:string;sourceLoginScope:string};
 type DeviceDashboard={items:readonly unknown[];visibleFields:readonly unknown[];layout:readonly unknown[];defaultLayout:readonly unknown[];allowedFields:readonly unknown[];delegationTargets:readonly unknown[];outlookMessage:string|null;messageActions?:{code:'OK'|'SOURCE_INCOMPLETE';rows:readonly {messageId:string;version:number;read:import('@/lib/domain/u2ReadContract').U2Read}[];missingMessageIds:readonly string[]}};
 type CustomerCardData=Omit<Extract<Awaited<ReturnType<typeof getCustomerSummaryAction>>,{code:'OK'}>['data'],'nextActionRule'>;
+export type DeviceOrderCardData=Pick<Extract<Awaited<ReturnType<typeof getLiveOrderCardAction>>,{code:'OK'}>['data'],
+ 'card'|'handoverConsequences'|'pickupAppointment'|'customerInformed'|'manualShipping'|'printQueue'>;
+export type DeviceQuoteCardData=Pick<Extract<Awaited<ReturnType<typeof readQuoteAction>>,{code:'OK'}>,
+ 'quote'|'undo'|'conversion'|'preview'>;
 type DeviceActionRule=import('@/lib/domain/u2ReadContract').U2Read;
 export type PendingDeviceRead=DeviceEnvelope&(
- |{port:'order.u2'|'quote.u2'|'message.u2';response:DeviceActionRule}
+ |{port:'message.u2';response:DeviceActionRule}
+ |{port:'quote.u2';response:DeviceActionRule;data?:DeviceQuoteCardData}
+ |{port:'order.u2';response:DeviceActionRule;data?:DeviceOrderCardData}
  |{port:'customer.u2';response:DeviceActionRule;data?:CustomerCardData}
  |{port:'today.u3';response:DeviceDashboard}
  |{port:'orders.list';response:{result:ActionResult<OrderResponse[]>;datenluecken:string[]}}
@@ -145,12 +152,33 @@ function fullDeviceValues(values:PendingDeviceRead[],serverReadAt:string){
 function isDeviceRead(value:unknown):value is PendingDeviceRead{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const row=value as Record<string,unknown>,response=row.response;
- const optionalKeys=row.port==='customer.u2'?['serverChangedAt','data']:['serverChangedAt'];
+ const optionalKeys=row.port==='customer.u2'||row.port==='order.u2'||row.port==='quote.u2'?['serverChangedAt','data']:['serverChangedAt'];
  if(Object.keys(row).filter(key=>!optionalKeys.includes(key)).sort().join(',')!=='objectId,port,portVersion,response,serverReadAt,sourceLoginScope'||Object.prototype.hasOwnProperty.call(row,'serverChangedAt')&&row.serverChangedAt!==null&&(typeof row.serverChangedAt!=='string'||!Number.isFinite(Date.parse(row.serverChangedAt)))||typeof row.sourceLoginScope!=='string'||! /^[a-f0-9]{64}$/.test(row.sourceLoginScope)||!DEVICE_READ_PORTS.includes(row.port as PendingDeviceRead['port'])||row.portVersion!==1||typeof row.objectId!=='string'||!row.objectId.length||row.objectId.length>128||typeof row.serverReadAt!=='string'||!Number.isFinite(Date.parse(row.serverReadAt))||!response||typeof response!=='object'||Array.isArray(response))return false;
  if(row.port==='customer.u2'&&'data' in row){
   if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
   const card=row.data as Record<string,unknown>;
   if('nextActionRule' in card||card.id!==row.objectId||typeof card.name!=='string'||typeof card.createdAt!=='string'||typeof card.updatedAt!=='string'||!Array.isArray(card.orders)||!Array.isArray(card.tags))return false;
+ }
+ if(row.port==='order.u2'&&'data' in row){
+  if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
+  const data=row.data as Record<string,unknown>;
+  if(Object.keys(data).some(key=>!['card','handoverConsequences','pickupAppointment','customerInformed','manualShipping','printQueue'].includes(key)))return false;
+  if(!data.card||typeof data.card!=='object'||Array.isArray(data.card))return false;
+  const card=data.card as Record<string,unknown>;
+  if(card.id!==row.objectId||!Number.isSafeInteger(card.version)||
+    !['orderNumber','customerId','customerName','title','station','status','intakeAt'].every(key=>typeof card[key]==='string')||
+    !Array.isArray(card.items)||!card.items.every(item=>item&&typeof item.id==='string'&&Array.isArray(item.extraWork))||
+    !Array.isArray(card.dueDateChanges)||!Array.isArray(card.labelPrints))return false;
+ }
+ if(row.port==='quote.u2'&&'data' in row){
+  if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
+  const data=row.data as Record<string,unknown>;
+  if(Object.keys(data).sort().join(',')!=='conversion,preview,quote,undo')return false;
+  if(!data.quote||typeof data.quote!=='object'||Array.isArray(data.quote))return false;
+  const quote=data.quote as Record<string,unknown>;
+  if(quote.quoteId!==row.objectId||!Number.isSafeInteger(quote.version)||
+    !['quoteNumber','customerId','customerDisplayName','createdAt','dueDate'].every(key=>typeof quote[key]==='string')||
+    !Array.isArray(quote.positions)||!quote.positions.every(row=>row&&typeof row==='object'))return false;
  }
  const u2=response as Record<string,unknown>;
  if(row.port==='orders.list'||row.port==='customers.list'){

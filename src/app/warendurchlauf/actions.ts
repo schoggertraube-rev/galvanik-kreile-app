@@ -56,16 +56,6 @@ export type WarendurchlaufActionResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: "AUTH_ERROR" | "FORBIDDEN" | "QUERY_ERROR" | "UNAVAILABLE" | "NOT_AVAILABLE"; message: string };
 
-export async function getStationOrders(stationId: string): Promise<WarendurchlaufActionResult<WarendurchlaufOrder[]>> {
-  void stationId;
-  return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Generische Stationslisten sind nicht verfügbar." };
-}
-
-export async function getStationReadyOrders(stationId: string): Promise<WarendurchlaufActionResult<WarendurchlaufOrder[]>> {
-  void stationId;
-  return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Generische Stationslisten sind nicht verfügbar." };
-}
-
 export async function getWareneingangOrdersAction(): Promise<WarendurchlaufActionResult<WarendurchlaufOrder[]>> {
   const { getFixedStationOrdersAction } = await import("@/app/actions/orders.actions");
   return getFixedStationOrdersAction("angenommen");
@@ -351,12 +341,6 @@ export async function getOrderIntakeAttachmentOriginalAction(
   if (!authorization.ok) return authorization.result;
   const domain = await import("@/lib/server/orderStationAttachment");
   return domain.getOrderIntakeAttachmentOriginal(authorization.data, input);
-}
-
-export async function startProcessingStation(orderId: string, stationId: string) {
-  void orderId;
-  void stationId;
-  return { ok: false, error: "CONFLICT", message: "NOT_AVAILABLE: Stationsstart benötigt den W3-Command-Vertrag." };
 }
 
 function parseKpiCount(value: number | string): number {

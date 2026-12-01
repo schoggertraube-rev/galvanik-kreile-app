@@ -47,6 +47,28 @@ const card: OrderCardModel = {
 };
 
 describe("Orders V1.1 one-surface truth", () => {
+  it.each(["invoice", "payment"] as const)("holds %s while the order is from the device and keeps customer navigation active", (action) => {
+    const openCustomer = vi.fn();
+    const props = {
+      state: { kind: "data" as const, card },
+      actions: { ...actions, [action]: { visible: true, enabled: true, reason: null } },
+      onClose: vi.fn(),
+      onOpenCustomer: openCustomer,
+    };
+    const name = action === "invoice" ? "Rechnung" : "Zahlung";
+    const view = render(<OrderCardView {...props} standVom="2026-11-30T16:00:00Z" />);
+    for (const button of screen.getAllByRole("button", { name })) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-busy", "true");
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Kundenakte/ }));
+    expect(openCustomer).toHaveBeenCalledExactlyOnceWith(card.customerId);
+    view.rerender(<OrderCardView {...props} />);
+    for (const button of screen.getAllByRole("button", { name })) {
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute("aria-busy");
+    }
+  });
   it("shows the secured intake photo only on its linked part", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}
@@ -104,13 +126,26 @@ describe("Orders V1.1 one-surface truth", () => {
     fireEvent.click(screen.getByRole('button',{name:'TEST correct issuer field'}));expect(correct).toHaveBeenCalledOnce();
   });
   it('S54o C12 keeps the real original PDF control and places the approved paper notice beside it',()=>{
-    const open=vi.spyOn(window,'open').mockImplementation(()=>null);
-    try{
-      render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{kind:'data',card:{...card,payment:{kind:'available',value:{mode:'rechnung',invoiceState:'issued',invoiceId:'TEST-hybrid-original',invoiceNumber:'R-2026-0001',status:'offen',openAmountCents:11900,goodsOutAllowed:false,paymentEvent:null,goodsOut:null}}}}}/>);
-      expect(screen.getByText('Ausdruck ist für Firmenkunden keine gültige Rechnung · per Mail senden')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button',{name:'Rechnungs-PDF öffnen'}));
-      expect(open).toHaveBeenCalledWith('/api/invoices/TEST-hybrid-original/pdf?disposition=inline','_blank','noopener,noreferrer');
-    }finally{open.mockRestore();}
+    const openInvoice = vi.fn();
+    render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} onOpenInvoice={openInvoice} state={{kind:'data',card:{...card,payment:{kind:'available',value:{mode:'rechnung',invoiceState:'issued',invoiceId:'TEST-hybrid-original',invoiceNumber:'R-2026-0001',status:'offen',openAmountCents:11900,goodsOutAllowed:false,paymentEvent:null,goodsOut:null}}}}}/>);
+    expect(screen.getByText('Ausdruck ist für Firmenkunden keine gültige Rechnung · per Mail senden')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Rechnungs-PDF öffnen'}));
+    expect(openInvoice).toHaveBeenCalledExactlyOnceWith('TEST-hybrid-original');
+  });
+  it('opens the original PDF and shows the paper notice in the device state', () => {
+    const openInvoice = vi.fn();
+    render(<OrderCardView
+      actions={actions}
+      onClose={vi.fn()}
+      onOpenCustomer={vi.fn()}
+      onOpenInvoice={openInvoice}
+      state={{ kind: 'data', card }}
+      standVom="2026-11-30T16:00:00Z"
+      deviceInvoiceId="TEST-hybrid-original"
+    />);
+    expect(screen.getByText('Ausdruck ist für Firmenkunden keine gültige Rechnung · per Mail senden')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rechnungs-PDF öffnen' }));
+    expect(openInvoice).toHaveBeenCalledExactlyOnceWith('TEST-hybrid-original');
   });
   it('S09 a login-bound handover notice opens its real task without offering a fictitious original mail',()=>{
     render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{kind:'data',card:{...card,station:'fertig',handoverMode:'pickup',handoverNotice:{message:'TEST Manueller Übergabebeleg',taskId:'TEST-task',taskState:'offen',originalItemId:null}}}}/>);
