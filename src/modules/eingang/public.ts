@@ -5,6 +5,7 @@ export type {IntakeOriginalTakeover} from './captureContract';
 export const IntakeMessages=dynamic(()=>import('./ui/IntakeMessages').then(module=>module.IntakeMessages));
 export type {EingangTagFakten,IntakeMessagesPorts} from './messageContract';
 export type {AssignmentPorts} from './assignmentContract';
+export {formatOpenIntakePredicate} from './formatOpenIntakePredicate';
 export {
   GLOBAL_CREATE_OPEN_EVENT,
   requestGlobalCreate,
