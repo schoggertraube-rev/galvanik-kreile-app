@@ -1,9 +1,38 @@
 'use server';
 import {resolveAuthorization} from '@/lib/server/authorization';
-import {readLog,logClientDiagnostics,logTechnical} from '@/modules/logging/server-public';
+import {readLog,logClientDiagnostics,logTechnical,observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readLoggingSettings} from '@/modules/fundament/server-public';
+import {readIntakeCapture} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
+import {configurePageReadBudget,DEFAULT_PAGE_READ_SETTINGS,hasPageReadBudget,withPageReadBudget} from '@/db/readBudget';
+import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
+import {readPageReadSettingsAction} from '@/app/actions/orders.actions';
+import {z} from 'zod';
+
+const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
+
+function mitAktenLesefrist<T>(lesen:()=>Promise<T>):Promise<T>{
+ const geerbt=hasPageReadBudget();
+ return withPageReadBudget(async()=>{
+  if(!geerbt){
+   const einstellung=await readPageReadSettingsAction();
+   if(einstellung.code==='OK')configurePageReadBudget(einstellung.settings.queryTimeoutMs);
+  }
+  return lesen();
+ },DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+}
+
+export async function leseObjektVerlaufAction(input: unknown) {
+ return observeAction('leseObjektVerlaufAction',subjectForAction('leseObjektVerlaufAction',input),async()=>{
+  const bezug=objektBezug.safeParse(input);
+  if(!bezug.success)return {code:'VALIDATION_ERROR' as const};
+  const auth=await resolveAuthorization();
+  if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
+  try{return await mitAktenLesefrist(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture));}
+  catch{return {code:'SOURCE_INCOMPLETE' as const};}
+ },readLoggingSettings);
+}
 
 type CaptureState={code:'OK';enabled:boolean;scope:string}|{code:'UNAUTHENTICATED'|'SOURCE_INCOMPLETE'|'UNAVAILABLE'};
 type ProtocolRead=Awaited<ReturnType<typeof readLog>>|{code:'UNAUTHENTICATED'};

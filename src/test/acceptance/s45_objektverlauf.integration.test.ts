@@ -1,0 +1,62 @@
+// @vitest-environment node
+import { randomUUID } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+
+const tenant = vi.hoisted(() => 'TEST-ablauf-' + globalThis.crypto.randomUUID());
+vi.mock('@/lib/tenant', () => ({ KREILE_TENANT_SLUG: tenant }));
+
+import { createFixture, full, sql, withSession } from '../../../e2e/ablauf/replayHarness';
+import { readyInvoiceOrder } from '../../../e2e/ablauf/orderFixture';
+import { leseObjektVerlaufAction } from '@/app/actions/logging.actions';
+import { confirmPaymentAction, setPaymentModeAction } from '@/app/actions/payments.actions';
+import { formatEuro } from '@/lib/domain/formatEuro';
+import { OfflineManager } from '@/lib/offline/OfflineManager';
+import { timelineRepository } from '@/lib/repositories/timelineRepository';
+import { ACTOR_COPY } from '@/ui/allgemeinCopy';
+
+const database = process.env.DATABASE_URL;
+if (!database || database !== process.env.H18_EXPECTED_DATABASE_URL || new URL(database).hostname !== '127.0.0.1') {
+  throw Error('S45_DEDICATED_LOCAL_REPLAY_REQUIRED');
+}
+
+it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async () => {
+  const auftrag = await readyInvoiceOrder('TEST S45 Objektverlauf');
+  const zahlung = await withSession(full, () => confirmPaymentAction({
+    invoiceId: auftrag.invoice.invoiceId, amount: auftrag.invoice.grossAmountCents,
+    expectedVersion: 0, method: 'bar', clientEventId: randomUUID(),
+  }));
+  if (zahlung.code !== 'OK') throw Error(`TEST S45 Zahlung: ${zahlung.code}`);
+  const modus = await withSession(full, () => setPaymentModeAction({
+    orderId: auftrag.orderId, paymentMode: 'abholung', expectedVersion: 0, clientEventId: randomUUID(),
+  }));
+  if (modus.code !== 'OK') throw Error(`TEST S45 Zahlungsmodus: ${modus.code}`);
+  const ausnahmeId = randomUUID(), grund = 'TEST Offene Rechnung über 350 Euro';
+  // Das synthetische Ereignis im isolierten TEST-Mandanten prüft nur den Leser.
+  await sql`INSERT INTO public.events (id,tenant_id,order_id,event_type,payload) VALUES
+    (${ausnahmeId},${tenant},${auftrag.orderId},'ORDER_GOODS_OUT_DEBT_OVERRIDE_V1',${sql.json({ reason: grund })}::jsonb)`;
+
+  const bezug = { typ: 'auftrag', id: auftrag.orderId } as const;
+  const mitGeldrecht = await createFixture(['auftraege', 'zahlungen']);
+  const ohneGeldrecht = await createFixture(['auftraege']);
+  const betrag = formatEuro(auftrag.invoice.grossAmountCents);
+  const mitBetrag = await withSession(mitGeldrecht, () => leseObjektVerlaufAction(bezug));
+  const neutral = await withSession(ohneGeldrecht, () => leseObjektVerlaufAction(bezug));
+
+  expect(mitBetrag).toMatchObject({ code: 'OK', zeilen: expect.arrayContaining([
+    expect.objectContaining({ id: zahlung.receipt.eventId, text: `Zahlung erfasst · ${betrag}` }),
+    expect.objectContaining({ id: modus.receipt.eventId, text: 'Zahlungsmodus geändert' }),
+    expect.objectContaining({ id: ausnahmeId, grund }),
+  ]) });
+  expect(neutral).toMatchObject({ code: 'OK', zeilen: expect.arrayContaining([
+    expect.objectContaining({ id: zahlung.receipt.eventId, text: ACTOR_COPY.objektVerlaufNeutral, grund: null }),
+    expect.objectContaining({ id: ausnahmeId, text: ACTOR_COPY.objektVerlaufNeutral, grund: null }),
+  ]) });
+  expect(JSON.stringify(neutral)).not.toContain(betrag);
+  if (neutral.code !== 'OK') throw Error(`TEST S45 neutraler Verlauf: ${neutral.code}`);
+  const offline = vi.spyOn(OfflineManager, 'isOffline');
+  try {
+    await offline.withImplementation(() => false, async () => {
+      expect(await withSession(ohneGeldrecht, () => timelineRepository.getForOrder(auftrag.orderId))).toEqual(neutral.zeilen);
+    });
+  } finally { offline.mockRestore(); }
+});
