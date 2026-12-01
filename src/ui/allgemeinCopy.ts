@@ -37,6 +37,7 @@ export const PIN_LOGIN_COPY={
 } as const;
 export const MAIL_REQUEST_CONFLICT_COPY='Diese Anfragekennung gehört zu einer anderen Nachricht. Öffne den gespeicherten Versand.';
 export const ACTOR_COPY={
+ app:'App',objektVerlaufNeutral:'Vorgang geändert',
  unreadable:'Zuständigkeit gerade nicht lesbar - lade den Auftrag neu.',reload:'Neu laden',
  assignmentError:(code:string)=>code==='CONFLICT'?'Der Auftrag wurde geändert. Du siehst jetzt den aktuellen Stand.':code==='FORBIDDEN'?'Du darfst die Zuständigkeit für diesen Auftrag nicht ändern.':code==='NOT_FOUND'?'Du kannst diesen Auftrag nicht mehr aufrufen.':code==='VALIDATION_ERROR'?'Der Auftrag hat sich inzwischen geändert. Lade ihn neu und übernimm ihn dann.':'Du kannst die Zuständigkeit gerade nicht laden oder speichern. Versuche es erneut.',
  missingCase:'Für diesen Vorgang fehlt ein belegtes Anlageereignis.',

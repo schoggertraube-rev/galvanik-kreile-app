@@ -1,9 +1,25 @@
 'use server';
 import {resolveAuthorization} from '@/lib/server/authorization';
-import {readLog,logClientDiagnostics,logTechnical} from '@/modules/logging/server-public';
+import {readLog,logClientDiagnostics,logTechnical,observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readLoggingSettings} from '@/modules/fundament/server-public';
+import {readIntakeCapture} from '@/modules/eingang/server-public';
 import type {LogFilter} from '@/modules/logging/public';
 import {offlinePartition} from '@/lib/server/offlinePartition';
+import {DEFAULT_PAGE_READ_SETTINGS,withPageReadBudget} from '@/db/readBudget';
+import {leseObjektVerlauf} from '@/lib/server/objektVerlauf';
+import {z} from 'zod';
+
+const objektBezug = z.object({typ:z.enum(['auftrag','eingang']),id:z.string().min(1).max(128)}).strict();
+
+export async function leseObjektVerlaufAction(input: unknown) {
+ return observeAction('leseObjektVerlaufAction',subjectForAction('leseObjektVerlaufAction',input),async()=>{
+  const bezug=objektBezug.safeParse(input);
+  if(!bezug.success)return {code:'VALIDATION_ERROR' as const};
+  const auth=await resolveAuthorization();
+  if(!auth.ok)return {code:'UNAUTHENTICATED' as const};
+  return withPageReadBudget(()=>leseObjektVerlauf(auth.data,bezug.data,readIntakeCapture),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+ },readLoggingSettings);
+}
 
 type CaptureState={code:'OK';enabled:boolean;scope:string}|{code:'UNAUTHENTICATED'|'SOURCE_INCOMPLETE'|'UNAVAILABLE'};
 type ProtocolRead=Awaited<ReturnType<typeof readLog>>|{code:'UNAUTHENTICATED'};

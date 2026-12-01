@@ -1,0 +1,84 @@
+import 'server-only';
+import { sql } from 'drizzle-orm';
+import { assertPageReadBudgetActive } from '@/db/readBudget';
+import { formatEuro } from '@/lib/domain/formatEuro';
+import { hasAuthorizationArea, type AuthorizationSnapshot } from '@/lib/server/authorization';
+import { readLiveOrderCard } from '@/lib/server/orderCardRead';
+import { canReadPaymentSummary } from '@/lib/server/paymentContract';
+import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
+import type { IntakeCaptureResult } from '@/modules/eingang/public';
+import { ACTOR_COPY } from '@/ui/allgemeinCopy';
+
+export type ObjektVerlaufBezug = { typ: 'auftrag' | 'eingang'; id: string };
+type EingangsLeser = (id: string) => Promise<Pick<IntakeCaptureResult, 'code'>>;
+export type ObjektVerlaufZeile = { id: string; zeit: string; akteur: string; text: string; grund: string | null };
+
+type Verlaufsquelle = {
+  id: string;
+  zeit: string;
+  art: string;
+  login: string | null;
+  name: string | null;
+  grund: string | null;
+  betrag: string | null;
+};
+
+export async function leseVerlaufsquelle(auth: AuthorizationSnapshot, bezug: ObjektVerlaufBezug, leseEingang: EingangsLeser) {
+  if (bezug.typ === 'auftrag') {
+    const auftrag = await readLiveOrderCard(auth, { orderId: bezug.id });
+    if (auftrag.code !== 'OK') return { code: auftrag.code };
+
+    const zeilen = await withPrivilegedTenantTransaction(auth, tx => tx.execute<Verlaufsquelle>(sql`
+      SELECT event.id, to_char(event.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS zeit,
+             event.event_type AS art, event.user_id::text AS login, person.full_name AS name,
+             coalesce(event.payload->>'grund', event.payload->>'reason') AS grund,
+             CASE WHEN event.event_type IN ('PAYMENT_CONFIRMED_V1', 'PAYMENT_REVERSED_V1')
+               AND event.status = 'success' AND event.payload->>'currency' = 'EUR'
+               THEN event.payload->>'amountCents' END AS betrag
+        FROM public.events event
+        LEFT JOIN public.app_users person ON person.tenant_id = event.tenant_id AND person.id = event.user_id
+       WHERE event.tenant_id = ${auth.tenantId} AND event.order_id = ${bezug.id}
+       ORDER BY event.created_at DESC, event.id DESC
+    `));
+    return { code: 'OK' as const, zeilen };
+  }
+
+  const eingang = await leseEingang(bezug.id);
+  if (eingang.code !== 'OK') return { code: eingang.code };
+
+  const zeilen = await withPrivilegedTenantTransaction(auth, tx => tx.execute<Verlaufsquelle>(sql`
+    SELECT event.id::text, to_char(event.zeit AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS zeit,
+           CASE WHEN event.nachher->>'command' IN ('rechnung.erfassen', 'rechnung.unklar', 'rechnung.status', 'rechnung.klaeren')
+             THEN event.nachher->>'command' ELSE 'INTAKE:' || event.art END AS art,
+           event.von AS login, person.full_name AS name,
+           coalesce(event.nachher->>'grund', event.nachher->>'reason') AS grund, NULL::text AS betrag
+      FROM public.intake_event event
+      LEFT JOIN public.app_users person ON person.tenant_id = event.tenant_id AND person.id::text = lower(event.von)
+     WHERE event.tenant_id = ${auth.tenantId} AND event.item_id = ${bezug.id}::uuid
+     ORDER BY event.zeit DESC, event.id DESC
+  `));
+  return { code: 'OK' as const, zeilen };
+}
+
+export async function leseObjektVerlauf(auth: AuthorizationSnapshot, bezug: ObjektVerlaufBezug, leseEingang: EingangsLeser) {
+  try {
+    const quelle = await leseVerlaufsquelle(auth, bezug, leseEingang);
+    assertPageReadBudgetActive();
+    if (quelle.code !== 'OK') return { code: quelle.code === 'UNAVAILABLE' ? 'SOURCE_INCOMPLETE' as const : quelle.code };
+
+    const betragLesbar = canReadPaymentSummary(auth);
+    const geldrecht = betragLesbar || hasAuthorizationArea(auth, 'buchhaltung');
+    return { code: 'OK' as const, zeilen: quelle.zeilen.map((zeile): ObjektVerlaufZeile => {
+      const geld = /^(?:PAYMENT_|INVOICE_|CUSTOMER_CREDIT_|rechnung\.)/.test(zeile.art)
+        || zeile.art === 'COSTS_BOOKED' || zeile.art === 'ORDER_INVOICE_PRICES_SET_V1';
+      const neutral = geld && !geldrecht;
+      const cents = Number(zeile.betrag);
+      const betrag = betragLesbar && zeile.betrag !== null && Number.isSafeInteger(cents) ? formatEuro(cents) : null;
+      const text = neutral ? ACTOR_COPY.objektVerlaufNeutral : ACTOR_COPY.action(zeile.art);
+      const akteur = !zeile.login?.trim() || zeile.login === 'system' ? ACTOR_COPY.app : zeile.name?.trim() || ACTOR_COPY.unknownLogin;
+      return { id: zeile.id, zeit: zeile.zeit, akteur, text: betrag ? `${text} · ${betrag}` : text, grund: neutral ? null : zeile.grund };
+    }) };
+  } catch {
+    return { code: 'SOURCE_INCOMPLETE' as const };
+  }
+}
