@@ -32,6 +32,15 @@ CREATE TABLE public.kanal_anbindung (
 CREATE UNIQUE INDEX kanal_anbindung_m365_konto_eindeutig
   ON public.kanal_anbindung (lower(btrim(konto))) WHERE kanal='mail' AND adapter='m365';
 
+CREATE TABLE private.outlook_ordner_wasserstand (
+  kanal_anbindung_id uuid NOT NULL REFERENCES public.kanal_anbindung(id),
+  graph_ordner_id text NOT NULL,
+  delta_link text NOT NULL,
+  PRIMARY KEY (kanal_anbindung_id, graph_ordner_id)
+);
+ALTER TABLE private.outlook_ordner_wasserstand ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.outlook_ordner_wasserstand FROM PUBLIC, anon, authenticated;
+
 CREATE TABLE public.kunde_kanal (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
@@ -804,5 +813,3 @@ RETURNS text LANGUAGE sql IMMUTABLE CALLED ON NULL INPUT PARALLEL SAFE SET searc
    'ORDER_BUNDLE_RUN_STARTED_V1') THEN 'tenant'
   ELSE 'tenant' END
 $scope$;
-
--- TODO_PL MIG-H: Speicherung des Postfach-Wasserstands und Migrationsplatz der Outlook-Spalten klären.
