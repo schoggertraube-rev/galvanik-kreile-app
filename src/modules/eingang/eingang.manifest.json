@@ -6,6 +6,7 @@
     "@/modules/eingang/public#Zustand",
     "@/modules/eingang/server-public#tagQuellen",
     "@/modules/eingang/server-public#leseLieferantenbelegFuerLagerInTransaction",
+    "@/modules/eingang/server-public#leseLieferantenbelegeFuerLagerInTransaction",
     "@/modules/eingang/server-public#setzeLieferantAmEingangInTransaction",
     "@/modules/eingang/public#EingangTagFakten",
     "@/modules/eingang/server-public#pruefeZusage",
