@@ -56,13 +56,12 @@ export async function getCustomersDb(): Promise<CustomersListRead> {
   if (!hasAuthorizationArea(authRes.data, "kunden")) {
     return { ok: false, error: "FORBIDDEN", message: "Kundenstamm ist für diesen Login nicht freigegeben.",serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope() };
   }
-  const tenantId = authRes.data.tenantId;
   if (!db) return { ok: false, error: "DB_ERROR", message: "Database not available" };
 
   try {
     const dbCustomers = await withPrivilegedTenantTransaction(authRes.data, tx => tx.select().from(customers).where(
       and(
-        eq(customers.tenantId, tenantId),
+        eq(customers.tenantId, authRes.data.tenantId),
         sql`${customers.id} IN (SELECT id FROM private.v_order_intake_customers_v1)`
       )
     ).orderBy(customers.createdAt));
