@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,7 +125,7 @@ import { KreileAppShell } from "@/components/layout/KreileAppShell";
 function renderShell(pathname: string, loginHandle?: string) {
   boundary.pathname.value = pathname;
   return render(
-    <KreileAppShell loginHandle={loginHandle} globalCreate={<div data-testid="global-create-marker" />}>
+    <KreileAppShell betriebsdatum="Di., 01.12." loginHandle={loginHandle} globalCreate={<div data-testid="global-create-marker" />}>
       <div data-testid="children-marker" />
     </KreileAppShell>,
   );
@@ -170,7 +171,7 @@ describe("Navigation vorladen", () => {
     expect(routes).not.toContain("/nachrichten");
     expect(new Set(routes).size).toBe(routes.length);
 
-    view.rerender(<KreileAppShell><div /></KreileAppShell>);
+    view.rerender(<KreileAppShell betriebsdatum="Di., 01.12."><div /></KreileAppShell>);
     expect(idle).toHaveBeenCalledTimes(1);
     expect(boundary.prefetch).toHaveBeenCalledTimes(routes.length);
   });
@@ -184,6 +185,47 @@ describe("Navigation vorladen", () => {
     expect(idle).not.toHaveBeenCalled();
     expect(boundary.prefetch).not.toHaveBeenCalled();
   });
+});
+
+it("übernimmt beim Laden von Dein Tag das Betriebsdatum über Mitternacht", () => {
+  boundary.pathname.value = "/";
+  vi.stubGlobal("innerWidth", 1440);
+  const datum = "Mo., 30.11.";
+  const shell = <KreileAppShell betriebsdatum={datum}><div /></KreileAppShell>;
+  const container = document.createElement("div");
+  document.body.append(container);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-11-30T22:59:59Z"));
+    container.innerHTML = renderToString(shell);
+    expect(container.querySelector(".kr-datum")?.textContent).toBe(datum);
+
+    vi.setSystemTime(new Date("2026-11-30T23:00:01Z"));
+    const onRecoverableError = vi.fn();
+    const view = render(shell, { container, hydrate: true, onRecoverableError });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
+    view.unmount();
+  } finally {
+    container.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("aktualisiert das Betriebsdatum in der geöffneten Hülle nach Mitternacht", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("innerWidth", 1440);
+  let view: ReturnType<typeof renderShell> | undefined;
+  try {
+    vi.setSystemTime(new Date("2026-11-30T22:59:59Z"));
+    view = renderShell("/");
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Mo., 30.11.");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(view.container.querySelector(".kr-datum")?.textContent).toBe("Di., 01.12.");
+  } finally {
+    view?.unmount();
+    vi.useRealTimers();
+  }
 });
 
 describe("W2C-B2M5V global browser provider containment", () => {
