@@ -13,7 +13,7 @@ import {createCustomerAction} from '@/app/actions/customers.actions';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {createAdminClient} from '@/lib/supabase/admin';
-import {leseLieferantenbelegFuerLagerInTransaction} from '@/modules/eingang/server-public';
+import {leseLieferantenbelegFuerLagerInTransaction,leseLieferantenbelegeFuerLagerInTransaction} from '@/modules/eingang/server-public';
 
 beforeAll(async()=>{
  await sql`INSERT INTO public.tenant_features(tenant,feature_id,enabled) VALUES (${tenant},'E04',true)`;
@@ -46,7 +46,8 @@ async function sichereErkanntesOriginal(name:string,seiten:number,roh:string){
   if(!session.ok)throw Error('TEST_I3_H8_AUTH');
   const auth=session.data;
   return {itemId,fileId,sha256,lese:(rechnungId?:string)=>withPrivilegedTenantTransaction(auth,
-    tx=>leseLieferantenbelegFuerLagerInTransaction(tx,auth,itemId,rechnungId))};
+    tx=>leseLieferantenbelegFuerLagerInTransaction(tx,auth,itemId,rechnungId?{rechnungId}:undefined)),
+   liste:()=>withPrivilegedTenantTransaction(auth,tx=>leseLieferantenbelegeFuerLagerInTransaction(tx,auth,itemId))};
  }finally{
   provider.mockRestore();
   vi.unstubAllEnvs();
@@ -77,7 +78,7 @@ it('ordnet die erkannten Positionen nur ihrer gespeicherten Rechnungsseite zu',a
   ...zelle,rowIndex:zeile,content:zelle.columnIndex===0?'TEST-ZEILE-'+zeile:zelle.content,
   boundingRegions:zeile===3?seiten:[{pageNumber:zeile}],
  })))];
- const {itemId,fileId,lese}=await sichereErkanntesOriginal('Zweiseitiger-Rechnungsbeleg',2,JSON.stringify(roh));
+ const {itemId,fileId,lese,liste}=await sichereErkanntesOriginal('Zweiseitiger-Rechnungsbeleg',2,JSON.stringify(roh));
  expect(await sql`SELECT wert->>'positionKey' AS schluessel,fundstelle->>'page' AS seite FROM public.intake_suggestion
   WHERE tenant_id=${tenant} AND file_id=${fileId}::uuid AND feld='position' AND status='offen' ORDER BY schluessel`)
   .toEqual([{schluessel:'p1',seite:'1'},{schluessel:'p2',seite:'2'},{schluessel:'p3',seite:null}]);
@@ -102,7 +103,11 @@ it('ordnet die erkannten Positionen nur ihrer gespeicherten Rechnungsseite zu',a
   expect(gelesen).toMatchObject({rechnungId:erfasst.invoice.id,belegart:'lieferantenrechnung',seiten:{von:seite,bis:seite},
    positionen:[{positionKey:'p'+seite,lieferantenArtikelNr:'TEST-ZEILE-'+seite}]});
  }
- expect(await lese()).toMatchObject({belegart:'lieferschein',rechnungId:null,seiten:null});
+ await expect(lese()).rejects.toThrow('EINGANG_BELEG_MEHRDEUTIG');
+ expect(await liste()).toMatchObject(rechnungen.map((rechnungId,index)=>({
+  rechnungId,fileId,belegart:'lieferantenrechnung',seiten:{von:index+1,bis:index+1},
+  positionen:[{positionKey:'p'+(index+1),lieferantenArtikelNr:'TEST-ZEILE-'+(index+1)}],
+ })));
  // Earlier OCR outputs had only the table and row. A stored correction must outlive the page lookup.
  await sql`UPDATE public.intake_suggestion SET fundstelle=fundstelle-'page',
   wert=CASE WHEN wert->>'positionKey'='p2' THEN jsonb_set(wert,'{bezeichnung}','"TEST gespeicherte Korrektur"') ELSE wert END
