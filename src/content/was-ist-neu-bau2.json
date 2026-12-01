@@ -1,6 +1,15 @@
 [
   {
     "datum": "2026-12-01",
+    "pr": 440,
+    "seite": "auftraege",
+    "ziel": "/orders",
+    "punkte": [
+      "Du kannst Teile in der Galvanik fertig melden. Einen Bündellauf kannst du abschließen, sobald alle zugehörigen Aufträge an die Galvanik übergeben sind."
+    ]
+  },
+  {
+    "datum": "2026-12-01",
     "pr": 435,
     "seite": "nachrichten",
     "ziel": "/nachrichten",

@@ -1292,7 +1292,11 @@ export function OrderCardAppAdapter({
       const request = requests.current[orderId]?.[key];
       if(!request||!releaseRejectedWorkshopRequest(offlineScope,proof.entry,proof.result.rejectionReceipt,{[key]:request.clientEventId},key))return;
       forgetRequest(key, proof.entry.input.clientEventId);
-      setFeedback({kind:'conflict',message:OFFLINE_RECONCILIATION_COPY.reason});
+      const message = proof.entry.command === 'item.finished' && proof.entry.input.finished
+        && proof.result.rejectionReceipt.rejection === 'CONFLICT' && typeof proof.result.message === 'string'
+        ? proof.result.message
+        : OFFLINE_RECONCILIATION_COPY.reason;
+      setFeedback({kind:'conflict',message});
       void load(true);
     };
     window.addEventListener('kreile-workshop-acknowledged',acknowledged);
@@ -1300,7 +1304,7 @@ export function OrderCardAppAdapter({
     return()=>{active=false;window.removeEventListener('kreile-workshop-acknowledged',acknowledged);window.removeEventListener('kreile-workshop-rejected',rejected);};
   },[offlineScope,orderId,load,success,authStatus,forgetRequest]);
   const onToggleItemFinished = useCallback(async (itemId: string, finished: boolean) => {
-    if (!snapshot) return;
+    if (!snapshot || (finished && snapshot.card.station !== "galvanik")) return;
     setFeedback({ kind: "submitting", message: finished ? "Teil wird fertig gemeldet." : "Teil wird wieder geöffnet." });
     const key = `item:${itemId}:${finished}`;
     const request = requestId(key, snapshot.card.version);
@@ -1397,7 +1401,7 @@ export function OrderCardAppAdapter({
       takeResponsibility:availability(Boolean(card?.actors),hasArea("auftraege")&&!card?.actors?.assignmentUnavailable&&card?.actors?.responsible?.userId!==card?.actors?.currentLoginId,null),
       onTakeResponsibility,
       content: availability(Boolean(card), editContent && !card?.freeze, !editContent ? "Ihre Rolle darf Auftragsinhalte nicht ändern." : card?.freeze ? "Der Auftrag ist bereits fertig gemeldet." : null),
-      itemStatus: availability(Boolean(card), canPhoto && !card?.freeze, !canPhoto ? "Ihre Rolle darf den Teilstatus nicht ändern." : card?.freeze ? "Der Auftrag ist bereits fertig gemeldet." : null),
+      itemStatus: availability(card?.station === "galvanik", canPhoto && !card?.freeze, !canPhoto ? "Ihre Rolle darf den Teilstatus nicht ändern." : card?.freeze ? "Der Auftrag ist bereits fertig gemeldet." : null),
       contact: availability(Boolean(card?.customerPhone), Boolean(card?.customerPhone), card?.customerPhone ? null : "Keine Telefonnummer hinterlegt."),
       photo: availability(Boolean(card), canPhoto, canPhoto ? null : "Ihre Rolle darf keine Fotos oder Dokumente hinzufügen."),
       dueDate: availability(
