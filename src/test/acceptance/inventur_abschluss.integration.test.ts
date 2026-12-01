@@ -135,9 +135,14 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
   expect(zugang).toMatchObject({ ok: true });
   const sessionId = randomUUID();
   const start = { sessionId, stichtag: datum.stichtag, ortIds: [ort.id, zweiterOrtId] };
+  for (const stichtag of ["29.02.2025", "2025-02-29"]) {
+    expect(await withSession(admin, () => starteLagerInventurAction({ ...start, stichtag }))).toEqual({
+      ok: false, error: "VALIDATION_ERROR", message: LAGER_INVENTUR_COPY.stichtagUngueltig,
+    });
+  }
   expect(await withSession(admin, () => starteLagerInventurAction({
     ...start, ortIds: [ort.id, ort.id.toUpperCase()],
-  }))).toMatchObject({ ok: false, error: "VALIDATION_ERROR" });
+  }))).toEqual({ ok: false, error: "VALIDATION_ERROR", message: LAGER_INVENTUR_COPY.eingabe });
   const starts = await withSession(admin, () => Promise.all([
     starteLagerInventurAction(start),
     starteLagerInventurAction({ ...start, ortIds: [zweiterOrtId, ort.id.toUpperCase()] }),
@@ -165,6 +170,10 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
   const gepruefterGrund = {
     befehlId: randomUUID(), sessionId, ortId: ort.id, artikelId, zaehlVersion: ersteZaehlung.data.version, grund: "loss",
   } as const;
+  const grundOhneZaehlversion = { befehlId: randomUUID(), sessionId, ortId: ort.id, artikelId, grund: "loss" } as const;
+  expect(await withSession(werkstatt, () => setzeLagerInventurGrundAction(
+    grundOhneZaehlversion as Parameters<typeof setzeLagerInventurGrundAction>[0],
+  ))).toMatchObject({ ok: false, error: "VALIDATION_ERROR" });
   const neueZaehlung = await withSession(admin, () => speichereLagerInventurZaehlungAction({
     ...zaehlung, befehlId: randomUUID(), version: gepruefterGrund.zaehlVersion,
   }));

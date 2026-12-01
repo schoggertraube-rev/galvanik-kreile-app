@@ -2,13 +2,18 @@ import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import { signAppSession, type AppSession } from "@/lib/server/appSession";
+import { renewedHandyLease, signAppSession, type AppSession } from "@/lib/server/appSession";
 
 const TEST_SECRET = "proxy-regression-test-secret";
 
-const { mockGetSession, mockGetUser } = vi.hoisted(() => ({
+const { mockGetSession, mockGetUser, mockRenewHandyRequest } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
   mockGetUser: vi.fn(),
+  mockRenewHandyRequest: vi.fn(),
+}));
+
+vi.mock("@/lib/server/authorization", () => ({
+  renewAuthorizedHandyRequest: mockRenewHandyRequest,
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -52,6 +57,7 @@ describe("proxy auth boundary", () => {
     vi.stubEnv("APP_SESSION_SECRET", TEST_SECRET);
     mockGetSession.mockReset();
     mockGetUser.mockReset();
+    mockRenewHandyRequest.mockReset();
     mockGetSession.mockResolvedValue({ data: { session: null } });
   });
 
@@ -174,6 +180,44 @@ describe("proxy auth boundary", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("verlängert eine Handy-Sitzung erst nach der Hälfte der aktuellen Laufzeit", async () => {
+    const { proxy } = await import("@/proxy");
+    const issuedAt = Date.now();
+    const session: AppSession = {
+      ...validSession(),
+      device: "handy",
+      handySliding: true,
+      issuedAt,
+      expiresAt: issuedAt + 60_000,
+    };
+    const token = signAppSession(session, TEST_SECRET);
+    const cookie = `kreile_app_session=${token}`;
+    const clock = vi.spyOn(Date, "now");
+    try {
+      for (let offset = 3_000; offset <= 30_000; offset += 3_000) {
+        clock.mockReturnValue(issuedAt + offset);
+        expect((await proxy(request("/", cookie))).status).toBe(200);
+      }
+      expect(mockRenewHandyRequest).not.toHaveBeenCalled();
+
+      const renewedAt = issuedAt + 30_001;
+      const lease = renewedHandyLease(token, session, 1, renewedAt);
+      if (!lease) throw new Error("TEST_HANDY_LEASE_MISSING");
+      clock.mockReturnValue(renewedAt);
+      mockRenewHandyRequest.mockResolvedValue(lease);
+      const renewed = await proxy(request("/", cookie));
+      expect(mockRenewHandyRequest).toHaveBeenCalledOnce();
+      expect(renewed.cookies.get(lease.name)?.value).toBe(lease.value);
+
+      clock.mockReturnValue(issuedAt + 50_000);
+      const next = await proxy(request("/", `${cookie}; ${lease.name}=${lease.value}`));
+      expect(next.status).toBe(200);
+      expect(mockRenewHandyRequest).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("does not treat a Supabase identity as the canonical app session", async () => {

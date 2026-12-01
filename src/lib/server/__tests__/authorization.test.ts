@@ -136,7 +136,7 @@ describe("resolveAuthorization() & centralized Auth-Source", () => {
     }
   });
 
-  it("5. Benutzer deaktiviert", async () => {
+  it.each([false, true])("5. Benutzer deaktiviert (PIN-Sitzung: %s)", async (handySession) => {
     vi.spyOn(appSessionModule, "readAppSession").mockResolvedValue({
       ok: true,
       session: {
@@ -146,6 +146,7 @@ describe("resolveAuthorization() & centralized Auth-Source", () => {
         displayName: "Max Kreile",
         issuedAt: 0,
         expiresAt: Date.now() + 10000,
+        ...(handySession && { device: "handy", handySliding: true, pinFingerprint: "a".repeat(64) }),
       },
     });
 
@@ -163,7 +164,7 @@ describe("resolveAuthorization() & centralized Auth-Source", () => {
     const result = await resolveAuthorization();
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.reason).toBe("USER_INACTIVE");
+      expect(result.reason).toBe(handySession ? "INVALID_SESSION" : "USER_INACTIVE");
       expect(result.message).toBe("AUTH_ERROR: Benutzer deaktiviert");
     }
   });
