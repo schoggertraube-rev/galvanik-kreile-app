@@ -1,5 +1,4 @@
 import type { CustomersListRead } from "@/lib/server/customersListRead";
-
 export async function fetchCustomersList(signal?: AbortSignal): Promise<CustomersListRead> {
   const page = new AbortController();
   const abort = () => page.abort();

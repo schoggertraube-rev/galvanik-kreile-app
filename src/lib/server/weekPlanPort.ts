@@ -41,7 +41,7 @@ export function readBetriebsruheForCalendar(tx: PrivilegedTenantTransaction, ten
 export async function readWeekPlan(tenantId: string, isoWeek: string): Promise<Wochenplan> {
   const kalenderwoche = tageDerWoche(isoWeek);
   return withPrivilegedTenantTransaction({tenantId}, async tx => {
-    const {betriebsruhe} = await readBetriebsruheForCalendar(tx, tenantId);
+    const {betriebsruhe} = await readBetriebsruheInTransaction(tx, tenantId);
     if (!Array.isArray(betriebsruhe)) throw Error('WEEK_PLAN_CLOSURES_UNAVAILABLE');
     const geschlossen = new Set(betriebsruhe);
     const arbeitstage = kalenderwoche.filter(datum => isWorkingDay(datum) && !geschlossen.has(datum));
