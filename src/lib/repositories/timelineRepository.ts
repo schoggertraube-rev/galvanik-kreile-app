@@ -1,5 +1,7 @@
 import { OfflineManager } from "@/lib/offline/OfflineManager";
-import { getGlobalTimelineDb, getTimelineForCustomerDb, getTimelineForOrderDb } from "@/app/actions/timeline.actions";
+import { getGlobalTimelineDb, getTimelineForCustomerDb } from "@/app/actions/timeline.actions";
+import { leseObjektVerlaufAction } from "@/app/actions/logging.actions";
+import type { ObjektVerlaufZeile } from "@/lib/server/objektVerlauf";
 
 export type TimelineEntry = {
   id: string;
@@ -44,15 +46,15 @@ export const timelineRepository = {
     }
   },
   
-  async getForOrder(orderId: string): Promise<TimelineEntry[]> {
+  async getForOrder(orderId: string): Promise<ObjektVerlaufZeile[]> {
     if (OfflineManager.isOffline()) return [];
     try {
-      const result = await getTimelineForOrderDb(orderId);
-      if (!result.ok) {
-        console.error("timelineRepository.getForOrder error:", result.message);
+      const result = await leseObjektVerlaufAction({ typ: "auftrag", id: orderId });
+      if (result.code !== "OK") {
+        console.error("timelineRepository.getForOrder error:", result.code);
         return [];
       }
-      return result.data as TimelineEntry[];
+      return result.zeilen;
     } catch (err) {
       console.error("Error fetching order timeline:", err);
       return [];
