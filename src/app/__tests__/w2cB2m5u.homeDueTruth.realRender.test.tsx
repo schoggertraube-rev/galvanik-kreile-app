@@ -81,6 +81,15 @@ describe("F1-R0 root route containment", () => {
     await expect(RootPage()).rejects.toThrow("REDIRECT:/start");
   });
 
+  it("leitet eine wegen Deaktivierung ungültige Handy-Sitzung zum Start um", async () => {
+    ports.resolveAuthorization.mockResolvedValue({
+      ok: false,
+      reason: "INVALID_SESSION",
+      message: "AUTH_ERROR: Benutzer deaktiviert",
+    });
+    await expect(RootPage()).rejects.toThrow("REDIRECT:/start");
+  });
+
   it("does not start-bounce a valid session when readiness fails", async () => {
     ports.resolveAuthorization.mockResolvedValue({
       ok: false,
