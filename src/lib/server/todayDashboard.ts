@@ -323,9 +323,9 @@ async function readTodaySupport(auth:AuthorizationSnapshot,today:string,access:R
 }
 
 export type TodayQuoteFollowup={isMine?:boolean;id:string;title:string;dueDate:string;quoteId:string;quoteNumber:string;customerName:string};
-export function todayResponsibilityIds(auth:AuthorizationSnapshot,orders:Awaited<ReturnType<typeof getOperationalOrders>>,support:Pick<Awaited<ReturnType<typeof readTodaySupport>>,'invoices'|'prepayments'|'invoiceMailSource'>,complaints:ComplaintReadResult|{code:'SOURCE_INCOMPLETE';message:string}){
+export function todayResponsibilityIds(auth:AuthorizationSnapshot,orders:Awaited<ReturnType<typeof getOperationalOrders>>,support:Pick<Awaited<ReturnType<typeof readTodaySupport>>,'invoices'|'prepayments'|'invoiceMailSource'>,complaints:ComplaintReadResult|{code:'SOURCE_INCOMPLETE';message:string},today:string){
  return [...new Set([...orders.map(row=>row.id),...support.invoices.flatMap(row=>row.order_id?[row.order_id]:[]),...support.prepayments.map(row=>row.order_id),
-  ...(complaints.code==='OK'?complaintAttention(complaints.complaints,auth.areas??[]).flatMap(row=>row.orderId?[row.orderId]:[]):[]),
+  ...(complaints.code==='OK'?complaintAttention(complaints.complaints,auth.areas??[],today).flatMap(row=>row.orderId?[row.orderId]:[]):[]),
   ...(support.invoiceMailSource.code==='OK'?support.invoiceMailSource.data.groups.flatMap(row=>row.orderId?[row.orderId]:[]):[])])];
 }
 export async function readTodayQuoteSources(graphAllowed:boolean,readAt:Date){
@@ -397,7 +397,7 @@ export async function collectTodaySources(auth: AuthorizationSnapshot,readCompla
   ]);
 
   const orders=orderSource.code==='OK'?orderSource.data:[];
-  const responsibilityIds=todayResponsibilityIds(auth,orders,support,complaints);
+  const responsibilityIds=todayResponsibilityIds(auth,orders,support,complaints,today);
   const responsibilityRead=withPageReadPhase('today.responsibility',()=>readTodayResponsibilities(auth,responsibilityIds));
   logPageReadPhase('today.initial',diagnosticStarted,{rows:orders.length});
   // One existing App composition owns the narrow bulk U2 projection and
@@ -528,7 +528,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   const quoteSchedule=projectQuoteSchedule({code:moneyAllowed?quoteActions.code:followupsKnown&&quoteScheduleMissing.length===0?'OK':'SOURCE_INCOMPLETE',rows:quoteScheduleRows,missingQuoteIds:quoteScheduleMissing},calendar);
 
   const complaintsKnown=complaints.code==='OK';
-  const complaintCases=complaints.code==='OK'?complaintAttention(complaints.complaints,auth.areas??[]):[];
+  const complaintCases=complaints.code==='OK'?complaintAttention(complaints.complaints,auth.areas??[],today):[];
   if(followupsKnown)for(const task of quoteFollowups.tasks)add({key:'task:'+task.id,field:'action',kind:'task',title:task.title,meta:'KV '+task.quoteNumber+' · '+task.customerName,urgency:'warning',dueDate:task.dueDate,target:{screen:'kv',arg:task.quoteId},primaryActionLabel:'Öffnen'});
   for(const attention of complaintCases)add({key:attention.key,field:'action',kind:'complaint',title:attention.title,meta:attention.meta,urgency:attention.urgency,orderId:attention.orderId,target:attention.target,primaryActionLabel:attention.actionLabel as TodayItem['primaryActionLabel']});
 
@@ -970,7 +970,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
    liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
    readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),
-   readTodayResponsibilitiesInTransaction(tx,auth,todayResponsibilityIds(auth,orders,money,complaints)),
+   readTodayResponsibilitiesInTransaction(tx,auth,todayResponsibilityIds(auth,orders,money,complaints,calendar.today)),
   ]);
   if(liveBatch&&batch?.code==='OK'){
    const liveRows=new Map(liveBatch.map(row=>[row.orderId,row]));

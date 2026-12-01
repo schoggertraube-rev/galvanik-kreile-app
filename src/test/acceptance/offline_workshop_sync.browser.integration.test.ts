@@ -16,7 +16,7 @@ import {replayOfflineWorkshopAction} from '@/app/actions/offlineWorkshop.actions
 import {getIntakeMessagesAction,finishIntakeUseAction,saveIntakeNoteAction,saveGoodsReceiptAction} from '@/app/actions/eingang.actions';
 import {importOutlookMailAction} from '@/app/actions/communications.actions';
 import {installMailProvider} from '../../../e2e/ablauf/mailProvider';
-import {getTodayDeviceAction} from '@/app/actions/today.actions';
+import {todayDevicePort} from '../../../e2e/ablauf/todayDevicePort';
 import {getCustomersDb} from '@/lib/server/customersListRead';
 import {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import {createQuoteAction,readQuoteAction,listOpenQuotesAction,changeQuoteLifecycleAction,convertQuoteToOrderAction} from '@/app/actions/quotes.actions';
@@ -25,7 +25,7 @@ import {offlinePartition} from '@/lib/server/offlinePartition';
 beforeAll(enableOutlookTestFixture);
 if(!process.env.DATABASE_URL||process.env.DATABASE_URL!==process.env.H18_EXPECTED_DATABASE_URL||!['127.0.0.1','localhost'].includes(new URL(process.env.DATABASE_URL).hostname)||new URL(process.env.DATABASE_URL).pathname!=='/postgres'||!tenant.startsWith('TEST-'))throw Error('TEST_OWN_LOOPBACK_REQUIRED');
 
-it('S06 U3 thin reader preserves the canonical no-area denial',async()=>{const actor=await createFixture([],'werkstatt');expect(await withSession(actor,()=>getTodayDeviceAction())).toMatchObject({code:'FORBIDDEN'});});
+it('S06 U3 GET preserves the canonical no-area denial',async()=>{const actor=await createFixture([],'werkstatt');expect(await withSession(actor,todayDevicePort)).toMatchObject({code:'FORBIDDEN'});});
 
 it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('KORR S03 offline restart exactly-once conflict task and actual logout retain pending originals',async()=>{
  const customerId=await customerFixture('Browser Werkstatt'),created=await intakeOrderFixture('Browser Werkstatt',customerId),orderId=created.receipt.orderId,itemId=created.receipt.items[0].id;
@@ -76,7 +76,7 @@ it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('KORR S03 offline restart exact
  const compiled=await build({stdin:{contents:`export * from './src/lib/offline/pendingStore.ts';export * from './src/lib/offline/devicePortRead.ts';export * from './src/lib/offline/refreshDeviceQuotes.ts';export * from './src/lib/offline/refreshDeviceMessages.ts';export * from './src/lib/offline/refreshDeviceToday.ts';export {syncPendingFiles} from './src/lib/offline/syncPendingFiles.ts';export {clearLoggedOutReadState} from './src/lib/offline/logoutReadState.ts';export {removeCacheScopeMarker} from './src/lib/offline/cacheScopeMarker.ts';`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
  let loseFirstResponse=true,actor=full,quoteListCalls=0,messageReadCalls=0,todayReadCalls=0;
  const server=createServer(async(req,res)=>{
-  if(req.url==='/device-today'){todayReadCalls++;const result=await readSession(()=>getTodayDeviceAction());res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;}
+  if(req.url==='/device-today'){todayReadCalls++;const result=await readSession(todayDevicePort);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;}
   if(req.url==='/device-messages'){messageReadCalls++;const result=await readSession(()=>getIntakeMessagesAction({purpose:'device'}));res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;}
 
   if(req.url==='/device-quote-list'){quoteListCalls++;const result=await readSession(()=>listOpenQuotesAction({purpose:'device'}));res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;}

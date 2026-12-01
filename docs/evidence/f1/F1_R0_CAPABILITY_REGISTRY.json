@@ -555,7 +555,6 @@
       "kind": "SERVER_ACTION_GROUP",
       "entry_point": "src/app/actions/today.actions.ts",
       "exported_functions": [
-        "getTodayDeviceAction",
         "saveTodayPreferencesAction",
         "saveTodayReminderAction",
         "readTodayOwnNoteAction",

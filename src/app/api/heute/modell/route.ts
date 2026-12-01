@@ -33,7 +33,7 @@ export async function GET(request:Request){
    const current=await readTodayHomeRevision();
    if(current&&conditional==='"'+(part?current.revisions[part as keyof typeof current.revisions]:current.revision)+'"'){
     if(!part&&current.needsRebuild)planeNachholen(auth.data.tenantId);
-    return new Response(null,{status:304,headers:{...responseHeaders,ETag:conditional}});
+    return new Response(null,{status:304,headers:{...responseHeaders,ETag:conditional,'X-Kreile-Read-At':new Date().toISOString()}});
    }
   }
   if(part){

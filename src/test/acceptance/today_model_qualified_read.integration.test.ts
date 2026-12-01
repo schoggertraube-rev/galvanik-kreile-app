@@ -363,6 +363,7 @@ it('conditional real GET skips unchanged composition and reloads after an actual
   const output=vi.spyOn(console,'info');
   try{
    const unchanged=await getModelRoute(request());expect(unchanged.status).toBe(304);expect(await unchanged.text()).toBe('');
+   expect(Number.isFinite(Date.parse(unchanged.headers.get('X-Kreile-Read-At')??''))).toBe(true);
    const phases=output.mock.calls.filter(call=>call[0]==='[PAGE_READ_PHASE]').map(call=>JSON.parse(String(call[1])).phase);
    expect(phases).toContain('today.model.read');expect(phases).not.toContain('today.model.compose');expect(phases).not.toContain('today.source');
   }finally{output.mockRestore();}
