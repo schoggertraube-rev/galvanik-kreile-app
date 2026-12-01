@@ -1,14 +1,3 @@
-CREATE FUNCTION private.lager_darf_inventur_abschliessen(p_akteur uuid)
-RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $funktion$
-  SELECT EXISTS (
-    SELECT 1 FROM public.app_users
-    WHERE tenant_id = nullif(btrim(current_setting('app.tenant_id', true)), '')
-      AND id = p_akteur AND active AND role IN ('admin', 'meister')
-  );
-$funktion$;
-
-REVOKE ALL ON FUNCTION private.lager_darf_inventur_abschliessen(uuid) FROM PUBLIC, anon, authenticated;
-
 CREATE OR REPLACE FUNCTION private.lager_inventur_abschluss_vorbereiten(p_session uuid, p_akteur uuid, p_methode text)
 RETURNS integer LANGUAGE plpgsql SET search_path = '' AS $funktion$
 DECLARE
@@ -18,7 +7,10 @@ DECLARE
   zeile record;
   kuerzel text;
 BEGIN
-  IF mandant IS NULL OR NOT private.lager_darf_inventur_abschliessen(p_akteur)
+  IF mandant IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.app_users
+    WHERE tenant_id = mandant AND id = p_akteur AND active AND role IN ('admin', 'meister')
+  )
   THEN RAISE EXCEPTION 'LAGER_INVENTUR_ABSCHLUSS_RECHT_FEHLT' USING ERRCODE = '42501'; END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('lager-inventur:' || mandant,0));
@@ -87,7 +79,10 @@ BEGIN
   IF mandant IS NULL OR p_befehl IS NULL OR p_csv IS NULL OR p_csv_sha IS NULL
     OR (p_pdf IS NULL) <> (p_pdf_sha IS NULL) OR (p_pdf IS NOT NULL AND p_pdf = p_csv)
     OR (p_xlsx IS NULL) <> (p_xlsx_sha IS NULL) OR (p_xlsx IS NOT NULL AND (p_xlsx = p_csv OR p_xlsx = p_pdf))
-    OR NOT private.lager_darf_inventur_abschliessen(p_akteur)
+    OR NOT EXISTS (
+      SELECT 1 FROM public.app_users
+      WHERE tenant_id = mandant AND id = p_akteur AND active AND role IN ('admin', 'meister')
+    )
   THEN RAISE EXCEPTION 'LAGER_INVENTUR_ARCHIVBELEG_UNGUELTIG' USING ERRCODE = '22023'; END IF;
   IF p_fehlende_orte IS NULL OR (SELECT count(DISTINCT id) FROM unnest(p_fehlende_orte) AS x(id))<>cardinality(p_fehlende_orte)
     THEN RAISE EXCEPTION 'LAGER_INVENTUR_FEHLSTELLEN_UNGUELTIG' USING ERRCODE='22023'; END IF;
@@ -122,7 +117,10 @@ DECLARE
 BEGIN
   IF mandant IS NULL OR p_neu IS NULL OR p_ursprung IS NULL OR p_grund IS NULL
     OR btrim(p_grund) = '' OR length(p_grund) > 2000
-    OR NOT private.lager_darf_inventur_abschliessen(p_akteur)
+    OR NOT EXISTS (
+      SELECT 1 FROM public.app_users
+      WHERE tenant_id = mandant AND id = p_akteur AND active AND role IN ('admin', 'meister')
+    )
   THEN RAISE EXCEPTION 'LAGER_INVENTUR_NACHTRAG_UNGUELTIG' USING ERRCODE = '22023'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('lager-inventur:' || mandant,0));
   SELECT stichtag INTO kalender FROM public.inventory_sessions
