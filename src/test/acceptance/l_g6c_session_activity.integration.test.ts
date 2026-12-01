@@ -98,9 +98,9 @@ it('continues a real mobile login across requests and revokes it at PIN change',
     clock.mockReturnValue(issuedAt + 30 * day + hour);
     expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: true });
     expect(await withRequest(cookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
-    expect(await withRequest(`${lease.name}=${lease.value}`, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'NO_SESSION' });
     clock.mockReturnValue(renewedExpiresAt + hour);
     expect(await withRequest(renewedCookie, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'INVALID_SESSION' });
+    expect(await withRequest(`${lease.name}=${lease.value}`, resolveAuthorization, false, browser)).toMatchObject({ ok: false, reason: 'NO_SESSION' });
   } finally {
     clock.mockRestore();
   }
