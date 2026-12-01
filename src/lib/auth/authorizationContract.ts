@@ -21,7 +21,7 @@ export type LagerCapability =
 const LAGER_ROLE_CAPABILITIES: Record<AppRole, readonly LagerCapability[]> = {
   developer: [],
   admin: ["lager.lesen", "lager.buchen", "lager.zaehlen", "lager.stamm", "lager.werte", "lager.inventur_abschliessen"],
-  meister: ["lager.lesen", "lager.buchen", "lager.zaehlen", "lager.stamm"],
+  meister: ["lager.lesen", "lager.buchen", "lager.zaehlen", "lager.stamm", "lager.werte", "lager.inventur_abschliessen"],
   buero: ["lager.lesen", "lager.buchen", "lager.zaehlen", "lager.stamm"],
   werkstatt: ["lager.lesen", "lager.buchen", "lager.zaehlen", "lager.stamm"],
   readonly: ["lager.lesen"],
