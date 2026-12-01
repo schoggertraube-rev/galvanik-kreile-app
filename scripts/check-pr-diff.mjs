@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import ts from 'typescript';
+import { buildTestArguments } from './test-staged-related.mjs';
 
 const [base, head] = process.argv.slice(2);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -72,10 +73,9 @@ if (diagnostics.length) {
 }
 
 if (fullProject || input.length) {
+  const files = input.map(file => file.startsWith('-') ? `./${file}` : file);
   const args = fullProject ? ['scripts/run-unit-tests.mjs'] : [
-    'node_modules/vitest/vitest.mjs', 'related', '--run', '--reporter=dot', '--passWithNoTests',
-    '--exclude', '**/*.integration.test.ts', '--exclude', '**/*.integration.test.tsx',
-    ...input.map(file => file.startsWith('-') ? `./${file}` : file),
+    'node_modules/vitest/vitest.mjs', ...buildTestArguments(files), '--reporter=dot',
   ];
   const result = spawnSync(process.execPath, args, { env: { ...process.env, NODE_ENV: 'test' }, stdio: 'inherit' });
   if (result.error) throw result.error;
