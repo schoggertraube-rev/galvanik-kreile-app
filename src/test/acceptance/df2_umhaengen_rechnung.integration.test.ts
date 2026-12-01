@@ -9,6 +9,7 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {createFixture,full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {createCustomerAction} from '@/app/actions/customers.actions';
 import {assignIntakeCustomerAction,changeIncomingInvoiceStatusAction,clarifyIncomingInvoiceAction,finishIntakeFileAction,getIncomingInvoiceAction,prepareIntakeFileAction,saveIncomingInvoiceAction,setIntakeNoBusinessAction} from '@/app/actions/eingang.actions';
+import {leseObjektVerlaufAction} from '@/app/actions/logging.actions';
 import {createAdminClient} from '@/lib/supabase/admin';
 import {eingangCopy} from '@/ui/eingangCopy';
 
@@ -81,6 +82,10 @@ it('gibt das Umhängen an einen Kunden nach der Ungültigerklärung der verknüp
  expect(vorher.vorgang_id).toBe(invoice.id);
  expect(await withSession(full,()=>clarifyIncomingInvoiceAction({invoiceId:invoice.id,version:invoice.version,clientKey:randomUUID(),
   result:'ungueltig',reason:'TEST ungültiger Beleg',paidDate:null,proofFileId:null,duplicateId:null,fields:null}))).toMatchObject({code:'OK'});
+ const bezug={typ:'eingang',id:itemId};
+ expect(await withSession(full,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'OK',zeilen:expect.arrayContaining([
+  expect.objectContaining({text:'Rechnung geklärt',grund:'TEST ungültiger Beleg'}),
+ ])});
  const geklaert=await stand(itemId);
  expect(await withSession(full,()=>assignIntakeCustomerAction({
   itemId,version:geklaert.version,customerId:kunde,mode:'move',clientEventId:randomUUID(),

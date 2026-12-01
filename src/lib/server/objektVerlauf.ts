@@ -32,7 +32,7 @@ export async function leseVerlaufsquelle(auth: AuthorizationSnapshot, bezug: Obj
       SELECT event.id, to_char(event.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS zeit,
              event.event_type AS art, event.user_id::text AS login, person.full_name AS name,
              coalesce(event.payload->>'grund', event.payload->>'reason') AS grund,
-             CASE WHEN event.event_type IN ('PAYMENT_CONFIRMED_V1', 'PAYMENT_REVERSED_V1')
+             CASE WHEN event.event_type = 'PAYMENT_CONFIRMED_V1'
                AND event.status = 'success' AND event.payload->>'currency' = 'EUR'
                THEN event.payload->>'amountCents' END AS betrag
         FROM public.events event
@@ -46,12 +46,14 @@ export async function leseVerlaufsquelle(auth: AuthorizationSnapshot, bezug: Obj
   const eingang = await leseEingang(bezug.id);
   if (eingang.code !== 'OK') return { code: eingang.code };
 
+  const rechnungsereignis = sql`event.nachher->>'command' IN ('rechnung.erfassen', 'rechnung.unklar', 'rechnung.status', 'rechnung.klaeren')`;
   const zeilen = await withPrivilegedTenantTransaction(auth, tx => tx.execute<Verlaufsquelle>(sql`
     SELECT event.id::text, to_char(event.zeit AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS zeit,
-           CASE WHEN event.nachher->>'command' IN ('rechnung.erfassen', 'rechnung.unklar', 'rechnung.status', 'rechnung.klaeren')
-             THEN event.nachher->>'command' ELSE 'INTAKE:' || event.art END AS art,
+           CASE WHEN ${rechnungsereignis} THEN event.nachher->>'command' ELSE 'INTAKE:' || event.art END AS art,
            event.von AS login, person.full_name AS name,
-           coalesce(event.nachher->>'grund', event.nachher->>'reason') AS grund, NULL::text AS betrag
+           coalesce(CASE WHEN ${rechnungsereignis} THEN event.nachher->'intent'->>'reason' END,
+             event.nachher->>'grund', event.nachher->>'reason') AS grund,
+           NULL::text AS betrag
       FROM public.intake_event event
       LEFT JOIN public.app_users person ON person.tenant_id = event.tenant_id AND person.id::text = lower(event.von)
      WHERE event.tenant_id = ${auth.tenantId} AND event.item_id = ${bezug.id}::uuid
@@ -70,7 +72,8 @@ export async function leseObjektVerlauf(auth: AuthorizationSnapshot, bezug: Obje
     const geldrecht = betragLesbar || hasAuthorizationArea(auth, 'buchhaltung');
     return { code: 'OK' as const, zeilen: quelle.zeilen.map((zeile): ObjektVerlaufZeile => {
       const geld = /^(?:PAYMENT_|INVOICE_|CUSTOMER_CREDIT_|rechnung\.)/.test(zeile.art)
-        || zeile.art === 'COSTS_BOOKED' || zeile.art === 'ORDER_INVOICE_PRICES_SET_V1';
+        || zeile.art === 'COSTS_BOOKED' || zeile.art === 'ORDER_INVOICE_PRICES_SET_V1'
+        || zeile.art === 'ORDER_GOODS_OUT_DEBT_OVERRIDE_V1';
       const neutral = geld && !geldrecht;
       const cents = Number(zeile.betrag);
       const betrag = betragLesbar && zeile.betrag !== null && Number.isSafeInteger(cents) ? formatEuro(cents) : null;
