@@ -73,6 +73,12 @@ it.each([0,1,200])('liest %i gespeicherte Lieferpositionen und den berichtigten 
   await sql`UPDATE public.intake_suggestion SET status='verworfen'
    WHERE tenant_id=${tenant} AND item_id=${itemId} AND file_id=${fileId} AND feld='beleg.nummer'`;
   expect(await read()).toBeNull();
+  await sql`UPDATE public.intake_item SET anliegen=ARRAY['rechnung'] WHERE tenant_id=${tenant} AND id=${itemId}`;
+  await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,file_id,feld,wert,sicherheit,sicherheit_wert,status)
+   VALUES (${tenant},${itemId},${fileId},'rechnung.nummer',to_jsonb('TEST-RE-03'::text),'sicher',1,'offen'),
+    (${tenant},${itemId},${fileId},'lieferscheinnummer',to_jsonb('TEST-LS-03'::text),'sicher',1,'offen')`;
+  expect(await read()).toMatchObject({fileId,belegart:'lieferantenrechnung',belegnummer:'TEST-RE-03',rechnungId:null,
+   bezug:{lieferscheinNummern:['TEST-LS-03']}});
  }
 });
 
@@ -84,7 +90,7 @@ it('wechselt Lieferanten nur für offene oder unklare Rechnungen im Rechnungsker
  if(b.code!=='OK'||c.code!=='OK')throw Error('TEST_I3_LIEFERANT_ANLAGE');
  const itemId=randomUUID(),nummer='TEST-I3-'+randomUUID().slice(0,8);
  const dateien:string[]=[];
- for(const bezeichnung of ['Hauptrechnung','Nebenrechnung','Ohne Lieferant','Doppelte Rechnung','Lieferschein']){
+ for(const bezeichnung of ['Hauptrechnung','Nebenrechnung','Ohne Lieferant','Doppelte Rechnung','Lieferschein','Erkannte Rechnung']){
   const fileId=randomUUID(),pdf=await PDFDocument.create();
   pdf.addPage().drawText('TEST '+bezeichnung);
   const bytes=await pdf.save();
@@ -115,7 +121,9 @@ it('wechselt Lieferanten nur für offene oder unklare Rechnungen im Rechnungsker
   graph_message_id=${'TEST-i3-'+itemId},absender_adresse='test-i3@example.invalid'
   WHERE tenant_id=${tenant} AND id=${itemId}::uuid`;
  await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,file_id,feld,wert,sicherheit,sicherheit_wert,status)
-  VALUES (${tenant},${itemId},${lieferschein},'lieferscheinnummer',to_jsonb('TEST-LS-CHEM'::text),'sicher',1,'offen')`;
+  VALUES (${tenant},${itemId},${lieferschein},'lieferscheinnummer',to_jsonb('TEST-LS-CHEM'::text),'sicher',1,'offen'),
+   (${tenant},${itemId},${dateien[5]},'rechnung.nummer',to_jsonb('TEST-RE-OFFEN'::text),'sicher',1,'offen'),
+   (${tenant},${itemId},${dateien[5]},'lieferscheinnummer',to_jsonb('TEST-LS-CHEM'::text),'sicher',1,'offen')`;
  const fachdateien=[dateien[0],dateien[1],lieferschein];
  for(const [index,fileId] of fachdateien.entries()){
   await sql`INSERT INTO public.intake_suggestion(tenant_id,item_id,file_id,feld,wert,sicherheit,sicherheit_wert,status)

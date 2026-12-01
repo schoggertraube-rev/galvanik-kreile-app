@@ -53,12 +53,17 @@ function lesePositionen(hinweise: readonly Hinweis[]): LagerBelegPosition[] {
 async function leseFachbelege(tx: PrivilegedTenantTransaction, tenantId: string, itemId: string) {
  const [eingang] = await tx.execute<Eingang>(sql`
   SELECT item.id::text,item.anliegen,item.kunde_id AS "kundeId",item.zuordnung,item.einsatz_aktion AS "einsatzAktion",
-    coalesce((SELECT jsonb_agg(jsonb_build_object('id',file.id,'sha256',file.sha256,'lieferschein',EXISTS (
-      SELECT 1 FROM public.intake_suggestion s
-      WHERE s.tenant_id=file.tenant_id AND s.item_id=file.item_id AND s.file_id=file.id
-       AND s.status IN ('offen','uebernommen') AND s.feld IN ('beleg.nummer','lieferscheinnummer')))
+    coalesce((SELECT jsonb_agg(jsonb_build_object('id',file.id,'sha256',file.sha256,'lieferschein',
+      coalesce(hinweise.lieferschein AND NOT hinweise.rechnung,false))
       ORDER BY file.reihenfolge,file.id)
-     FROM public.intake_file file WHERE file.tenant_id=item.tenant_id AND file.item_id=item.id
+     FROM public.intake_file file CROSS JOIN LATERAL (
+      SELECT bool_or(s.feld IN ('beleg.nummer','lieferscheinnummer')) AS lieferschein,
+        bool_or(s.feld IN ('rechnung.nummer','rechnung.datum')) AS rechnung
+      FROM public.intake_suggestion s
+      WHERE s.tenant_id=file.tenant_id AND s.item_id=file.item_id AND s.file_id=file.id
+        AND s.status IN ('offen','uebernommen')
+        AND s.feld IN ('beleg.nummer','lieferscheinnummer','rechnung.nummer','rechnung.datum')
+     ) hinweise WHERE file.tenant_id=item.tenant_id AND file.item_id=item.id
       AND ${gespeichertesBelegoriginal}),'[]'::jsonb) AS dateien,
     NOT EXISTS(SELECT 1 FROM public.intake_file datei WHERE datei.tenant_id=item.tenant_id AND datei.item_id=item.id
       AND datei.erkennung_status NOT IN ('fertig','fehler')) AS "erkennungFertig"
