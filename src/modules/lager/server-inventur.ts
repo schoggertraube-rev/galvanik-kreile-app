@@ -79,6 +79,7 @@ export async function imInventurPort<T>(
   } catch (error) {
     const ursache = error instanceof Error ? error.cause ?? error : error;
     const code = ursache && typeof ursache === "object" && "code" in ursache ? ursache.code : null;
+    if (code === "42501") return { ok: false, error: "FORBIDDEN", message: rechtFehlt };
     if (code === "23505") return { ok: false, error: "CONFLICT", message: LAGER_INVENTUR_COPY.belegt };
     if (code === "22023" || code === "23503" || code === "23514" || code === "22008") return ungueltig();
     return { ok: false, error: "DB_ERROR", message: LAGER_INVENTUR_COPY.erneut };
