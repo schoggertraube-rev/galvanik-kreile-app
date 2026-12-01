@@ -64,6 +64,7 @@ vi.mock("@/lib/offline/workshopRejectionContract", () => ({}));
 vi.mock("@/components/communication/CommunicationPanel", () => ({ CommunicationPanel: () => null }));
 vi.mock("@/modules/orders/public", () => ({
   ComplaintPanel: () => null,
+  OrderStationAttachmentPanel: () => null,
   OrderCardView: ({ state, actions, deviceInvoiceId }: { state: OrderCardState; actions: OrderCardActionPorts; deviceInvoiceId?: string }) => state.kind === "data" && <>
     <p>{actions.feedback.message}</p>
     <p>{state.card.title}</p>
@@ -72,7 +73,7 @@ vi.mock("@/modules/orders/public", () => ({
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onChangeDueDate?.("2026-12-03", "TEST")}>Termin speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onSaveContent?.({ note: "TEST", items: [] })}>Auftragsnotiz speichern</button>
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onConfirmPayment("bar")}>Zahlung bestätigen</button>
-    <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>
+    {actions.itemStatus?.visible && <button onClick={() => void actions.onToggleItemFinished?.("TEST-TEIL", true)}>Teil fertig melden</button>}
     <button disabled={actions.feedback.kind === "submitting"} onClick={() => void actions.onDuplicate?.()}>Duplizieren</button>
     <button onClick={() => void actions.manualShipping?.send({
       shipmentId: "TEST-PAKET", expectedUpdatedAt: ports.shippingState.expectedUpdatedAt, groupId: "TEST-GRUPPE",
@@ -93,9 +94,9 @@ function openShippingLogin(loginScope = firstShippingLogin) {
   });
 }
 
-function openCard(followingVersion = 1) {
+function openCard(followingVersion = 1, station = "wareneingang") {
   const response = (version: number) => ({ code: "OK", data: {
-    card: { id: orderId, orderNumber: "TEST-1", version, station: "wareneingang", dueAt: "2026-12-01", items: [] },
+    card: { id: orderId, orderNumber: "TEST-1", version, station, dueAt: "2026-12-01", items: [] },
     evidence: [],
   }});
   ports.load.mockResolvedValueOnce(response(1)).mockResolvedValue(response(followingVersion));
@@ -373,7 +374,7 @@ it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspät
   ports.pendingItem.mockResolvedValueOnce({ code: "QUEUED" });
   const late = Promise.withResolvers<unknown>();
   ports.finishItem.mockReturnValueOnce(late.promise);
-  openCard();
+  openCard(1, "galvanik");
   const button = await screen.findByRole("button", { name: "Teil fertig melden" });
   vi.useFakeTimers();
   fireEvent.click(button);
@@ -383,4 +384,10 @@ it("merkt die Fertigmeldung mit derselben Kennung vor, wenn die Anfrage verspät
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await act(async () => late.reject(new TypeError("TEST Netzwerkfehler")));
   expect(ports.pendingItem).toHaveBeenCalledExactlyOnceWith("TEST-WERKSTATT", true, ports.finishItem.mock.calls[0][0]);
+});
+
+it("bietet die Teil-Fertigmeldung außerhalb der Galvanik nicht an", async () => {
+  openCard();
+  await screen.findByRole("button", { name: "Termin speichern" });
+  expect(screen.queryByRole("button", { name: "Teil fertig melden" })).toBeNull();
 });
