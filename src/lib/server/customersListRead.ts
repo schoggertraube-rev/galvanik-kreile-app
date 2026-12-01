@@ -48,7 +48,6 @@ export function mapDbCustomer(c: InferSelectModel<typeof customers>): Customer {
 
 export type CustomerListResponse=Customer & {activeOrderCount:number;activeQuoteCount:number;hints:CustomerListSignals['hints'];complete:boolean};
 export type CustomersListRead = ActionResult<CustomerListResponse[]> & {serverReadAt?:string;cacheLoginScope?:string};
-
 export async function getCustomersDb(): Promise<CustomersListRead> {
   noStore();
   const authRes = await resolveAuthorization();
@@ -57,7 +56,6 @@ export async function getCustomersDb(): Promise<CustomersListRead> {
     return { ok: false, error: "FORBIDDEN", message: "Kundenstamm ist für diesen Login nicht freigegeben.",serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope() };
   }
   if (!db) return { ok: false, error: "DB_ERROR", message: "Database not available" };
-
   try {
     const dbCustomers = await withPrivilegedTenantTransaction(authRes.data, tx => tx.select().from(customers).where(
       and(
