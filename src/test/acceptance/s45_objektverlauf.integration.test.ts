@@ -10,6 +10,7 @@ import { readyInvoiceOrder } from '../../../e2e/ablauf/orderFixture';
 import { leseObjektVerlaufAction } from '@/app/actions/logging.actions';
 import { confirmPaymentAction } from '@/app/actions/payments.actions';
 import { formatEuro } from '@/lib/domain/formatEuro';
+import { timelineRepository } from '@/lib/repositories/timelineRepository';
 import { ACTOR_COPY } from '@/ui/allgemeinCopy';
 
 const database = process.env.DATABASE_URL;
@@ -39,4 +40,6 @@ it('S45 zeigt die Zahlungszeile ohne Geldrecht neutral und ohne Betrag', async (
     expect.objectContaining({ id: zahlung.receipt.eventId, text: ACTOR_COPY.objektVerlaufNeutral, grund: null }),
   ]) });
   expect(JSON.stringify(neutral)).not.toContain(betrag);
+  if (neutral.code !== 'OK') throw Error(`TEST S45 neutraler Verlauf: ${neutral.code}`);
+  expect(await withSession(ohneGeldrecht, () => timelineRepository.getForOrder(auftrag.orderId))).toEqual(neutral.zeilen);
 });
