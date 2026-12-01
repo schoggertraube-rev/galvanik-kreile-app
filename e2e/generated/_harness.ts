@@ -1135,6 +1135,7 @@ function interruptedActionId(controlId: string | undefined): string | undefined 
     "nachrichten.vorschlag-ja": { exportedName: "assignIntakeCustomerAction", filename: "src/app/actions/eingang.actions.ts" },
     "aufgabe.speichern": { exportedName: "saveIntakeTaskAction", filename: "src/app/actions/eingang.actions.ts" },
     "kundebearbeiten.speichern": { exportedName: "updateCustomerAction", filename: "src/app/actions/customers.actions.ts" },
+    "kundeneu.kunde-speichern": { exportedName: "createCustomerAction", filename: "src/app/actions/customers.actions.ts" },
   };
   const target = controlId ? actions[controlId] : undefined;
   if (!target) return undefined;
