@@ -189,9 +189,8 @@ export async function leseFertigterminKalender(
 
 async function leseTerminAnzeige(
   tx: PrivilegedTenantTransaction, tenantId: string, rows: QueueRow[], liesEinstellungen?: TerminEinstellungenLeser,
-  fuerHeute = false,
+  fuerHeute = false, heute = berlinCalendarDay(),
 ): Promise<TerminAnzeige> {
-  const heute = berlinCalendarDay();
   const hatLiefertermin = rows.some(row =>
     (fuerHeute || row.status !== "blocked") && row.handover_mode && parseDateOnlyText(row.due_date_text),
   );
@@ -285,7 +284,7 @@ function parseSafeCount(value: number | string): number {
 export async function readTenantOperationalOrders(
   authorization: Pick<AuthorizationSnapshot, "tenantId">,
   liesEinstellungen?: TerminEinstellungenLeser,
-  projection?:{purpose:'today'},
+  projection?:{purpose:'today'; heute?:string},
 ): Promise<OperationalOrder[]> {
   return withPrivilegedTenantTransaction(authorization, async (tx) => {
     // Same canonical view and mapper. Today does not display release authority
@@ -301,7 +300,7 @@ export async function readTenantOperationalOrders(
       FROM private.v_operational_station_queue_v1 queue
       ORDER BY created_at DESC,id
     `);
-    const zeigeTermin = await leseTerminAnzeige(tx, authorization.tenantId, rows, liesEinstellungen, projection?.purpose === "today");
+    const zeigeTermin = await leseTerminAnzeige(tx, authorization.tenantId, rows, liesEinstellungen, projection?.purpose === "today", projection?.heute);
     return mapOperationalQueueRows(rows, authorization.tenantId, zeigeTermin);
   });
 }

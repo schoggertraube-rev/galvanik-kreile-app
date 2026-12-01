@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {sql,full,withSession,createFixture} from '../../../e2e/ablauf/replayHarness';
-import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixture';
+import {customerFixture,intakeOrderFixture,invoiceCompanySettingsFixture} from '../../../e2e/ablauf/orderFixture';
 import {resolveAuthorization} from '@/lib/server/authorization';
 import {previousWorkingDay} from '@/lib/domain/workingDays';
 import {sql as query} from 'drizzle-orm';
@@ -76,6 +76,9 @@ it('W-TAG keeps the next real daily query readable after a failed source savepoi
 });
 
 it('W-TAG T05-6 combines a real overdue order and an explicit historical invoice fixture in one source-bound challenge',async()=>{
+ await invoiceCompanySettingsFixture();
+ await sql`UPDATE public.company_settings SET betriebsruhe='[]'::jsonb,termin_knapp_arbeitstage=2
+  WHERE tenant_id=${tenant}`;
  const customerId=await customerFixture('TEST S05 Doppelgrund'),order=await intakeOrderFixture('TEST S05 Doppelgrund',customerId);
  const [clock]=await sql`SELECT ((statement_timestamp() AT TIME ZONE 'Europe/Berlin')::date-1)::text AS yesterday`;
  const dueDate=previousWorkingDay(clock.yesterday);
@@ -88,6 +91,7 @@ it('W-TAG T05-6 combines a real overdue order and an explicit historical invoice
  const read=()=>withSession(full,async()=>{const auth=await resolveAuthorization();if(!auth.ok)throw Error('TEST_S05_AUTH');return readTodayDashboard(auth.data,getComplaints,getQuoteFollowupsForTodayAction, readBetriebsruheInTransaction);});
  const first=await read(),groups=first.challenges?.groups.filter(row=>row.orderId===order.receipt.orderId);
  expect(groups).toHaveLength(1);expect(groups?.[0].reasons.map(reason=>reason.textKey)).toEqual(['day.challenge_late','day.challenge_debt']);
+ expect(groups?.[0].reasons[0]).toMatchObject({sourceId:order.receipt.orderId,werte:{date:dueDate}});
  expect(groups?.[0].action).toBeNull();expect(first.challenges?.missing).toContain('CHALLENGE_PAYMENT_ACTION:'+invoiceId);
  expect((await read()).challenges?.groups.filter(row=>row.orderId===order.receipt.orderId)).toEqual(groups);
 });

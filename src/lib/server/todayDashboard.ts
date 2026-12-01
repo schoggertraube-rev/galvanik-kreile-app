@@ -388,7 +388,7 @@ export async function collectTodaySources(auth: AuthorizationSnapshot,readCompla
   const incompleteComplaints={code:'SOURCE_INCOMPLETE' as const,message:'TODAY_COMPLAINT_SOURCE'};
   const incompleteFollowups={code:'SOURCE_INCOMPLETE' as const,message:'TODAY_QUOTE_FOLLOWUP_SOURCE'};
   const [orderSource, graph, support, complaints,quoteFollowups,companyLetter] = await Promise.all([
-    withPageReadPhase('today.orders',()=>ordersAllowed ? (operationalSource??getOperationalOrders(auth,{purpose:'today'},readTerminEinstellungen)).then(data=>({code:'OK' as const,data})).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'orders',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const};}) : Promise.resolve({code:'OK' as const,data:[]})),
+    withPageReadPhase('today.orders',()=>ordersAllowed ? (operationalSource??getOperationalOrders(auth,{purpose:'today',heute:today},readTerminEinstellungen)).then(data=>({code:'OK' as const,data})).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'orders',name:error instanceof Error?error.name:'UnknownError'});return {code:'SOURCE_INCOMPLETE' as const};}) : Promise.resolve({code:'OK' as const,data:[]})),
     withPageReadPhase('today.graph',async()=>graphAllowed?(deferLive?incompleteGraph:await getIntakeMessagesAction({purpose:'tag',jetzt:readNow}).catch(()=>incompleteGraph)):{code:'FORBIDDEN' as const,message:''}),
     withPageReadPhase('today.support',()=>readTodaySupport(auth,today,access,deferLive)),
     withPageReadPhase('today.complaints',async()=>access.complaints?(deferLive?incompleteComplaints:await readComplaints().catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'complaints',name:error instanceof Error?error.name:'UnknownError'});return incompleteComplaints;})):{code:'OK' as const,complaints:[]}),
@@ -926,7 +926,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   const storedOrders=value('orders');
   const cachedOperationalSource:TodayDashboardSources['orderSource']=Array.isArray(storedOrders)&&storedOrders.every(row=>modelRecord(row)&&typeof row.id==='string'&&Number.isSafeInteger(row.version))?{code:'OK',data:storedOrders as Extract<TodayDashboardSources['orderSource'],{code:'OK'}>['data']}:{code:'SOURCE_INCOMPLETE'};
   const needsOrderTerms = cachedOperationalSource.code !== 'OK' || cachedOperationalSource.data.some(order => !Object.hasOwn(order, 'terminStand'));
-  const operationalRead=hasAnyAuthorizationArea(auth)?live<TodayDashboardSources['orderSource']>('orders',cachedOperationalSource,async()=>({code:'OK',data:await getOperationalOrders(auth,{purpose:'today'},ports.readTerminEinstellungen)}),needsOrderTerms):cachedOperationalSource;
+  const operationalRead=hasAnyAuthorizationArea(auth)?live<TodayDashboardSources['orderSource']>('orders',cachedOperationalSource,async()=>({code:'OK',data:await getOperationalOrders(auth,{purpose:'today',heute:calendar.today},ports.readTerminEinstellungen)}),needsOrderTerms):cachedOperationalSource;
   const unknownGraph:TodayDashboardSources['graph']={code:'SOURCE_INCOMPLETE',message:PAGE_READ_COPY.sourceIncomplete};
  const cachedGraph=access.messages?project<TodayDashboardSources['graph']>('messages',unknownGraph,payload=>ports.messages(auth,payload)):unknownGraph;
  const graphRead=access.messages?live<TodayDashboardSources['graph']>('messages',cachedGraph,()=>getIntakeMessagesAction({purpose:'tag',jetzt:readAt}),cachedGraph.code==='OK'&&cachedGraph.tagFakten?.code!=='OK'):{code:'FORBIDDEN' as const,message:''};
