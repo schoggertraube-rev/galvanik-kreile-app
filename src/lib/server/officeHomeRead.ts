@@ -6,6 +6,7 @@ import { hasAnyAuthorizationArea, hasAuthorizationArea, type AuthorizationSnapsh
 import { getOperationalOrders } from "@/lib/server/operationalOrders";
 import type { TerminEinstellungenLeser } from "@/lib/server/orderStationRead";
 import { readTodayDashboard } from "@/lib/server/todayDashboard";
+import { readTodayCalendar } from "@/lib/today/todayDashboardPolicy";
 import type { OperationalOrder } from "@/lib/types/operationalOrder";
 import {
   buildOrdersHomeProjection,
@@ -58,7 +59,7 @@ async function loadOfficeHomeWithinBudget(authorization: AuthorizationSnapshot,d
     }else{
       // Without a prepared model, keep the same live sources and defer their
       // detail reads until the client can already show the operational list.
-      const ordersRead=withPageReadPhase('home.orders',()=>getOperationalOrders(authorization,{purpose:'today'},readTerminEinstellungen));
+      const ordersRead=withPageReadPhase('home.orders',()=>getOperationalOrders(authorization,{purpose:'today',heute:readTodayCalendar(now).today},readTerminEinstellungen));
       [orderSource,dashboard]=await Promise.all([ordersRead.then(orders=>({code:'OK' as const,orders})).catch(()=>({code:'SOURCE_INCOMPLETE' as const})),withPageReadPhase('home.dashboard',()=>readTodayDashboard(authorization,getComplaints,getQuoteFollowupsForTodayAction,readTerminEinstellungen,now,ordersRead,modeled.tagQuellenPorts,deferLive))]);
       modelRead={source:modeled.code==='LIVE'?'live':'modell',pending:deferLive||modeled.code==='EMPTY',incomplete:deferLive,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.code==='EMPTY',
         ...(deferLive?{deferredReads:true}:{})};
