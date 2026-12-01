@@ -4,9 +4,9 @@
  * Unit-Tests für logout().
  *
  * Szenarien:
- * 10a. Logout löscht App-Cookie trotz Supabase-Fehler (try/finally)
+ * 10a. Logout stellt den Abmeldebeleg trotz Supabase-Fehler aus (try/finally)
  * 10b. Erfolgreicher Supabase-Logout → remoteSignOut: "success"
- * 10c. Supabase-Logout wirft → remoteSignOut: "failed", Cookie trotzdem gelöscht
+ * 10c. Supabase-Logout wirft → remoteSignOut: "failed", Abmeldebeleg wird trotzdem ausgestellt
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -14,9 +14,10 @@ import { logout } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/server";
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
-const { mockSignOut, mockClearAppSession, mockResolveAuthorization, mockReadScope } = vi.hoisted(() => ({
+const { mockSignOut, mockClearAppSession, mockSetLogoutReceipt, mockResolveAuthorization, mockReadScope } = vi.hoisted(() => ({
   mockSignOut: vi.fn(),
   mockClearAppSession: vi.fn(),
+  mockSetLogoutReceipt: vi.fn(),
   mockResolveAuthorization: vi.fn(),
   mockReadScope: vi.fn(),
 }));
@@ -32,6 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/server/appSession", () => ({
   clearAppSession: mockClearAppSession,
+  setAppSessionLogoutReceipt: mockSetLogoutReceipt,
   clearAppSessionCookie: mockClearAppSession,
   setAppSession: vi.fn().mockResolvedValue(undefined),
   getAppSession: vi.fn().mockResolvedValue(null),
@@ -60,7 +62,7 @@ vi.mock("next/headers", () => ({
 describe("logout() – Cookie-Bereinigung (A-10)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockClearAppSession.mockResolvedValue(undefined);
+    mockSetLogoutReceipt.mockResolvedValue(undefined);
   });
 
   it("10b – erfolgreicher Supabase-Logout → ok: true, remoteSignOut: 'success'", async () => {
@@ -69,25 +71,28 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
 
     expect(result).toEqual({ ok: true, remoteSignOut: "success" });
     expect(mockSignOut).toHaveBeenCalledOnce();
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(createClient).toHaveBeenCalledExactlyOnceWith({ writeCookies: false });
+    expect(mockSetLogoutReceipt).toHaveBeenCalledOnce();
+    expect(mockClearAppSession).not.toHaveBeenCalled();
   });
 
-  it("10c – Supabase-Logout wirft → ok: true, remoteSignOut: 'failed', Cookie trotzdem gelöscht", async () => {
+  it("10c – Supabase-Logout wirft → ok: true, remoteSignOut: 'failed', Abmeldebeleg wird ausgestellt", async () => {
     mockSignOut.mockRejectedValueOnce(new Error("Supabase network failure"));
     const result = await logout();
 
     expect(result).toEqual({ ok: true, remoteSignOut: "failed" });
     expect(mockSignOut).toHaveBeenCalledOnce();
-    // DIE KRITISCHE PRÜFUNG: clearAppSession trotz Supabase-Fehler
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(mockSetLogoutReceipt).toHaveBeenCalledOnce();
+    expect(mockClearAppSession).not.toHaveBeenCalled();
   });
 
-  it("10a – Supabase gibt Error-Objekt zurück → Cookie trotzdem gelöscht", async () => {
+  it("10a – Supabase gibt Error-Objekt zurück → Abmeldebeleg wird ausgestellt", async () => {
     mockSignOut.mockResolvedValueOnce({ error: { message: "JWT expired" } });
     const result = await logout();
 
     expect(result.ok).toBe(true);
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(mockSetLogoutReceipt).toHaveBeenCalledOnce();
+    expect(mockClearAppSession).not.toHaveBeenCalled();
   });
 
   it("revokes only the expired Supabase session and sends no cookie changes", async () => {
@@ -99,6 +104,7 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
     expect(createClient).toHaveBeenCalledExactlyOnceWith({ writeCookies: false });
     expect(mockSignOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
     expect(mockClearAppSession).not.toHaveBeenCalled();
+    expect(mockSetLogoutReceipt).not.toHaveBeenCalled();
   });
 
   it('does not call Supabase or change cookies for an older tab after relogin', async () => {
@@ -106,5 +112,6 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
     expect(await logout({ sessionScope: 'c'.repeat(64) })).toEqual({ ok: false, code: 'SESSION_CHANGED' });
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(mockClearAppSession).not.toHaveBeenCalled();
+    expect(mockSetLogoutReceipt).not.toHaveBeenCalled();
   });
 });

@@ -30,18 +30,29 @@ it('resolves the existing offline flag beside real rights and projects only its 
  expect(await sql`SELECT enabled,roles_allowed FROM public.feature_flags WHERE id='offline_24h'`).toEqual([original]);
 });
 
-it('the real logout clears the actual session before any browser-cache work',async()=>{
+it('the real logout ends its own session and leaves a newer login marker to the browser cleanup',async()=>{
  await withSession(full,async()=>{
   const session=await readAppSession();expect(session.ok).toBe(true);if(!session.ok)throw Error('TEST_SESSION');
   await setAppSession(session.session);
   const bootstrap=await getAuthBootstrapState();if(bootstrap.status!=='authenticated')throw Error('TEST_AUTH');
-  expect((await cookies()).get(CACHE_SCOPE_COOKIE)?.value).toBe(bootstrap.user.offlineLoginScope);
+  const jar=await cookies();
+  const beforeLogout=new Map(jar.getAll().map(({name,value})=>[name,value]));
+  expect(jar.get(CACHE_SCOPE_COOKIE)?.value).toBe(bootstrap.user.offlineLoginScope);
   expect((await logout()).ok).toBe(true);
   expect(await readAppSession()).toEqual({ok:false,reason:'NO_COOKIE'});
-  // Next's mutable response jar retains the expired empty tombstone until HTTP delivery.
-  expect((await cookies()).get(CACHE_SCOPE_COOKIE)?.value??'').toBe('');
-  (await cookies()).set(CACHE_SCOPE_COOKIE,'a'.repeat(64));
+  const changedCookies=jar.getAll().filter(({name,value})=>beforeLogout.get(name)!==value);
+  expect(changedCookies.map(({name})=>name)).toEqual([`logout_sperrbeleg_${bootstrap.user.offlineLoginScope}`]);
+  expect(jar.get(CACHE_SCOPE_COOKIE)?.value).toBe(bootstrap.user.offlineLoginScope);
+  jar.set(CACHE_SCOPE_COOKIE,'a'.repeat(64));
   expect(await getAuthBootstrapState()).toEqual({status:'unauthenticated'});
+
+  // Apply the delayed response after the next login has installed its reading marker.
+  await setAppSession({...session.session,issuedAt:session.session.issuedAt+1});
+  const newer=await getAuthBootstrapState();if(newer.status!=='authenticated')throw Error('TEST_NEW_AUTH');
+  expect(newer.user.offlineLoginScope).not.toBe(bootstrap.user.offlineLoginScope);
+  for(const {name,value} of changedCookies)jar.set(name,value);
+  expect(jar.get(CACHE_SCOPE_COOKIE)?.value).toBe(newer.user.offlineLoginScope);
+  expect(await getAuthBootstrapState()).toMatchObject({status:'authenticated',user:{offlineLoginScope:newer.user.offlineLoginScope}});
  });
 });
 

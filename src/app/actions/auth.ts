@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   clearAppSession,
   setAppSession,
+  setAppSessionLogoutReceipt,
   SESSION_TTL_MS,
 } from "@/lib/server/appSession";
 import { hasAuthorizationArea, readLoginSessionSettings, resolveAuthorization, resolveLoginIdentityByEmail } from "@/lib/server/authorization";
@@ -119,7 +120,7 @@ export async function logout(input?: { sessionScope: string | undefined }): Prom
   let remoteSignOut: "success" | "failed" = "success";
   try {
     // A response from the old session can arrive after a new login in another tab.
-    const supabase = input !== undefined ? await createClient({ writeCookies: false }) : await createClient();
+    const supabase = await createClient({ writeCookies: false });
     const result = input !== undefined
       ? await supabase.auth.signOut({ scope: 'local' })
       : await supabase.auth.signOut();
@@ -128,7 +129,7 @@ export async function logout(input?: { sessionScope: string | undefined }): Prom
     remoteSignOut = "failed";
     console.warn("Supabase signOut failed.");
   } finally {
-    if (input === undefined) await clearAppSession();
+    if (input === undefined) await setAppSessionLogoutReceipt();
   }
   return { ok: true, remoteSignOut };
 }

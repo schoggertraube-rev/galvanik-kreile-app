@@ -64,6 +64,23 @@ function readSessionBoundary(value: string, secret: string): string | null {
   return crypto.timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(expected, 'hex')) ? match[1] : null;
 }
 
+function logoutReceiptSignature(scope: string, expiresAt: number, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(`app-logout:v1:${scope}:${expiresAt}`).digest('hex');
+}
+
+function logoutReceiptCookieName(scope: string): string {
+  return 'logout_sperrbeleg_' + scope;
+}
+
+function hasValidLogoutReceipt(value: string | undefined, scope: string, secret: string, now: number): boolean {
+  const match = value?.match(/^(\d{1,16})\.([a-f0-9]{64})$/);
+  if (!match) return false;
+  const expiresAt = Number(match[1]);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return false;
+  const expected = logoutReceiptSignature(scope, expiresAt, secret);
+  return crypto.timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(expected, 'hex'));
+}
+
 function handyCredential(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const separator = value.indexOf('~');
@@ -288,6 +305,9 @@ export function readAppSessionCredential(
     if (!result.ok) return result;
     const scope = appSessionReadScope(token, result.session);
     if (expectedScope && scope !== expectedScope) return { ok: false, reason: "INVALID_SIGNATURE" };
+    if (hasValidLogoutReceipt(cookieStore.get(logoutReceiptCookieName(scope))?.value, scope, secret, now)) {
+      return { ok: false, reason: "NO_COOKIE" };
+    }
     const session = readSessionActivity(result.session, scope, cookieStore.get(activityCookieName(scope))?.value, secret, now);
     return { ok: true, session, token };
   }
@@ -423,6 +443,23 @@ export async function renewAppSessionActivity(
 }
 
 // ─── Cookie I/O: Löschen ────────────────────────────────────────────────────
+export async function setAppSessionLogoutReceipt(): Promise<void> {
+  const cookieStore = await cookies();
+  const credential = readAppSessionCredential(cookieStore);
+  if (!credential.ok) return;
+  const { token, session } = credential;
+  const scope = appSessionReadScope(token, session);
+  const expiresAt = session.expiresAt;
+  const signature = logoutReceiptSignature(scope, expiresAt, getSecretKey());
+  cookieStore.set(logoutReceiptCookieName(scope), `${expiresAt}.${signature}`, {
+    expires: new Date(expiresAt),
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    path: '/',
+  });
+}
+
 export async function clearAppSession(): Promise<void> {
   const cookieStore = await cookies();
   setSessionBoundary(cookieStore, 'logout');

@@ -30,6 +30,7 @@ import {
   renewAppSessionActivity,
   renewedHandyLease,
   setAppSession,
+  setAppSessionLogoutReceipt,
   signAppSession,
   verifyAppSessionToken,
   COOKIE_NAME,
@@ -84,6 +85,43 @@ function makeSession(overrides?: Partial<AppSession>): AppSession {
     ...overrides,
   };
 }
+
+describe('anmeldegebundener Abmeldebeleg', () => {
+  it('sperrt bis zum Ablauf nur die Anmeldung, für die der Beleg ausgestellt wurde', async () => {
+    const now = Date.now();
+    const expiresAt = now + 60_000;
+    const scope = 'a'.repeat(64);
+    const session = makeSession({ readScope: scope, expiresAt });
+    const jar = new Map([[COOKIE_NAME, signAppSession(session, TEST_SECRET)]]);
+    const store = { get: (name: string) => {
+      const value = jar.get(name);
+      return value === undefined ? undefined : { value };
+    } };
+    mockCookieGet.mockReset().mockImplementation(store.get);
+    mockCookieSet.mockReset().mockImplementation((name: string, value: string) => jar.set(name, value));
+
+    await setAppSessionLogoutReceipt();
+
+    const receiptName = 'logout_sperrbeleg_' + scope;
+    expect(mockCookieSet).toHaveBeenCalledExactlyOnceWith(receiptName, expect.any(String), {
+      expires: new Date(expiresAt), httpOnly: true, secure: true, sameSite: 'strict', path: '/',
+    });
+    const [, receiptValue] = mockCookieSet.mock.calls[0];
+    expect(readAppSessionCredential(store, now)).toEqual({ ok: false, reason: 'NO_COOKIE' });
+
+    const newLogin = makeSession({ userId: session.userId, readScope: 'b'.repeat(64) });
+    jar.set(COOKIE_NAME, signAppSession(newLogin, TEST_SECRET));
+    expect(readAppSessionCredential(store, now)).toMatchObject({ ok: true, session: { readScope: newLogin.readScope } });
+
+    await setAppSessionLogoutReceipt();
+    jar.set(receiptName, receiptValue);
+    expect(readAppSessionCredential(store, now)).toEqual({ ok: false, reason: 'NO_COOKIE' });
+
+    const sameScope = { ...session, expiresAt: expiresAt + 60_000 };
+    jar.set(COOKIE_NAME, signAppSession(sameScope, TEST_SECRET));
+    expect(readAppSessionCredential(store, expiresAt)).toMatchObject({ ok: true, session: { readScope: scope } });
+  });
+});
 
 describe('signed inactivity and offline reading partition', () => {
   beforeEach(() => {
