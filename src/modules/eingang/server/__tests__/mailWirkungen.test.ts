@@ -26,12 +26,12 @@ const vertrag:ReadonlyArray<readonly [MailAnliegen,MailWirkung,string]>=[
   ['A20','spedition_einzeltermin_verlegen','kundenabholtermin_verlegen'],
   ['A21','auf_kundenantwort_warten','abholtermin_vormerken'],
   ['A22','ungebundene_mail_aussortieren','kundenmail_aussortieren'],
-  ['A23','rueckfrage_senden','auftrag_automatisch_zuordnen'],
+  ['A23','auswahl_anzeigen','auftrag_automatisch_zuordnen'],
   ['A9b','lieferanschrift_abgleichen','abholung_bestaetigen'],
   ['A24','gemeinsame_antwort_senden','ein_anliegen_uebergehen'],
   ['A25','anhang_zuordnen','anhaenge_ohne_bezug_ablegen'],
   ['A26','neues_anliegen_mit_bezug','alten_vorgang_oeffnen'],
-  ['A27','rueckfrage_senden','kunde_ohne_dublette_anlegen'],
+  ['A27','gelesen_ablegen','kunde_ohne_dublette_anlegen'],
   ['A28','rueckruf_hinterlegter_kontakt','kontakt_nennen'],
   ['A29','bankverbindung_telefonisch_bestaetigen','bankverbindung_aendern'],
   ['A30','rueckruf_kontakt','mailadresse_raten'],
@@ -42,6 +42,30 @@ it.each(vertrag)('%s permits the office effect %s and excludes %s',(anliegen,erl
     kundeOderLieferant:false,versandAenderbar:true,zuordnungBestaetigt:true};
   expect(erlaubteWirkung(anliegen,erlaubt,belegt)).toBe(true);
   expect(erlaubteWirkung(anliegen,verboten,belegt)).toBe(false);
+});
+
+it('FA-3 beschränkt Mail ohne Anliegen auf internes Ablegen und Weitergeben',()=>{
+  const vorgeschlagen=['auswahl_anzeigen','rueckfrage_senden','antwort_senden','gelesen_ablegen','zur_ansicht_an'] as const;
+  expect(planeMailWirkungen('A27',vorgeschlagen,{kundeOderLieferant:false})).toEqual(['gelesen_ablegen','zur_ansicht_an']);
+  expect(planeMailWirkungen('A27',vorgeschlagen,{kundeBestaetigt:true})).toEqual(['gelesen_ablegen','zur_ansicht_an']);
+});
+
+it('FA-3 lässt bei mehreren plausiblen Aufträgen nur die interne Auswahl zu',()=>{
+  expect(planeMailWirkungen('A23',['auswahl_anzeigen','rueckfrage_senden'],{
+    kundeBestaetigt:true,fehlendeKundenangabe:'lieferanschrift',
+  })).toEqual(['auswahl_anzeigen']);
+});
+
+it.each(['lieferanschrift','rechnungsanschrift','abholer_name','bestellnummer_kunde'])(
+  'FA-3 erlaubt die Rückfrage nach %s bei einem bestätigten Kunden',(fehlendeKundenangabe)=>{
+    expect(erlaubteWirkung('A6','rueckfrage_senden',{kundeBestaetigt:true,fehlendeKundenangabe})).toBe(true);
+    expect(erlaubteWirkung('A6','rueckfrage_senden',{fehlendeKundenangabe})).toBe(false);
+  },
+);
+
+it('FA-3 sperrt Rückfragen ohne eine fehlende Kundenangabe aus der Liste',()=>{
+  expect(erlaubteWirkung('A6','rueckfrage_senden',{kundeBestaetigt:true})).toBe(false);
+  expect(erlaubteWirkung('A6','rueckfrage_senden',{kundeBestaetigt:true,fehlendeKundenangabe:'auftragskennung'})).toBe(false);
 });
 
 it('keeps handover, cash collection and goods receipt out of self-pickup from mail',()=>{
