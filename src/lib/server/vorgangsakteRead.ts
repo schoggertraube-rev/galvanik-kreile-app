@@ -8,7 +8,7 @@ import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
 import { readQuoteGoodsSummaries } from '@/lib/server/quoteGoodsContextPort';
 import { formatEuro } from '@/lib/domain/formatEuro';
 import type { leseObjektVerlauf } from '@/lib/server/objektVerlauf';
-import { AKTE_COPY } from '@/ui/akteCopy';
+import { AKTE_COPY } from '@/ui/loggingAkteCopy';
 
 export type AkteVerweis = {
   art: 'auftrag' | 'kv' | 'rechnung' | 'storno' | 'mail' | 'foto' | 'original' | 'mehrarbeit';
