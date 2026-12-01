@@ -804,3 +804,5 @@ RETURNS text LANGUAGE sql IMMUTABLE CALLED ON NULL INPUT PARALLEL SAFE SET searc
    'ORDER_BUNDLE_RUN_STARTED_V1') THEN 'tenant'
   ELSE 'tenant' END
 $scope$;
+
+-- TODO_PL MIG-H: Speicherung des Postfach-Wasserstands und Migrationsplatz der Outlook-Spalten klären.
