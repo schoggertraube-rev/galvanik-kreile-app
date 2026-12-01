@@ -222,15 +222,16 @@ jobs:
           Dir::Cache::archives "$apt_archives";
           Binary::apt-get::APT::Keep-Downloaded-Packages "true";
           APT::Update::Error-Mode "any";
+          Acquire::Retries "0";
           Acquire::http::Timeout "15";
           Acquire::https::Timeout "15";
           EOF
 
           for attempt in 1 2 3; do
-            if timeout --kill-after=5s 70s bash -ec '
-              sudo env APT_CONFIG="$1" "$(command -v node)" node_modules/@playwright/test/cli.js install-deps webkit
-              npx playwright install webkit
-            ' bash "$apt_config"; then exit 0; fi
+            # Run the deadline as root so it can stop apt and release its locks before the retry.
+            if sudo env APT_CONFIG="$apt_config" timeout --kill-after=5s 55s \
+              "$(command -v node)" node_modules/@playwright/test/cli.js install-deps webkit \
+              && timeout --kill-after=5s 15s npx playwright install webkit; then exit 0; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             echo "Playwright installation attempt $attempt failed; retrying in 30 seconds."
             sleep 30
