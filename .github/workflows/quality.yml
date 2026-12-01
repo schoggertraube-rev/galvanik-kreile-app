@@ -201,14 +201,6 @@ jobs:
         run: |
           set -euo pipefail
           apt_archives="$RUNNER_TEMP/playwright-webkit-apt"
-          if [ "$WEBKIT_CACHE_HIT" = true ]; then
-            shopt -s nullglob
-            packages=("$apt_archives"/*.deb)
-            if [ "${#packages[@]}" -gt 0 ]; then
-              sudo dpkg --skip-same-version --install "${packages[@]}"
-            fi
-            exit 0
-          fi
 
           # Use the same Ubuntu archive publisher without changing trust or versions.
           for apt_source in /etc/apt/sources.list /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
@@ -226,6 +218,25 @@ jobs:
           Acquire::http::Timeout "15";
           Acquire::https::Timeout "15";
           EOF
+
+          # APT orders the ICU upgrade so icu-devtools does not break the installed libicu-dev.
+          sudo env APT_CONFIG="$apt_config" apt-get update
+          sudo env APT_CONFIG="$apt_config" apt-get install -y --only-upgrade libicu74 libicu-dev icu-devtools
+
+          if [ "$WEBKIT_CACHE_HIT" = true ]; then
+            shopt -s nullglob
+            packages=()
+            for package in "$apt_archives"/*.deb; do
+              case "${package##*/}" in
+                libicu74_*|libicu-dev_*|icu-devtools_*) continue ;;
+              esac
+              packages+=("$package")
+            done
+            if [ "${#packages[@]}" -gt 0 ]; then
+              sudo dpkg --skip-same-version --install "${packages[@]}"
+            fi
+            exit 0
+          fi
 
           for attempt in 1 2 3; do
             # Run the deadline as root so it can stop apt and release its locks before the retry.
