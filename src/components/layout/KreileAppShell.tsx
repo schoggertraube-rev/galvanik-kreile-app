@@ -46,16 +46,7 @@ function areaForPath(pathname: string): Bereich {
 
 const ROUTES: Record<Bereich,string> = Object.fromEntries(NAVIGATION.map(entry=>[entry.id,entry.route])) as Record<Bereich,string>;
 
-function berlinDate() {
-  return new Intl.DateTimeFormat("de-DE", {
-    timeZone: "Europe/Berlin",
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-  }).format(new Date());
-}
-
-export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyle=false }: { children: React.ReactNode; globalCreate?: React.ReactNode;loginHandle?:string;vorfinalStyle?:boolean }) {
+export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyle=false,betriebsdatum }: { children: React.ReactNode; globalCreate?: React.ReactNode;loginHandle?:string;vorfinalStyle?:boolean;betriebsdatum:string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -171,7 +162,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           navigationsleiste={navigationRail}
           aktiv={areaForPath(pathname)}
           kuerzel={permissions.initials || "K"}
-          datum={berlinDate()}
+          datum={betriebsdatum}
           ausgeblendet={hidden}
           suche={canUseShell ? <SuchKopf onOeffnen={() => setSearchOpen(true)} /> : <span />}
           neuigkeiten={news}

@@ -43,12 +43,20 @@ import {withPageReadBudget} from '@/db/readBudget';
 import {DEFAULT_PAGE_READ_SETTINGS} from '@/db/readBudget';
 import {PAGE_READ_COPY} from '@/ui/situationCatalog';
 
+const betriebsdatumFormat = new Intl.DateTimeFormat("de-DE", {
+  timeZone: "Europe/Berlin",
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+});
+
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   const authState = await withPageReadBudget(getAuthBootstrapAction,DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+  const betriebsdatum = betriebsdatumFormat.format(new Date());
   const rootStyle=readRootStyle(authState.status,authState.status==='authenticated'?authState.user.packageSwitches:undefined);
   const isAdmin =
     authState.status === "authenticated" &&
@@ -78,7 +86,7 @@ export default async function RootLayout({
               <ProtocolClickCapture />
               <DiagnosticsProvider>
                 <FeatureFlagProvider offline24hEnabled={authState.status === 'authenticated' && authState.user.offline24h === true}>
-                  <KreileAppShell vorfinalStyle={rootStyle.enabled} loginHandle={authState.status==='authenticated'?authState.user.loginHandle:undefined} globalCreate={<GlobalCreateAppAdapter />}>
+                  <KreileAppShell vorfinalStyle={rootStyle.enabled} loginHandle={authState.status==='authenticated'?authState.user.loginHandle:undefined} globalCreate={<GlobalCreateAppAdapter />} betriebsdatum={betriebsdatum}>
                     {authState.status==='authenticated'?<Suspense fallback={<p role="status">{PAGE_READ_COPY.loading}</p>}>{children}</Suspense>:children}
                   </KreileAppShell>
                 </FeatureFlagProvider>
