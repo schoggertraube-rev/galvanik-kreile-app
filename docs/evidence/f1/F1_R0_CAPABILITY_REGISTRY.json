@@ -998,8 +998,6 @@
       "kind": "SERVER_ACTION_GROUP",
       "entry_point": "src/app/warendurchlauf/actions.ts",
       "exported_functions": [
-        "getStationOrders",
-        "getStationReadyOrders",
         "getWareneingangOrdersAction",
         "getGalvanikOrdersAction",
         "getOrderStationReceiptAction",
@@ -1014,7 +1012,6 @@
         "getGalvanikHandoffAttachmentOriginalAction",
         "getOrderIntakeAttachmentsAction",
         "getOrderIntakeAttachmentOriginalAction",
-        "startProcessingStation",
         "getWarendurchlaufKPIs"
       ],
       "classification": "REAL_VERIFIED",
@@ -1026,8 +1023,6 @@
           "getOrderIntakeReceiptAction"
         ],
         "pending_functions": [
-          "getStationOrders",
-          "getStationReadyOrders",
           "getGalvanikOrdersAction",
           "getOrderStationReceiptAction",
           "getOrderStationCorrectionReceiptAction",
@@ -1039,7 +1034,6 @@
           "getGalvanikHandoffAttachmentOriginalAction",
           "getOrderIntakeAttachmentsAction",
           "getOrderIntakeAttachmentOriginalAction",
-          "startProcessingStation",
           "getWarendurchlaufKPIs"
         ],
         "product_sha": "333368cb2a0b8db06938a0f8d646493feb61537b",
