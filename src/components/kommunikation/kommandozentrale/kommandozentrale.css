@@ -38,9 +38,9 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(27, 27, 27, 0.35);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--kr-ebene-schleier);
+  backdrop-filter: var(--kr-ebene-schleier-filter);
+  -webkit-backdrop-filter: var(--kr-ebene-schleier-filter);
   animation: kzFadeIn 0.3s ease-out;
 }
 
@@ -670,9 +670,9 @@
 .kz-det-bd {
   position: fixed;
   inset: 0;
-  background: rgba(27,27,27,0.45);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--kr-ebene-schleier);
+  backdrop-filter: var(--kr-ebene-schleier-filter);
+  -webkit-backdrop-filter: var(--kr-ebene-schleier-filter);
   z-index: 55;
   display: flex;
   align-items: center;

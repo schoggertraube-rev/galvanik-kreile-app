@@ -334,7 +334,7 @@ function DetailOverlay({
   };
 
   return (
-    <div className="kz-det-bd" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="kz-det-bd kr-schleier" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="kz-det">
         <div className="kz-det-head">
           <div className="kz-det-head-left">
@@ -709,7 +709,7 @@ export function Kommandozentrale({
   };
 
   return (
-    <div className="kz-overlay" data-testid="kommandozentrale-overlay">
+    <div className="kz-overlay kr-schleier" data-testid="kommandozentrale-overlay">
       <div className="kz">
 
         {/* ═══ HEADER ═══ */}
