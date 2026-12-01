@@ -18,6 +18,7 @@ import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { leseLagerAuftragsmaterialInTransaction } from "@/modules/lager/server-public";
 import { E_INVOICE_COPY } from "@/ui/accountingCopy";
 import { FINANCIAL_ACCESS_COPY } from "@/ui/financialAccessCopy";
+import { LAGER_BUCHUNG_COPY } from "@/ui/lagerBuchungCopy";
 import { LAGER_MATERIAL_COPY } from "@/ui/lagerMaterialCopy";
 import { historicalCollection } from "../../../e2e/ablauf/invoiceCollectionFixture";
 import { readyOrderForInvoice } from "../../../e2e/ablauf/orderFixture";
@@ -185,6 +186,20 @@ describe("Material am Auftrags- und Rechnungsoriginal", () => {
     expect(original.snapshot.lines.filter((position: { type: string }) => position.type === "EXTRA_WORK")).toEqual([
       expect.objectContaining({ itemId: auftrag.items[0].id, catalogPositionId, minutes: 60, amountCents: stundenpreisCent }),
     ]);
+    const schreibeffekte = () => sql`
+      SELECT (SELECT count(*)::int FROM public.stock_movements WHERE tenant_id = ${mandant}) AS bewegungen,
+        (SELECT count(*)::int FROM public.events WHERE tenant_id = ${mandant}) AS ereignisse,
+        (SELECT count(*)::int FROM public.tasks WHERE tenant_id = ${mandant}) AS aufgaben
+    `;
+    const vorLagerAus = await schreibeffekte();
+    await mitAusgeschaltetemLager(async () => {
+      expect(await withSession(werkstatt, () => bucheAuftragsverbrauchAction(buchung))).toEqual({
+        ok: false, error: "FORBIDDEN", message: LAGER_BUCHUNG_COPY.ausgeschaltet,
+      });
+      expect(await schreibeffekte()).toEqual(vorLagerAus);
+      expect(await sql`SELECT snapshot FROM public.invoices
+        WHERE tenant_id = ${mandant} AND id = ${invoiceId}::uuid`).toEqual([original]);
+    });
     const gegenbuchung = { befehlId: randomUUID(), ursprungId: belegt.data.eventId, fachzeit: buchung.fachzeit };
     expect(await withSession(werkstatt, () => bucheLagerGegenbuchungAction(gegenbuchung))).toMatchObject({
       ok: false, error: "CONFLICT", message: LAGER_MATERIAL_COPY.rechnungAusgestellt(invoiceNumber),

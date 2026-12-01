@@ -88,10 +88,15 @@ export async function imInventurPort<T>(
 
 export function starteLagerInventur(input: Readonly<{ sessionId: string; stichtag: string; ortIds?: readonly string[] }>) {
   return imInventurPort<string>(async (tx, akteur, auth) => {
+    const stichtag = input?.stichtag;
+    const zeit = typeof stichtag === "string" && datum.test(stichtag) ? Date.parse(stichtag) : NaN;
+    if (!Number.isFinite(zeit) || stichtag.startsWith("0000-") || new Date(zeit).toISOString().slice(0, 10) !== stichtag) {
+      return { ok: false, error: "VALIDATION_ERROR", message: LAGER_INVENTUR_COPY.stichtagUngueltig };
+    }
     const ortIds = Array.isArray(input?.ortIds)
       ? input.ortIds.map((id: unknown) => typeof id === "string" ? id.toLowerCase() : id)
       : undefined;
-    if (!istUuid(input?.sessionId) || typeof input?.stichtag !== "string" || !datum.test(input.stichtag)
+    if (!istUuid(input?.sessionId)
       || input.ortIds !== undefined && (!ortIds?.length || !ortIds.every(istUuid)
         || new Set(ortIds).size !== ortIds.length)) {
       return ungueltig();

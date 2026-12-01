@@ -6,6 +6,7 @@ export const LAGER_INVENTUR_COPY = {
   archivErneut: "Versuch den Inventurabschluss erneut.",
   nachtragGrund: "Trag den Grund für den Nachtrag ein.",
   eingabe: "Trage Artikel, Ort, Menge und Einheit ein.",
+  stichtagUngueltig: "Der Inventurstichtag ist ungültig.",
   belegt: "Öffne den Stichtag und sieh dir die aktuelle Zählung an.",
   erneut: "Versuch es erneut mit derselben Kennung.",
   bewegungSeitZaehlung: "Öffne die neue Bewegung und zähl den betroffenen Bestand erneut.",
