@@ -15,8 +15,6 @@ vi.mock("@/db/schema", () => ({ customers: {} }));
 vi.mock("drizzle-orm", () => ({ and: vi.fn(), eq: vi.fn(), ilike: vi.fn(), or: vi.fn(), sql: vi.fn() }));
 vi.mock("@/lib/server/authHelper", () => ({ checkAppAuth }));
 vi.mock("@/lib/server/customerSummaryRead", () => ({ readCustomerSummary: vi.fn(), readCustomerListSignals: vi.fn() }));
-vi.mock("@/modules/eingang/server-public", () => ({ openIntakePredicate: vi.fn() }));
-vi.mock("@/modules/fundament/server-public", () => ({ readBetriebsruheInTransaction: vi.fn(), readLoggingSettings: vi.fn(), readPageReadSettings: vi.fn() }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization,
   hasAuthorizationArea,
@@ -25,6 +23,9 @@ vi.mock("@/lib/server/authorization", () => ({
 vi.mock("@/lib/validation/customerSchema", () => ({ customerSchema: { safeParse } }));
 vi.mock("@paralleldrive/cuid2", () => ({ createId }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn(), revalidatePath }));
+
+const { GET } = await import("@/app/api/lesen/kunden/route");
+await import("@/app/actions/customers.actions");
 
 const createDenial = {
   ok: false,
@@ -50,7 +51,6 @@ describe("W2C-B2M5G customer mutation fail-closed", () => {
       data: { tenantId: "synthetic-tenant", role: "meister", areas: ["auftraege"] },
     });
     hasAuthorizationArea.mockReturnValue(false);
-    const { GET } = await import("@/app/api/lesen/kunden/route");
     const response = await GET();
     expect(response.status).toBe(403);
 

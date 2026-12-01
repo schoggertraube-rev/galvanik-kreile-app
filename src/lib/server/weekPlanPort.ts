@@ -2,7 +2,7 @@ import 'server-only';
 
 import {sql} from 'drizzle-orm';
 import {isWorkingDay} from '@/lib/domain/workingDays';
-import {withPrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
+import {withPrivilegedTenantTransaction, type PrivilegedTenantTransaction} from '@/lib/server/privilegedDb';
 import {readBetriebsruheInTransaction} from '@/modules/fundament/server-public';
 
 const isoWocheMuster = /^([1-9]\d{3})-W(0[1-9]|[1-4]\d|5[0-3])$/u;
@@ -33,11 +33,15 @@ function tageDerWoche(isoWoche: string): string[] {
   return Array.from({length: 7}, (_, tag) => new Date(Date.UTC(jahr, 0, montag + tag)).toISOString().slice(0, 10));
 }
 
+export function readBetriebsruheForCalendar(tx: PrivilegedTenantTransaction, tenantId: string) {
+  return readBetriebsruheInTransaction(tx, tenantId);
+}
+
 /** D7 reads the operating calendar and active people for one explicit tenant. */
 export async function readWeekPlan(tenantId: string, isoWeek: string): Promise<Wochenplan> {
   const kalenderwoche = tageDerWoche(isoWeek);
   return withPrivilegedTenantTransaction({tenantId}, async tx => {
-    const {betriebsruhe} = await readBetriebsruheInTransaction(tx, tenantId);
+    const {betriebsruhe} = await readBetriebsruheForCalendar(tx, tenantId);
     if (!Array.isArray(betriebsruhe)) throw Error('WEEK_PLAN_CLOSURES_UNAVAILABLE');
     const geschlossen = new Set(betriebsruhe);
     const arbeitstage = kalenderwoche.filter(datum => isWorkingDay(datum) && !geschlossen.has(datum));

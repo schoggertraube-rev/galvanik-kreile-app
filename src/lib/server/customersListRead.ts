@@ -9,8 +9,9 @@ import { hasAuthorizationArea, resolveAuthorization } from "@/lib/server/authori
 import { readCustomerListSignals } from "@/lib/server/customerSummaryRead";
 import type { Customer } from "@/lib/types/customer";
 import { customerContactLabel, customerSortKey, kundeVollstaendigkeit, type CustomerListSignals, type CustomerStoredProfile } from "@/modules/customers/public";
-import { openIntakePredicate } from "@/modules/eingang/server-public";
-import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
+import { formatOpenIntakePredicate } from "@/modules/eingang/public";
+import { readBetriebsruheForCalendar } from "@/lib/server/weekPlanPort";
+import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 
 export function mapDbCustomer(c: InferSelectModel<typeof customers>): Customer {
   return {
@@ -59,15 +60,13 @@ export async function getCustomersDb(): Promise<CustomersListRead> {
   if (!db) return { ok: false, error: "DB_ERROR", message: "Database not available" };
 
   try {
-    const dbCustomers = await db.select().from(customers).where(
+    const dbCustomers = await withPrivilegedTenantTransaction(authRes.data, tx => tx.select().from(customers).where(
       and(
         eq(customers.tenantId, tenantId),
-        // eslint-disable-next-line h16/no-placeholder-text -- Excludes historical source tags from customer reads.
-        sql`coalesce(${customers.source}, '') not in ('seed', 'test', 'demo', 'integration-test')`,
-        sql`coalesce(${customers.name}, '') NOT LIKE 'Capture%'`
+        sql`${customers.id} IN (SELECT id FROM private.v_order_intake_customers_v1)`
       )
-    ).orderBy(customers.createdAt);
-    const signals=await readCustomerListSignals(authRes.data,dbCustomers.map(customer=>customer.id),openIntakePredicate(),readBetriebsruheInTransaction);
+    ).orderBy(customers.createdAt));
+    const signals=await readCustomerListSignals(authRes.data,dbCustomers.map(customer=>customer.id),formatOpenIntakePredicate(sql,sql.identifier('source')),readBetriebsruheForCalendar);
     const data = dbCustomers.map((record) => {
       const customer=mapDbCustomer(record),signal=signals.get(record.id);if(!signal)throw Error('CUSTOMER_SIGNALS_MISSING');
       const readiness=kundeVollstaendigkeit({...customer,customerType:customer.type as CustomerStoredProfile['customerType']},{geld:hasAuthorizationArea(authRes.data,'zahlungen')});
