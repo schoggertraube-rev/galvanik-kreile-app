@@ -789,6 +789,29 @@ describe("S1 Naht 2 — positive Fassade / Tiefimport-Verbot", () => {
     for (const candidate of invalid) expect(validTodayProjectorComposition(candidate), candidate).toBe(false);
   });
 
+  it("T5c erlaubt benannte Auftragsleser nur in der Serverkomposition", () => {
+    const file = "src/lib/server/ordersListRead.ts";
+    const staticReaders = `${IMP} { readBetriebsruheInTransaction, readShippingSettings } from '@/modules/fundament/server-public';`;
+    const dynamicReader = `const { readFinishedDispatchQueue: readQueue } = await ${IMP}('@/modules/orders/server-public');`;
+    const source = `${IMP} 'server-only';\n${staticReaders}\nasync function readList() {\n${dynamicReader}\nreturn readQueue();\n}`;
+
+    expect(allowedServerFacadeConsumer(file, source)).toBe(true);
+    expect(allowedServerFacadeConsumer("src/lib/server/otherList.ts", source)).toBe(false);
+
+    const rejected = [
+      source.replace("readShippingSettings", "writeShippingSettings"),
+      source.replace("/fundament/", "/lager/"),
+      source.replace("readFinishedDispatchQueue", "readManualShippingBatch"),
+      source.replace("/orders/", "/customers/"),
+      source.replace(staticReaders, `${IMP} * as fundament from '@/modules/fundament/server-public';`),
+      source.replace("{ readFinishedDispatchQueue: readQueue }", "readQueue"),
+      source.replace("{ readFinishedDispatchQueue: readQueue }", "{ readFinishedDispatchQueue: readQueue, ...rest }"),
+    ];
+    for (const candidate of rejected) {
+      expect(allowedServerFacadeConsumer(file, candidate), candidate).toBe(false);
+    }
+  });
+
   it("S38b keeps the named register imports at the one shared server composition", () => {
     const file = "src/lib/server/todayProjectionSchedule.ts";
     const projector = "src/lib/server/todayProjection.ts";
