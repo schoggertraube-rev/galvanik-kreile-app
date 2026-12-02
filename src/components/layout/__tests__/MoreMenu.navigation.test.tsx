@@ -1,5 +1,5 @@
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {ReactNode} from 'react';
 import {MoreMenu} from '../MoreMenu';
 import {NAVIGATION} from '@/ui/navigation/register';
@@ -10,7 +10,8 @@ vi.mock('next/link',()=>({default:({href,onNavigate,children,...props}:{href:str
 vi.mock('@/app/actions/auth',()=>({logout:state.logout}));
 vi.mock('@/lib/auth/PermissionsContext',()=>({usePermissions:()=>({status:'authenticated',hasPermission:()=>true,hasArea:()=>true})}));
 vi.mock('../GlobalCreateFlow',()=>({requestGlobalCreate:vi.fn()}));
-afterEach(()=>{cleanup();state.path='/';window.history.replaceState(null,'','/');vi.clearAllMocks();});
+beforeEach(()=>{document.documentElement.dataset.offlineLoginScope='a'.repeat(64);});
+afterEach(()=>{delete document.documentElement.dataset.offlineLoginScope;cleanup();state.path='/';window.history.replaceState(null,'','/');vi.clearAllMocks();});
 describe('Mehr menu route completion',()=>{
  it('keeps the current page after an unconfirmed logout and navigates after a confirmed retry',async()=>{
   state.logout.mockRejectedValueOnce(new TypeError('TEST network lost')).mockResolvedValueOnce({ok:true,remoteSignOut:'success'});

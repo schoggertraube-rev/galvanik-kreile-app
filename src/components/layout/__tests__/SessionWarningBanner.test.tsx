@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionWarningBanner } from "../SessionWarningBanner";
 
@@ -16,8 +16,13 @@ vi.mock("@/app/actions/auth", () => ({
 }));
 
 beforeEach(() => {
+  document.documentElement.dataset.offlineLoginScope = "a".repeat(64);
   vi.clearAllMocks();
   mocks.logout.mockResolvedValue({ ok: true, remoteSignOut: "success" });
+});
+
+afterEach(() => {
+  delete document.documentElement.dataset.offlineLoginScope;
 });
 
 describe("SessionWarningBanner (LIVE-AUTH-001)", () => {
