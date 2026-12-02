@@ -22,9 +22,11 @@ export type LogoutResult = {
   remoteSignOut: "success" | "failed";
 };
 
-export type InactivityLogoutResult = LogoutResult
-  | { ok: false; code: 'ACTIVE'; inactivity: SessionInactivity }
-  | { ok: false; code: 'SESSION_CHANGED' };
+type SessionChanged = { ok: false; code: 'SESSION_CHANGED' };
+type LogoutInput = { sessionScope: string | undefined; manual?: true };
+
+export type InactivityLogoutResult = LogoutResult | SessionChanged
+  | { ok: false; code: 'ACTIVE'; inactivity: SessionInactivity };
 
 function redirectToStart(message: string, supportReference?: string): never {
   const query = new URLSearchParams({ message, mode: "email" });
@@ -98,13 +100,15 @@ export async function login(formData: FormData) {
 /**
  * Logout ends only the current session. A deadline can only end its own idle session.
  */
-export async function logout(): Promise<LogoutResult>;
-export async function logout(input: { sessionScope: string | undefined }): Promise<InactivityLogoutResult>;
-export async function logout(input?: { sessionScope: string | undefined }): Promise<InactivityLogoutResult> {
-  if (input !== undefined) {
-    const expected = input?.sessionScope;
-    const changed = { ok: false, code: 'SESSION_CHANGED' } as const;
-    if (!expected || !/^[a-f0-9]{64}$/.test(expected) || await readCacheLoginScope() !== expected) return changed;
+export async function logout(): Promise<SessionChanged>;
+export async function logout(input: LogoutInput & { manual: true }): Promise<LogoutResult | SessionChanged>;
+export async function logout(input: LogoutInput): Promise<InactivityLogoutResult>;
+export async function logout(input?: LogoutInput): Promise<InactivityLogoutResult> {
+  const manual = input?.manual === true;
+  const expected = input?.sessionScope;
+  const changed: SessionChanged = { ok: false, code: 'SESSION_CHANGED' };
+  if (!expected || !/^[a-f0-9]{64}$/.test(expected) || await readCacheLoginScope() !== expected) return changed;
+  if (!manual) {
     const current = await resolveAuthorization();
     if (current.ok) {
       const inactivity = current.data.sessionInactivity;
@@ -119,14 +123,14 @@ export async function logout(input?: { sessionScope: string | undefined }): Prom
   let remoteSignOut: "success" | "failed" = "success";
   try {
     // A response from the old session can arrive after a new login in another tab.
-    const supabase = input !== undefined ? await createClient({ writeCookies: false }) : await createClient();
+    const supabase = await createClient({ writeCookies: false });
     const result = await supabase.auth.signOut({ scope: 'local' });
     if (result.error) return { ok: true, remoteSignOut: "failed" };
   } catch {
     remoteSignOut = "failed";
     console.warn("Supabase signOut failed.");
   } finally {
-    if (input === undefined) await clearAppSession();
+    if (manual) await clearAppSession(expected);
   }
   return { ok: true, remoteSignOut };
 }
