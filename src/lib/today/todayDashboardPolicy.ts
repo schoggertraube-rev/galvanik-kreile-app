@@ -328,7 +328,7 @@ export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;v
  return {groups:[...groups.values()].sort((a,b)=>a.rank-b.rank||(a.dueDate??'9999').localeCompare(b.dueDate??'9999')||(a.orderNumber??a.quoteNumber??a.key).localeCompare(b.orderNumber??b.quoteNumber??b.key)),missing};
 }
 
-export type TodayOrderScheduleRow={orderId:string;version:number;read:U2Read;pickupSchedule?:{code:'OK';date:string|null;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
+export type TodayOrderScheduleRow={orderId:string;version:number;read:U2Read;handoverMode?:'pickup'|'shipping'|null;pickupSchedule?:{code:'OK';date:string|null;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
 /** Production-calendar slice of U3; finished/pickup dates are deliberately not
  * replaced by their former production date. Those need their own source. */
 export function projectOrderSchedule(source:{code:'OK'|'SOURCE_INCOMPLETE';rows:ReadonlyArray<TodayOrderScheduleRow>;missingOrderIds:readonly string[]},calendar:ReturnType<typeof readTodayCalendar>){
@@ -337,7 +337,7 @@ export function projectOrderSchedule(source:{code:'OK'|'SOURCE_INCOMPLETE';rows:
  for(const row of source.rows){
   if(conflicts.has(row.orderId))continue;
   const station=row.read.erstblick.find(field=>field.key==='auftrag.lage')?.werte.station;
-  if(row.read.zustand==='closed')continue;
+  if(row.read.zustand==='closed'||station==='fertig'&&row.handoverMode==='shipping')continue;
   let appointmentEventId:string|undefined,freezeId:string|undefined,raw:unknown;
   if(station==='fertig'&&row.pickupSchedule?.code==='OK'){
    if(row.pickupSchedule.date===null){

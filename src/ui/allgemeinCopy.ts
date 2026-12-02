@@ -116,7 +116,8 @@ export const TODAY_MODEL_COPY={homeTitle:'Der Tag',cardRefreshing:'Diese Karte h
   anordnenNetz:'Deine Anordnung braucht Netz zum Speichern – sie bleibt hier, bis du es noch einmal versuchst.',
   anordnenRechte:'Deine Kacheln haben sich geändert – ich habe die aktuelle Anordnung geladen.',
 } as const;
-export const TODAY_PLAN_COPY={title:'Tagesplan',period:'Zeitraum',today:'Heute',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen'} as const;
+export const TODAY_PLAN_COPY={title:'Tagesplan',period:'Zeitraum',today:'Heute',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen',
+ empty:'Keine Auftrags- oder Abholtermine in diesem Zeitraum.',loading:'Termine werden geladen …',partial:'Ein Teil der Termine konnte nicht geladen werden.',unavailable:'Termine konnten nicht geladen werden.'} as const;
 export const TODAY_ORDER_TERM_COPY={needsAction:'Fertigtermin braucht Handlung',finishedOverdue:'Fertigtermin überschritten · fertig zur Übergabe'} as const;
 export const TODAY_INVOICE_COPY={
  title:'Offene Rechnungen',

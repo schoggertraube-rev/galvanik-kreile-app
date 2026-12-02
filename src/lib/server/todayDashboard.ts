@@ -471,7 +471,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
    }
    if(shipping?.code==='SOURCE_INCOMPLETE')sourceNotices.push({key:'source-shipping:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:shipping.orderId===order.id&&shipping.orderVersion===order.version&&shipping.message?shipping.message:SHIPPING_FEE_COPY.proposalMissing(order.orderNumber,false,'quelle'),meta:'',urgency:'warning',primaryActionLabel:SITUATION_COPY.quote.openOrder});
    if(hasAuthorizationArea(auth,'preise')&&card.operationalFacts?.pricesMissing===null)sourceNotices.push({key:'source-quote:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:SHIPPING_FEE_COPY.orderQuoteMissing(order.orderNumber),meta:'',urgency:'warning',primaryActionLabel:SITUATION_COPY.quote.openOrder});
-   const row:TodayOrderScheduleRow={orderId:order.id,version:order.version,read:source.data.nextActionRule};
+   const row:TodayOrderScheduleRow={orderId:order.id,version:order.version,read:source.data.nextActionRule,handoverMode:card.handoverMode};
    if(card.station==='fertig'&&card.handoverMode==='pickup'){
     row.pickupSchedule={code:'SOURCE_INCOMPLETE'};
     if(appointment?.code==='OK'&&card.freeze){

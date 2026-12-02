@@ -8,7 +8,7 @@ import {Tagesband,type TagesbandTermin} from '@/ui/kr/design-final/Tagesband';
 const periods=[{id:'today',label:TODAY_PLAN_COPY.today},{id:'week',label:TODAY_PLAN_COPY.week}];
 const dateLabel=new Intl.DateTimeFormat('de-DE',{day:'numeric',month:'short',timeZone:'UTC'});
 
-export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOpen,onEdit,deviceStand}:{
+export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOpen,onEdit,onReload,pending,deviceStand}:{
  calendar:ReturnType<typeof readTodayCalendar>;
  schedule:ReturnType<typeof projectOrderSchedule>;
  orders:readonly TodayOrderScheduleRow[];
@@ -16,6 +16,8 @@ export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOp
  onPeriod:(period:string)=>void;
  onOpen:(orderId:string)=>void;
  deviceStand?:boolean;
+ pending:boolean;
+ onReload:()=>void;
  onEdit:(opener:HTMLButtonElement)=>void;
 }){
  const numberByVersion=new Map(orders.map(order=>[`${order.orderId}:${order.version}`,
@@ -30,8 +32,13 @@ export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOp
    titel:number,onOpen:()=>onOpen(source.id),
   }]:[];
  });
+ const incomplete=schedule.code!=='OK'||terms.length!==dates.length;
  return <Tagesband titel={TODAY_PLAN_COPY.title} zeitraumName={TODAY_PLAN_COPY.period} zeitraeume={periods}
   aktuellerZeitraum={period} onZeitraum={onPeriod} termine={terms} skala={[]} zeigeZeitachse={false}
   bearbeitung={<Button art="leise" disabled={deviceStand} aria-busy={deviceStand || undefined} text={TODAY_PLAN_COPY.edit} onClick={event=>onEdit(event.currentTarget)}/>}
-  belegung={schedule.code!=='OK'||terms.length!==dates.length?<Hinweis ton="warn">{PAGE_READ_COPY.qualificationUnknown}</Hinweis>:null}/>;
+  leermeldung={!pending&&!incomplete?<p>{TODAY_PLAN_COPY.empty}</p>:null}
+  belegung={pending?<p role="status">{TODAY_PLAN_COPY.loading}</p>:incomplete?<Hinweis ton="warn">
+   {terms.length?TODAY_PLAN_COPY.partial:TODAY_PLAN_COPY.unavailable}
+   {!deviceStand?<Button art="leise" text={PAGE_READ_COPY.reload} onClick={onReload}/>:null}
+  </Hinweis>:null}/>;
 }
