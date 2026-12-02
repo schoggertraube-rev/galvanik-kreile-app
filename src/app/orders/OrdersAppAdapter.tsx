@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {foldedIncludes,foldSearchText,nameSearchAlternative} from '@/lib/domain/searchText';
 import {ORDER_STATION_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
-import { getOrdersDb, type OrderResponse } from "@/app/actions/orders.actions";
+import { getOrdersDb } from "@/app/actions/orders.actions";
+import type { OrderResponse } from "@/lib/server/ordersListRead";
 import { fetchOrdersBaseList } from "@/lib/offline/ordersListClient";
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
