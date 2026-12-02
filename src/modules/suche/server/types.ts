@@ -139,7 +139,7 @@ export type SearchDialogState =
 export type SearchDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  search: (query: string) => Promise<SearchTenantResult>;
+  search: (query: string, showDevice: (result: SearchTenantResult) => void) => Promise<SearchTenantResult>;
   onSelect: (hit: SearchHit) => void;
   commands?: {
     onNewIntake?: () => void;
