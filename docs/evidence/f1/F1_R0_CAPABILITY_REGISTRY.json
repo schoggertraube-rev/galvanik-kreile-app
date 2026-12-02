@@ -7,12 +7,12 @@
   "note": "Machine-readable capability inventory based on snapshot_sha; the immutable review SHA is recorded separately when the candidate is frozen. Every page route, API route, Server Action group, KPI definition, and provider connection must carry exactly one of: REAL_VERIFIED | REAL_PENDING_SECRET | PENDING_CONTRACT | TEST_ONLY | LEGACY_REMOVE",
   "summary": {
     "page_routes": 15,
-    "api_routes": 10,
+    "api_routes": 11,
     "server_action_groups": 47,
     "kpi_definitions": 0,
     "provider_connections": 9,
     "nav_links_without_page": 3,
-    "total": 84
+    "total": 85
   },
   "f1_1_evidence": {
     "mission": "F1.1_DIGITALER_WARENEINGANG",
@@ -79,6 +79,16 @@
       "reachable": true,
       "classification": "PENDING_CONTRACT",
       "open_reason": "TEMPO-T5 authenticated customer list read uses the existing customer-area authorization and response. Native route acceptance pending."
+    },
+    {
+      "stable_id": "api.read.orders",
+      "kind": "API_ROUTE",
+      "entry_point": "src/app/api/lesen/auftraege/route.ts",
+      "route": "/api/lesen/auftraege",
+      "visible": false,
+      "reachable": true,
+      "classification": "PENDING_CONTRACT",
+      "open_reason": "TEMPO-T5 authenticated order base list read uses existing tenant and capability checks. Native route acceptance pending."
     },
     {
       "stable_id": "page.root",
@@ -707,7 +717,6 @@
         "getExtraWorkCatalogReceiptAction",
         "getExtraWorkRateReceiptAction",
         "getOrdersDb",
-        "getOrdersBaseDb",
         "readDelayedWorkOrdersAction",
         "getOrderRegisterDb",
         "getOrderCountDb",

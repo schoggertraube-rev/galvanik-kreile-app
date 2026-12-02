@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {foldedIncludes,foldSearchText,nameSearchAlternative} from '@/lib/domain/searchText';
 import {ORDER_STATION_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
-import { getOrdersBaseDb, getOrdersDb, type OrderResponse } from "@/app/actions/orders.actions";
+import { getOrdersDb, type OrderResponse } from "@/app/actions/orders.actions";
+import { fetchOrdersBaseList } from "@/lib/offline/ordersListClient";
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
@@ -178,7 +179,7 @@ function OrderRow({ order, qualification, onOpen,onCustomer,onPhoto }: { order: 
 export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
   const openOrder = useOverlayStore((state) => state.openOrder);
   const openCustomer=useOverlayStore(state=>state.openCustomer);
-  const { hasPermission, loading: permissionsLoading,offline24h,offlineScope } = usePermissions();
+  const { hasPermission, loading: permissionsLoading,offline24h,offlineScope,refreshPermissions } = usePermissions();
   const [state, setState] = useState<OrdersState>({ kind: "loading" });
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ViewMode>(initialView ?? "liste");
@@ -200,9 +201,12 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
   useEffect(() => {
     let active = true;
     let loadRevision=0;
+    let controller = new AbortController();
     let retryTimer:ReturnType<typeof setTimeout>|null=null;
     let retryAttempt=0;
     const load = async (retry=false) => {
+      const { signal } = controller;
+      if (signal.aborted) return;
       const revision=++loadRevision;
       if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}
       if(!retry)retryAttempt=0;
@@ -222,7 +226,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
         let readFence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
         const readOnline=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
           if (offlineScope) readFence = await captureDeviceReadFence(offlineScope, offline24h);
-          const base=await getOrdersBaseDb();
+          const base=await fetchOrdersBaseList(signal);
           if(!active||revision!==loadRevision)throw Error('ORDER_READ_SUPERSEDED');
           if(!base.ok&&(base.error==='FORBIDDEN'||base.error==='UNAUTHORIZED'))return base;
           if(base.ok){
@@ -239,14 +243,15 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           });
         });
         if (!active||revision!==loadRevision) return;
-        if(source==='device'&&baseReady){
-          setState(previous=>previous.kind==='data'?{...previous,qualification:'unknown'}:previous);
+        if(source==='device'&&(baseReady||(result.ok&&readServerReachability()))){
+          if(baseReady)setState(previous=>previous.kind==='data'?{...previous,qualification:'unknown'}:previous);
           scheduleRetry();
           return;
         }
         if(source==='online'&&offline24h&&offlineScope&&result.serverReadAt&&result.cacheLoginScope&&(result.ok||result.error==='FORBIDDEN'||result.error==='UNAUTHORIZED'))await retainDevicePortResponse(offlineScope,true,{port:'orders.list',portVersion:1,objectId:'orders',serverReadAt:result.serverReadAt,sourceLoginScope:result.cacheLoginScope,response:{result:result.ok?{ok:true,data:result.data}:{ok:false,error:result.error,message:result.message},datenluecken:[]}},readFence);
         if(!active||revision!==loadRevision)return;
         if (!result.ok) {
+          if (source === "online" && result.error === "UNAUTHORIZED") void refreshPermissions();
           if(baseReady&&result.error!=='FORBIDDEN'&&result.error!=='UNAUTHORIZED'){
             setState(previous=>previous.kind==='data'?{...previous,qualification:'unknown'}:previous);
             scheduleRetry();
@@ -268,6 +273,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           });
         }
       } catch (error) {
+        if (signal.aborted) return;
         console.error('[ORDERS_READ_FAILED]',error instanceof Error?error.name:'UnknownError');
         if (active&&revision===loadRevision){
           if(baseReady){
@@ -278,16 +284,27 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
       }
     };
     void load();
+    const abortRead = () => { loadRevision++; controller.abort(); };
+    const restoreRead = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      controller = new AbortController();
+      void load();
+    };
+    window.addEventListener("pagehide", abortRead);
+    window.addEventListener("pageshow", restoreRead);
     const reload=()=>{void load();};
     window.addEventListener("kreile-sync-orders", reload);
     const unsubscribe=subscribeServerReachability(reload);
     return () => {
       active = false;
+      abortRead();
+      window.removeEventListener("pagehide", abortRead);
+      window.removeEventListener("pageshow", restoreRead);
       if(retryTimer)clearTimeout(retryTimer);
       window.removeEventListener("kreile-sync-orders", reload);
       unsubscribe();
     };
-  }, [offline24h,offlineScope]);
+  }, [offline24h,offlineScope,refreshPermissions]);
 
   const orders = useMemo(() => {
     if (state.kind !== "data") return [];
