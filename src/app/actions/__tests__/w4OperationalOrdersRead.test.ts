@@ -408,37 +408,35 @@ describe("W4 operational order read actions", () => {
 
   it("source-locks post-guard dynamic loading, one uncached v1 reader, and no repository fallback", async () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-    const [actions, adapter, reader, repository] = await Promise.all([
+    const [actions, list, adapter, reader, repository] = await Promise.all([
       readFile(path.join(root, "app/actions/orders.actions.ts"), "utf8"),
+      readFile(path.join(root, "lib/server/ordersListRead.ts"), "utf8"),
       readFile(path.join(root, "lib/server/operationalOrders.ts"), "utf8"),
       readFile(path.join(root, "lib/server/orderStationRead.ts"), "utf8"),
       readFile(path.join(root, "lib/repositories/ordersRepository.ts"), "utf8"),
     ]);
 
     const actionSource = parseSource("orders.actions.ts", actions);
-    const staticOperationalImports = actionSource.statements
-      .filter(ts.isImportDeclaration)
-      .filter((statement) => ts.isStringLiteral(statement.moduleSpecifier))
-      .map((statement) => (statement.moduleSpecifier as ts.StringLiteral).text)
-      .filter((moduleName) => moduleName === "@/lib/server/operationalOrders");
-    expect(staticOperationalImports).toEqual([]);
-
-    for (const [functionName, readerName] of [
-      ["getOrdersDb", "getOperationalOrders"],
-      ["getOrderCountDb", "getOperationalOrderCount"],
+    const listSource = parseSource("ordersListRead.ts", list);
+    for (const [source, functionName, readerName] of [
+      [listSource, "getOrdersDb", "getOperationalOrders"],
+      [listSource, "getOrdersBaseDb", "getOperationalOrders"],
+      [actionSource, "getOrderCountDb", "getOperationalOrderCount"],
     ] as const) {
-      const fn = findFunction(actionSource, functionName);
-      const guard = callPositions(
-        actionSource,
-        fn,
-        "resolveOperationalReadAuthorization",
-      );
-      const dynamicBinding = findDynamicImportBinding(actionSource, fn, readerName);
-      const readerCalls = callPositions(actionSource, fn, dynamicBinding.localName);
+      const importsRuntimeReader = source.statements.some((statement) =>
+        ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text === "@/lib/server/operationalOrders");
+      expect(importsRuntimeReader).toBe(false);
+
+      const fn = findFunction(source, functionName);
+      const guard = callPositions(source, fn, "resolveOperationalReadAuthorization");
+      const dynamicBinding = findDynamicImportBinding(source, fn, readerName);
+      const readerCalls = callPositions(source, fn, dynamicBinding.localName);
       expect(guard).toHaveLength(1);
       expect(readerCalls).toHaveLength(1);
-      expect(guard[0]).toBeLessThan(dynamicBinding.importCall.getStart(actionSource));
-      expect(dynamicBinding.importCall.getStart(actionSource)).toBeLessThan(readerCalls[0]);
+      expect(guard[0]).toBeLessThan(dynamicBinding.importCall.getStart(source));
+      expect(dynamicBinding.importCall.getStart(source)).toBeLessThan(readerCalls[0]);
     }
     const actionStringLiterals: string[] = [];
     const visitAction = (node: ts.Node) => {
@@ -446,6 +444,7 @@ describe("W4 operational order read actions", () => {
       ts.forEachChild(node, visitAction);
     };
     visitAction(actionSource);
+    visitAction(listSource);
     expect(actionStringLiterals).not.toContain(KREILE_TENANT_SLUG);
 
     const adapterSource = parseSource("operationalOrders.ts", adapter);
