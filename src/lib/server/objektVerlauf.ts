@@ -5,7 +5,7 @@ import { formatEuro } from '@/lib/domain/formatEuro';
 import { hasAuthorizationArea, type AuthorizationSnapshot } from '@/lib/server/authorization';
 import { caseActorAction } from '@/lib/server/caseActorRead';
 import { readInvoiceSummary } from '@/lib/server/invoiceRead';
-import { readLiveOrderCard } from '@/lib/server/orderCardRead';
+import { canViewOrderCard, readLiveOrderCard } from '@/lib/server/orderCardRead';
 import { canReadPaymentSummary } from '@/lib/server/paymentContract';
 import { withPrivilegedTenantTransaction } from '@/lib/server/privilegedDb';
 import type { IntakeCaptureResult } from '@/modules/eingang/public';
@@ -45,16 +45,27 @@ export async function leseVerlaufsquelle(auth: AuthorizationSnapshot, bezug: Obj
     const code = await pruefeObjekt(auth, bezug.typ, bezug.id, leser);
     if (code !== 'OK') return { code };
 
+    const auftraegeLesbar = bezug.typ === 'kunde' && canViewOrderCard(auth);
     const bezugFilter = {
       auftrag: sql`event.order_id = ${bezug.id}`,
-      kv: sql`event.payload->>'quoteId' = ${bezug.id} AND left(event.event_type, 6) = 'QUOTE_'`,
-      kunde: sql`event.payload->>'customerId' = ${bezug.id} AND left(event.event_type, 9) = 'CUSTOMER_'`,
+      kv: sql`(left(event.event_type, 6) = 'QUOTE_'
+          AND (event.payload->>'quoteId' = ${bezug.id} OR event.payload->'document'->>'id' = ${bezug.id}))
+        OR (event.event_type IN ('COMMUNICATION_DOCUMENT_PREPARED_V1', 'COMMUNICATION_DOCUMENT_SENT_V1')
+          AND event.payload->'document'->>'kind' = 'QUOTE' AND event.payload->'document'->>'id' = ${bezug.id})`,
+      kunde: sql`(left(event.event_type, 9) = 'CUSTOMER_' AND event.payload->>'customerId' = ${bezug.id})
+        OR (${auftraegeLesbar} AND EXISTS (
+          SELECT 1 FROM public.orders customer_order
+           WHERE customer_order.tenant_id = event.tenant_id AND customer_order.id = event.order_id
+             AND customer_order.customer_id = ${bezug.id}
+        ))`,
       rechnung: sql`event.payload->>'invoiceId' = ${bezug.id}`,
     }[bezug.typ];
     const art = bezug.typ === 'kv' ? caseActorAction : sql`event.event_type`;
     const zeilen = await withPrivilegedTenantTransaction(auth, tx => tx.execute<Verlaufsquelle>(sql`
       SELECT event.id, to_char(event.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS zeit,
-             ${art} AS art, event.user_id::text AS login, person.full_name AS name,
+             CASE WHEN ${bezug.typ === 'kunde'} AND event.event_type = 'COMPLAINT_CHANGED_V1'
+               THEN ${caseActorAction} ELSE ${art} END AS art,
+             event.user_id::text AS login, person.full_name AS name,
              coalesce(event.payload->>'grund', event.payload->>'reason') AS grund,
              CASE WHEN event.event_type = 'PAYMENT_CONFIRMED_V1'
                AND event.status = 'success' AND event.payload->>'currency' = 'EUR'
@@ -95,7 +106,6 @@ export async function leseObjektVerlauf(auth: AuthorizationSnapshot, bezug: Obje
     const betragLesbar = canReadPaymentSummary(auth);
     const buchhaltungLesbar = auth.active && hasAuthorizationArea(auth, 'buchhaltung');
     const geldrecht = betragLesbar || buchhaltungLesbar;
-    const objektArt = bezug.typ === 'kv' ? 'quote' : bezug.typ === 'kunde' ? 'customer' : bezug.typ === 'rechnung' ? 'invoice' : 'order';
     return { code: 'OK' as const, zeilen: quelle.zeilen.map((zeile): ObjektVerlaufZeile => {
       const geld = /^(?:PAYMENT_|INVOICE_|CUSTOMER_CREDIT_)/.test(zeile.art)
         || zeile.art === 'COSTS_BOOKED' || zeile.art === 'ORDER_INVOICE_PRICES_SET_V1'
@@ -103,6 +113,8 @@ export async function leseObjektVerlauf(auth: AuthorizationSnapshot, bezug: Obje
       const neutral = zeile.art.startsWith('rechnung.') ? !buchhaltungLesbar : geld && !geldrecht;
       const cents = Number(zeile.betrag);
       const betrag = betragLesbar && zeile.betrag !== null && Number.isSafeInteger(cents) ? formatEuro(cents) : null;
+      const kundenArt = zeile.art.startsWith('COMPLAINT_') ? 'complaint' : zeile.art.startsWith('CUSTOMER_') ? 'customer' : 'order';
+      const objektArt = bezug.typ === 'kv' ? 'quote' : bezug.typ === 'rechnung' ? 'invoice' : bezug.typ === 'kunde' ? kundenArt : 'order';
       const text = neutral ? ACTOR_COPY.objektVerlaufNeutral : ACTOR_COPY.action(zeile.art, objektArt);
       const akteur = !zeile.login?.trim() || zeile.login === 'system' ? ACTOR_COPY.app : zeile.name?.trim() || ACTOR_COPY.unknownLogin;
       return { id: zeile.id, zeit: zeile.zeit, akteur, text: betrag ? `${text} · ${betrag}` : text, grund: neutral ? null : zeile.grund };

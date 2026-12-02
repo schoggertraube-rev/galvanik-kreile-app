@@ -753,10 +753,14 @@ describe("H18 workshop Server Actions against the real replay database", () => {
 
 it("4c reader exposes the persisted complaint lifecycle through the existing action and customer timeline", async () => {
   const fixture = await createFixture();
-  const order = await createOrder(fixture, "4C-READ", "vorkasse");
-  const complaint = await createReworkComplaint(fixture, order);
+  const order = await deliveredComplaintSource(fixture);
+  const complaint = await complaintWrite(fixture, {
+    action: 'aufnehmen', clientKey: randomUUID(), orderId: order.orderId, intakeItemId: null, intakeVersion: null,
+    parts: [{ position_id: order.items[0].id, menge: 1 }], defect: 'Blasen', description: 'TEST 4C Verlauf',
+    photoIds: [], goodsReturn: 'ja',
+  });
   const { getByOrder } = await import("@/app/actions/complaints.actions");
-  const { getTimelineForCustomerDb } = await import("@/app/actions/timeline.actions");
+  const { leseObjektVerlaufAction } = await import("@/app/actions/logging.actions");
   const result = await withSession(fixture, () => getByOrder(order.orderId));
   expect(result.code).toBe("OK");
   if (result.code !== "OK") throw Error(result.message);
@@ -766,10 +770,13 @@ it("4c reader exposes the persisted complaint lifecycle through the existing act
   })]);
   const [row] = await sql`SELECT nummer,stand,version FROM public.complaints WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${complaint.complaintId}`;
   expect(result.complaints[0]).toMatchObject({ nummer: row.nummer, stand: row.stand, version: row.version });
-  const timeline = await withSession(fixture, () => getTimelineForCustomerDb(fixture.customerId));
-  expect(timeline.ok).toBe(true);
-  if (!timeline.ok) throw Error(timeline.message);
-  expect(timeline.data).toContainEqual(expect.objectContaining({ id: complaint.complaintId, type: "complaint", orderId: order.orderId }));
+  const [event] = await sql`SELECT payload->>'complaintId' AS complaint_id,order_id FROM public.events
+    WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${complaint.eventId}`;
+  expect(event).toEqual({ complaint_id: complaint.complaintId, order_id: order.orderId });
+  const timeline = await withSession(fixture, () => leseObjektVerlaufAction({ typ: 'kunde', id: fixture.customerId }));
+  expect(timeline).toMatchObject({ code: 'OK', zeilen: expect.arrayContaining([
+    expect.objectContaining({ id: complaint.eventId, text: 'Reklamation aufgenommen' }),
+  ]) });
 });
 
 async function deliveredComplaintSource(fixture:Fixture) {

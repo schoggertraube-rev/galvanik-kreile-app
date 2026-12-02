@@ -570,7 +570,7 @@ const apEinInventoryPaths = [
   "src/app/actions/complaints.actions.ts",
   "src/app/actions/customers.actions.ts",
   "src/app/actions/domainAttachments.actions.ts",
-  "src/app/actions/timeline.actions.ts",
+  "src/lib/server/objektVerlauf.ts",
   "src/app/customers/CustomerCardAppAdapter.tsx",
   "src/app/warendurchlauf/actions.ts",
   "src/components/attachments/DomainAttachmentPanel.tsx",

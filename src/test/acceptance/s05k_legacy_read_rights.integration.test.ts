@@ -56,19 +56,29 @@ it('S05K A10 Inventory-Altvertrag nutzt Lagerrechte und Mandantentrennung',async
 });
 
 it('S05K A10 timeline readers keep tenant boundaries and customer rights',async()=>{
- const {getTimelineForCustomerDb,getGlobalTimelineDb}=await import('@/app/actions/timeline.actions');
  const {leseObjektVerlaufAction}=await import('@/app/actions/logging.actions');
  const customerId=await customerFixture('A10 timeline'),created=await intakeOrderFixture('A10 timeline',customerId),orderId=created.receipt.orderId;
  const operator=await createFixture(['auftraege']),money=await createFixture(['preise','zahlungen','buchhaltung']);
- const own=randomUUID(),foreign=randomUUID(),foreignTenant='TEST-foreign-'+randomUUID();
+ const own=randomUUID(),foreign=randomUUID(),kundenereignis=randomUUID(),foreignTenant='TEST-foreign-'+randomUUID();
  // Explicit synthetic legacy event rows isolate tenant filtering; intake events above are actual.
- await sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,payload) VALUES(${own},${tenant},${orderId},'TEST_A10_TIMELINE','{}'::jsonb),(${foreign},${foreignTenant},NULL,'TEST_A10_TIMELINE_FOREIGN','{}'::jsonb)`;
+ await sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,payload) VALUES
+  (${own},${tenant},${orderId},'TEST_A10_TIMELINE','{}'::jsonb),
+  (${kundenereignis},${tenant},NULL,'CUSTOMER_CREATED_V1',${sql.json({customerId})}::jsonb),
+  (${foreign},${foreignTenant},${orderId},'TEST_A10_TIMELINE_FOREIGN','{}'::jsonb)`;
  const bezug={typ:'auftrag',id:orderId};
+ const kundenbezug={typ:'kunde',id:customerId};
  expect(await withSession(money,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'FORBIDDEN'});
- expect(await withSession(operator,()=>getTimelineForCustomerDb(customerId))).toMatchObject({ok:false,error:'FORBIDDEN'});
+ expect(await withSession(operator,()=>leseObjektVerlaufAction(kundenbezug))).toMatchObject({code:'FORBIDDEN'});
  const orderRead=await withSession(operator,()=>leseObjektVerlaufAction(bezug));expect(orderRead).toMatchObject({code:'OK'});if(orderRead.code!=='OK')throw Error('A10_TIMELINE');expect(orderRead.zeilen.map(row=>row.id)).toContain(own);expect(orderRead.zeilen.map(row=>row.id)).not.toContain(foreign);
- const global=await withSession(operator,()=>getGlobalTimelineDb());expect(global).toMatchObject({ok:true});if(!global.ok)throw Error('A10_GLOBAL');expect(global.data.some(row=>row.type==='customer')).toBe(false);expect(global.data.map(row=>row.id)).not.toContain(foreign);
- const customerRead=await withSession(full,()=>getTimelineForCustomerDb(customerId));expect(customerRead).toMatchObject({ok:true});if(!customerRead.ok)throw Error('A10_CUSTOMER_TIMELINE');expect(customerRead.data.map(row=>row.id)).toContain(own);expect(customerRead.data.map(row=>row.id)).not.toContain(foreign);
+ expect(orderRead.zeilen.map(row=>row.id)).not.toContain(kundenereignis);
+ const customerRead=await withSession(full,()=>leseObjektVerlaufAction(kundenbezug));
+ expect(customerRead).toMatchObject({code:'OK'});if(customerRead.code!=='OK')throw Error('A10_CUSTOMER_TIMELINE');
+ expect(customerRead.zeilen.map(row=>row.id)).toEqual(expect.arrayContaining([own,kundenereignis]));
+ expect(customerRead.zeilen.map(row=>row.id)).not.toContain(foreign);
+ const kundenLogin=await createFixture(['kunden']);
+ const kundenLesung=await withSession(kundenLogin,()=>leseObjektVerlaufAction(kundenbezug));
+ expect(kundenLesung).toMatchObject({code:'OK'});if(kundenLesung.code!=='OK')throw Error('A10_CUSTOMER_TIMELINE');
+ expect(kundenLesung.zeilen.map(row=>row.id)).toEqual([kundenereignis]);
  expect(await withSession(operator,()=>leseObjektVerlaufAction(bezug))).toMatchObject({code:'OK',zeilen:expect.arrayContaining([expect.objectContaining({id:own})])});
 });
 

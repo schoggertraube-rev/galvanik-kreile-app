@@ -61,6 +61,8 @@ export const ACTOR_COPY={
   if(type==='QUOTE_LIFECYCLE_V04:sent')return 'KV gesendet';
   if(type==='QUOTE_LIFECYCLE_V04:extend')return 'Gültigkeit verlängert';
   if(type==='QUOTE_CREATED_V1')return 'KV angelegt';
+  if(kind==='quote'&&type==='COMMUNICATION_DOCUMENT_SENT_V1')return 'KV gesendet';
+  if(kind==='quote'&&type==='COMMUNICATION_DOCUMENT_PREPARED_V1')return 'KV zum Versand vorbereitet';
   if(type==='COMPLAINT_CHANGED_V1:aufnehmen')return 'Reklamation aufgenommen';
   if(type==='COMPLAINT_CHANGED_V1:entscheiden')return 'Reklamation entschieden';
   if(type==='ORDER_TASK_ASSIGNED_V1')return 'Zuständigkeit übernommen';
