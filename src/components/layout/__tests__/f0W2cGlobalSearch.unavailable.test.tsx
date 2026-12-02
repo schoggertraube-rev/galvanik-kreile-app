@@ -28,6 +28,43 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
     auth.permissions=[];view.rerender(<GlobalSearch onOpenChange={vi.fn()} open/>);fireEvent.change(screen.getByPlaceholderText('Suchen oder tun'),{target:{value:'intern'}});await act(()=>vi.runAllTimersAsync());
     expect(screen.getByText(/aktuelle Sitzung nicht freigegeben/)).toBeInTheDocument();expect(ports.offlineSearch).toHaveBeenCalledTimes(1);expect(ports.search).not.toHaveBeenCalled();
   });
+  it("shows device hits while the server is pending and replaces them with server hits", async () => {
+    auth.offline24h = true;
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    const cachedHit = {
+      type: "ORDER", id: "order-1", title: "TEST Auftrag vom Gerät", subtitle: "A-42",
+      status: "angenommen", matchField: "orderNumber", source: "Auftragsbestand",
+      matchLabel: "Auftragsnummer", matchValue: "A-42", context: "A-42 · Kunde",
+      href: "/orders/order-1", actionLabel: "Auftragskarte öffnen",
+    };
+    const deviceResult = {
+      code: "OK" as const,
+      query: "TEST Auftrag",
+      hits: [cachedHit],
+      checkedSources: ["Auftragsbestand"],
+      checkedAt: "2026-11-30T10:00:00.000Z",
+      coverage: { returnedHits: 1, matchingHitsAtLeast: 1, truncated: false },
+    };
+    let finish!: (result: typeof deviceResult) => void;
+    ports.search.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    ports.offlineSearch.mockResolvedValueOnce(deviceResult);
+
+    render(<GlobalSearch onOpenChange={vi.fn()} open />);
+    const input = screen.getByPlaceholderText("Suchen oder tun");
+    fireEvent.change(input, { target: { value: deviceResult.query } });
+    await act(() => vi.runAllTimersAsync());
+
+    expect(ports.search).toHaveBeenCalledWith(deviceResult.query);
+    expect(ports.offlineSearch).toHaveBeenCalledWith(auth.offlineScope, true, deviceResult.query);
+    expect(screen.getByText(cachedHit.title)).toBeInTheDocument();
+
+    const serverTitle = "TEST Auftrag vom Server";
+    await act(async () => { finish({ ...deviceResult, hits: [{ ...cachedHit, title: serverTitle }] }); });
+    expect(screen.getByText(serverTitle)).toBeInTheDocument();
+    expect(screen.queryByText(cachedHit.title)).not.toBeInTheDocument();
+    expect(input).toHaveValue(deviceResult.query);
+  });
+
   it("renders only while open and contains no unavailable shell", () => {
     const { rerender } = render(<GlobalSearch onOpenChange={vi.fn()} open={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
