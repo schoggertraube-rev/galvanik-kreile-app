@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrdersAppAdapter } from "@/app/orders/OrdersAppAdapter";
 
 const ports = vi.hoisted(() => ({
-  getOrdersBaseDb: vi.fn(),
+  fetchOrdersBaseList: vi.fn(),
   getOrdersDb: vi.fn(),
   openOrder: vi.fn(),
   openCustomer:vi.fn(),
@@ -14,7 +14,8 @@ const ports = vi.hoisted(() => ({
   retainDevice:vi.fn(),
 }));
 
-vi.mock("@/app/actions/orders.actions", () => ({ getOrdersBaseDb: ports.getOrdersBaseDb,getOrdersDb: ports.getOrdersDb }));
+vi.mock("@/app/actions/orders.actions", () => ({ getOrdersDb: ports.getOrdersDb }));
+vi.mock("@/lib/offline/ordersListClient", () => ({ fetchOrdersBaseList: ports.fetchOrdersBaseList }));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: ports.create }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => ({ loading: false, hasPermission: () => true,offline24h:ports.offline24h,offlineScope:ports.offlineScope }),
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
   ports.getOrdersDb.mockResolvedValue({ ok: true, data: [order] });
-  ports.getOrdersBaseDb.mockResolvedValue({ok:false,error:'DB_ERROR',message:'TEST base unavailable'});
+  ports.fetchOrdersBaseList.mockResolvedValue({ok:false,error:'DB_ERROR',message:'TEST base unavailable'});
   ports.offline24h=false;ports.offlineScope=null;
   ports.readDevice.mockResolvedValue({code:'EMPTY'});ports.retainDevice.mockResolvedValue({code:'STORED'});
 });
@@ -77,7 +78,7 @@ describe("OrdersAppAdapter V1.1", () => {
   // offline_workshop_sync.browser.integration.test.ts, not this mocked boundary.
   it('shows guarded base fields before qualification and keeps the same order row',async()=>{
     let finish!: (value:{ok:true;data:typeof order[]})=>void;
-    ports.getOrdersBaseDb.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
+    ports.fetchOrdersBaseList.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
     ports.getOrdersDb.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
     render(<OrdersAppAdapter/>);
     const row=await screen.findByRole('group',{name:'Auftrag A-2026-0001'});
@@ -91,7 +92,7 @@ describe("OrdersAppAdapter V1.1", () => {
     expect(screen.getByRole('group',{name:'Auftrag A-2026-0001'})).toBe(row);
   });
   it('keeps the base row with an unknown status when qualification fails',async()=>{
-    ports.getOrdersBaseDb.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
+    ports.fetchOrdersBaseList.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
     ports.getOrdersDb.mockResolvedValue({ok:false,error:'DB_ERROR',message:'TEST raw database error'});
     render(<OrdersAppAdapter/>);
     const row=await screen.findByRole('group',{name:'Auftrag A-2026-0001'});
@@ -100,7 +101,7 @@ describe("OrdersAppAdapter V1.1", () => {
     expect(screen.queryByText('Noch keine Aufträge.')).not.toBeInTheDocument();
   });
   it('uses the same station wording as Heute for the base row',async()=>{
-    ports.getOrdersBaseDb.mockResolvedValue({ok:true,data:[{...order,station:'galvanik',status:'galvanik'}],serverReadAt:'2026-11-24T08:00:00.000Z'});
+    ports.fetchOrdersBaseList.mockResolvedValue({ok:true,data:[{...order,station:'galvanik',status:'galvanik'}],serverReadAt:'2026-11-24T08:00:00.000Z'});
     ports.getOrdersDb.mockReturnValue(new Promise(()=>{}));
     render(<OrdersAppAdapter/>);
     const row=await screen.findByRole('group',{name:'Auftrag A-2026-0001'});
@@ -110,7 +111,7 @@ describe("OrdersAppAdapter V1.1", () => {
   it('stops retrying after 5, 10, 20 and 40 seconds without hiding the unknown status',async()=>{
     vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
     try{
-      ports.getOrdersBaseDb.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
+      ports.fetchOrdersBaseList.mockResolvedValue({ok:true,data:[order],serverReadAt:'2026-11-24T08:00:00.000Z'});
       ports.getOrdersDb.mockResolvedValue({ok:false,error:'DB_ERROR',message:'TEST unavailable'});
       render(<OrdersAppAdapter/>);
       await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
@@ -130,7 +131,7 @@ describe("OrdersAppAdapter V1.1", () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     const liveOrder = { ...order, orderNumber: 'A-2026-0002' };
     let finishBase: (() => void) | undefined;
-    ports.getOrdersBaseDb.mockReturnValue(new Promise(resolve => {
+    ports.fetchOrdersBaseList.mockReturnValue(new Promise(resolve => {
       finishBase = () => resolve({ ok: true, data: [liveOrder] });
     }));
     ports.getOrdersDb.mockResolvedValue({ ok: true, data: [liveOrder] });
@@ -157,11 +158,11 @@ describe("OrdersAppAdapter V1.1", () => {
   it('uses the retained list when a base request loses server reachability',async()=>{
     ports.offline24h=true;ports.offlineScope='a'.repeat(64);
     const online=vi.spyOn(navigator,'onLine','get').mockReturnValue(true);
-    ports.getOrdersBaseDb.mockImplementation(async()=>{online.mockReturnValue(false);throw Error('TEST server unreachable');});
+    ports.fetchOrdersBaseList.mockImplementation(async()=>{online.mockReturnValue(false);throw Error('TEST server unreachable');});
     ports.readDevice.mockResolvedValue({code:'OK',value:{port:'orders.list',serverReadAt:'2026-11-13T10:00:00.000Z',response:{result:{ok:true,data:[order]},datenluecken:[]}}});
     render(<OrdersAppAdapter/>);
     await screen.findByText(order.orderNumber);
-    expect(ports.getOrdersBaseDb).toHaveBeenCalledTimes(1);
+    expect(ports.fetchOrdersBaseList).toHaveBeenCalledTimes(1);
     expect(ports.getOrdersDb).not.toHaveBeenCalled();
     expect(ports.readDevice).toHaveBeenCalledWith(ports.offlineScope,true,{port:'orders.list',objectId:'orders'});
   });
@@ -190,7 +191,7 @@ describe("OrdersAppAdapter V1.1", () => {
   });
   it('retains a live base-reader denial before any full read',async()=>{
     ports.offline24h=true;ports.offlineScope='a'.repeat(64);
-    ports.getOrdersBaseDb.mockResolvedValue({ok:false,error:'FORBIDDEN',message:'TEST right revoked',serverReadAt:'2026-11-24T08:00:00.000Z',cacheLoginScope:'b'.repeat(64)});
+    ports.fetchOrdersBaseList.mockResolvedValue({ok:false,error:'FORBIDDEN',message:'TEST right revoked',serverReadAt:'2026-11-24T08:00:00.000Z',cacheLoginScope:'b'.repeat(64)});
     render(<OrdersAppAdapter/>);
     await screen.findByText('TEST right revoked');
     expect(ports.getOrdersDb).not.toHaveBeenCalled();
