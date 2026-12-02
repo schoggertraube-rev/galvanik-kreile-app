@@ -470,7 +470,7 @@ function clientFacadeViolation(root, entryRel) {
   return null;
 }
 
-function todayReadCompositionTree(file,source) {
+function todayReadCompositionTree(file,source,allowsDynamicFacade = () => false) {
   const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
   const first=tree.statements[0];
   if(!first||!ts.isImportDeclaration(first)||first.importClause||!ts.isStringLiteral(first.moduleSpecifier)||first.moduleSpecifier.text!=='server-only')return null;
@@ -478,7 +478,7 @@ function todayReadCompositionTree(file,source) {
   const isServerFacade=specifier=>/\/server-public$/.test(resolveSpec(file,specifier)??'');
   const visit=node=>{
     if(ts.isExpressionStatement(node)&&ts.isStringLiteral(node.expression)&&node.expression.text==='use server')forbiddenDirective=true;
-    if(ts.isCallExpression(node)&&node.arguments.some(argument=>ts.isStringLiteral(argument)&&isServerFacade(argument.text)))wholeFacade=true;
+    if(ts.isCallExpression(node)&&node.arguments.some(argument=>ts.isStringLiteral(argument)&&isServerFacade(argument.text)&&!allowsDynamicFacade(node,argument.text)))wholeFacade=true;
     if(ts.isImportTypeNode(node)&&ts.isLiteralTypeNode(node.argument)&&ts.isStringLiteral(node.argument.literal)&&isServerFacade(node.argument.literal.text))wholeFacade=true;
     ts.forEachChild(node,visit);
   };
@@ -526,26 +526,47 @@ function validTodayTagComposition(source) {
   return true;
 }
 
-function validNamedServerFacadeReader(file, source, facadePath, readerName) {
-  const tree = todayReadCompositionTree(file, source);
+function validNamedServerFacadeReaders(file, source, readersByFacade, singleReader = false) {
+  const tree = todayReadCompositionTree(file, source, (call, specifier) => {
+    if (singleReader || call.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+        !ts.isAwaitExpression(call.parent) || !ts.isVariableDeclaration(call.parent.parent)) return false;
+    const binding = call.parent.parent.name;
+    const allowed = readersByFacade.get(specifier);
+    return allowed && ts.isObjectBindingPattern(binding) && binding.elements.length > 0 &&
+      binding.elements.every(element => {
+        const name = element.propertyName ?? element.name;
+        return !element.dotDotDotToken && ts.isIdentifier(name) && allowed.includes(name.text);
+      });
+  });
   if (!tree) return false;
   const imports = tree.statements.filter(statement =>
     ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&
     (resolveSpec(file, statement.moduleSpecifier.text) ?? '').endsWith('/server-public'));
-  if (imports.length !== 1) return false;
-  const [statement] = imports;
-  const clause = statement.importClause;
-  const bindings = clause?.namedBindings;
-  if (statement.moduleSpecifier.text !== facadePath ||
-      !clause || clause.name || clause.isTypeOnly ||
-      !bindings || !ts.isNamedImports(bindings) || bindings.elements.length !== 1) return false;
-  const [binding] = bindings.elements;
-  return !binding.isTypeOnly && (binding.propertyName ?? binding.name).text === readerName;
+  if (singleReader && imports.length !== 1) return false;
+  return imports.every(statement => {
+    const allowed = readersByFacade.get(statement.moduleSpecifier.text);
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    return allowed && clause && !clause.name && !clause.isTypeOnly &&
+      bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 &&
+      (!singleReader || bindings.elements.length === 1) &&
+      bindings.elements.every(binding => !binding.isTypeOnly && allowed.includes((binding.propertyName ?? binding.name).text));
+  });
+}
+
+function validNamedServerFacadeReader(file, source, facadePath, readerName) {
+  return validNamedServerFacadeReaders(file, source, new Map([[facadePath, [readerName]]]), true);
 }
 
 export function allowedServerFacadeConsumer(file, source) {
   if(file===TODAY_PROJECTOR_FILE)return validTodayProjectorComposition(source);
   if(file===TODAY_TAG_COMPOSITION_FILE)return validTodayTagComposition(source);
+  if (file === 'src/lib/server/ordersListRead.ts') return validNamedServerFacadeReaders(file, source, new Map([
+    ['@/modules/fundament/server-public', ['readBetriebsruheInTransaction', 'readShippingSettings']],
+    ['@/modules/orders/server-public', ['readFinishedDispatchQueue']],
+    ['@/modules/customers/server-public', ['readCustomerProfiles']],
+    ['@/modules/accounting/server-public', ['readInvoiceVat']],
+  ]));
   if(file==='src/lib/server/weekPlanPort.ts')return validNamedServerFacadeReader(
     file, source, '@/modules/fundament/server-public', 'readBetriebsruheInTransaction',
   );
