@@ -122,15 +122,15 @@ export function kennungNormal(wert: string, art: Kennungsart = "lieferant"): str
 
 type BelegSchluesselEingabe =
   | Readonly<Pick<LagerBeleg, "lieferantId" | "belegart" | "belegnummer" | "dokumentSha256" | "seiten"> & { art: "beleg" }>
-  | Readonly<{ art: "frage_offen" | "eigener_beleg"; itemId: string }>;
+  | Readonly<{ art: "frage_offen" | "eigener_beleg"; belegId: string }>;
 
 export function belegSchluessel(eingabe: BelegSchluesselEingabe): string {
   const hash = createHash("sha256");
   switch (eingabe.art) {
     case "frage_offen":
-      return hash.update(`f|${eingabe.itemId}`).digest("hex");
+      return hash.update(`f|${eingabe.belegId}`).digest("hex");
     case "eigener_beleg":
-      return hash.update(`e|${eingabe.itemId}`).digest("hex");
+      return hash.update(`e|${eingabe.belegId}`).digest("hex");
     case "beleg": {
       const nummer = kennungNormal(eingabe.belegnummer ?? "");
       if (eingabe.lieferantId && nummer) {

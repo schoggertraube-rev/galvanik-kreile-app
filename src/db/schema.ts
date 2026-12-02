@@ -341,6 +341,8 @@ export const lagerBelege = pgTable("lager_belege", {
   dateiId: uuid("datei_id").notNull(),
   seiteVon: integer("seite_von"),
   seiteBis: integer("seite_bis"),
+  originalSeitenKey: integer("original_seiten_key").array().notNull()
+    .generatedAlwaysAs(sql`ARRAY[coalesce(seite_von, 0), coalesce(seite_bis, 0)]`),
   dokumentSha256: text("dokument_sha256").notNull(),
   belegart: text("belegart").notNull(),
   belegnummer: text("belegnummer"),
@@ -391,6 +393,8 @@ export const lagerWareneingangPositionen = pgTable("lager_wareneingang_positione
   unique().on(table.tenantId, table.id),
   unique().on(table.tenantId, table.wareneingangId, table.id),
   unique().on(table.tenantId, table.wareneingangId, table.reihenfolge),
+  unique().on(table.tenantId, table.id, table.artikelId),
+  unique().on(table.tenantId, table.id, table.keinLagerartikel),
   index("lager_wareneingang_positionen_artikel_idx").on(table.tenantId, table.artikelId),
 ]);
 
@@ -414,6 +418,7 @@ export const lagerWareneingangBelegzeilen = pgTable("lager_wareneingang_belegzei
   einzelpreisBasis: numeric("einzelpreis_basis", { precision: 14, scale: 6 }),
   positionsNetto: numeric("positions_netto", { precision: 14, scale: 2 }),
   nebenkostenArt: text("nebenkosten_art"),
+  hatNebenkosten: boolean("hat_nebenkosten").notNull().generatedAlwaysAs(sql`nebenkosten_art IS NOT NULL`),
   entfallenAm: timestamp("entfallen_am", { withTimezone: true }),
   korrigiertVon: uuid("korrigiert_von"),
   buchungNr: integer("buchung_nr").notNull().default(0),
@@ -945,6 +950,7 @@ export const intakeFiles = pgTable("intake_file", {
 }, (table) => [
   unique().on(table.tenantId, table.id),
   unique().on(table.tenantId, table.clientKey),
+  unique("intake_file_lager_original_key").on(table.tenantId, table.itemId, table.id, table.sha256),
   foreignKey({ columns: [table.tenantId, table.itemId], foreignColumns: [intakeItems.tenantId, intakeItems.id] }).onDelete("restrict"),
 ]);
 
