@@ -224,6 +224,20 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["src/lib/server/ordersListRead.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: [
+          { name: "@/modules/fundament/server-public", allowImportNames: ["readBetriebsruheInTransaction", "readShippingSettings"] },
+          { name: "@/modules/orders/server-public", allowImportNames: ["readFinishedDispatchQueue"] },
+          { name: "@/modules/customers/server-public", allowImportNames: ["readCustomerProfiles"] },
+          { name: "@/modules/accounting/server-public", allowImportNames: ["readInvoiceVat"] },
+        ],
+        patterns: [modulesServerConsumerFacadePattern, nonExecutableReferencePattern],
+      }],
+    },
+  },
+  {
     files: ["src/modules/metallkurs/server/abruf.ts"],
     rules: {
       "no-restricted-imports": ["error", {
