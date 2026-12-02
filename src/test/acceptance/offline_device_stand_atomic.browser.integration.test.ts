@@ -13,10 +13,11 @@ import {KREILE_TENANT_SLUG} from '@/lib/tenant';
 import {full,withRequest} from '../../../e2e/ablauf/replayHarness';
 import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixture';
 import {getOrdersDb,getLiveOrderCardAction} from '@/app/actions/orders.actions';
-import {getCustomersDb,getCustomerSummaryAction} from '@/app/actions/customers.actions';
+import {getCustomersDb} from '@/lib/server/customersListRead';
+import {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import {listOpenQuotesAction,readQuoteAction} from '@/app/actions/quotes.actions';
 import {getIntakeMessagesAction} from '@/app/actions/eingang.actions';
-import {getTodayDeviceAction} from '@/app/actions/today.actions';
+import {todayDevicePort} from '../../../e2e/ablauf/todayDevicePort';
 import {COOKIE_NAME,getSecretKey,signAppSession} from '@/lib/server/appSession';
 import {offlinePartition} from '@/lib/server/offlinePartition';
 import {collectDeviceStand} from '@/lib/offline/collectDeviceStand';
@@ -25,15 +26,24 @@ it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('S06 native complete-cache tran
  const cookie=signAppSession({userId:full.actorId,tenantId:KREILE_TENANT_SLUG,role:full.role,displayName:'TEST full cache actor',issuedAt:full.actorIssuedAt,expiresAt:Date.now()+5*60_000},getSecretKey());
  const request=<T>(work:()=>Promise<T>)=>withRequest(`${COOKIE_NAME}=${cookie}`,work),source=await request(getOrdersDb);if(!source.ok||!source.cacheLoginScope)throw Error('TEST_FULL_SOURCE_AUTH');
  const scope=offlinePartition({tenantId:KREILE_TENANT_SLUG,userId:full.actorId}),login=source.cacheLoginScope,noteId=randomUUID();
- const ports={orders:{list:()=>request(getOrdersDb),read:(id:string)=>request(()=>getLiveOrderCardAction({orderId:id}))},customers:{list:()=>request(getCustomersDb),read:(id:string)=>request(()=>getCustomerSummaryAction({customerId:id}))},quotes:{list:()=>request(()=>listOpenQuotesAction({purpose:'device'})),read:(id:string)=>request(()=>readQuoteAction({quoteId:id,purpose:'operations'}))},messages:{read:()=>request(()=>getIntakeMessagesAction({purpose:'device'}))},today:{read:()=>request(()=>getTodayDeviceAction())},currentScope:()=>scope};
- const compiled=await build({stdin:{contents:`export * from './src/lib/offline/pendingStore.ts';export * from './src/lib/offline/devicePortRead.ts';export {refreshDeviceStand} from './src/lib/offline/collectDeviceStand.ts';export {removeCacheScopeMarker} from './src/lib/offline/cacheScopeMarker.ts';export {searchDeviceStand} from './src/lib/offline/searchDeviceStand';`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser',loader:{'.css':'empty','.module.css':'empty'}});
+ const ports={orders:{list:()=>request(getOrdersDb),read:(id:string)=>request(()=>getLiveOrderCardAction({orderId:id}))},customers:{list:()=>request(getCustomersDb),read:(id:string)=>request(()=>getCustomerSummaryAction({customerId:id}))},quotes:{list:()=>request(()=>listOpenQuotesAction({purpose:'device'})),read:(id:string)=>request(()=>readQuoteAction({quoteId:id,purpose:'operations'}))},messages:{read:()=>request(()=>getIntakeMessagesAction({purpose:'device'}))},today:{read:()=>request(todayDevicePort)},currentScope:()=>scope};
+ const compiled=await build({stdin:{contents:`export * from './src/lib/offline/pendingStore.ts';export * from './src/lib/offline/devicePortRead.ts';export {refreshDeviceStand} from './src/lib/offline/collectDeviceStand.ts';export {fetchDeviceToday} from './src/lib/offline/refreshDeviceToday.ts';export {removeCacheScopeMarker} from './src/lib/offline/cacheScopeMarker.ts';export {searchDeviceStand} from './src/lib/offline/searchDeviceStand';`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser',loader:{'.css':'empty','.module.css':'empty'}});
  const calls:string[]=[];
+ const testEtag='"'+'a'.repeat(64)+'"';
  const server=createServer(async(req,res)=>{
+  if(req.url==='/api/heute/modell?nur=veraltet'){
+   // Hold the fixture revision fixed to test a real 304 with native IndexedDB.
+   if(req.headers['if-none-match']!==testEtag||req.headers['x-kreile-login-scope']!==login){
+    res.writeHead(400).end();return;
+   }
+   res.writeHead(304,{ETag:testEtag,'X-Kreile-Read-At':new Date().toISOString()}).end();return;
+  }
   if(req.url?.startsWith('/port?')){
    try{
     const query=new URL(req.url,'http://127.0.0.1').searchParams,name=query.get('name'),id=query.get('id');if(!name)throw Error('TEST_SOURCE_NAME');calls.push(name);
     const read=name==='orders'?await ports.orders.list():name==='order'&&id?await ports.orders.read(id):name==='customers'?await ports.customers.list():name==='customer'&&id?await ports.customers.read(id):name==='quotes'?await ports.quotes.list():name==='quote'&&id?await ports.quotes.read(id):name==='messages'?await ports.messages.read():name==='today'?await ports.today.read():null;
-    if(!read)throw Error('TEST_UNKNOWN_SOURCE');res.setHeader('Content-Type','application/json');res.end(JSON.stringify(read));
+    if(!read)throw Error('TEST_UNKNOWN_SOURCE');res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify(name==='today'&&'code' in read&&read.code==='OK'?{...read,etag:testEtag}:read));
    }catch{res.statusCode=500;res.end(JSON.stringify({code:'SOURCE_INCOMPLETE'}));}return;
   }
   if(req.url?.startsWith('/source?')){try{const generation=Number(new URL(req.url,'http://127.0.0.1').searchParams.get('generation'));if(!Number.isSafeInteger(generation)||generation<1)throw Error('TEST_GENERATION_REQUIRED');const read=await collectDeviceStand({scope,loginScope:login,generation},ports);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(read));}catch(error){res.statusCode=500;res.end(JSON.stringify({code:'SOURCE_INCOMPLETE',testError:error instanceof Error?error.name:'UnknownError'}));}return;}
@@ -56,6 +66,30 @@ it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('S06 native complete-cache tran
   // Both starts share one read pass; the later failed pass still reads the
   // other real source families and must never stamp them as a complete stand.
   expect(calls.filter(name=>name==='orders')).toHaveLength(2);expect(calls.filter(name=>name==='messages')).toHaveLength(1);expect(calls.filter(name=>name==='today')).toHaveLength(2);
+  const refreshed=await cli(['eval',`async()=>{
+   const p=window.TESTcache, scope='${scope}';
+   const target={port:'today.u3',objectId:'today'};
+   const before=await p.readDevicePortResponse(scope,true,target);
+   const read=async(name,id)=>{
+    const response=await fetch('/port?name='+name+(id?'&id='+encodeURIComponent(id):''));
+    if(!response.ok)throw Error('TEST_REAL_PORT_UNAVAILABLE');
+    return response.json();
+   };
+   const result=await p.refreshDeviceStand(scope,true,{
+    orders:{list:()=>read('orders'),read:id=>read('order',id)},
+    customers:{list:()=>read('customers'),read:id=>read('customer',id)},
+    quotes:{list:()=>read('quotes'),read:id=>read('quote',id)},
+    messages:{read:()=>read('messages')},
+    today:{read:p.fetchDeviceToday},currentScope:()=>scope,
+   });
+   const after=await p.readDevicePortResponse(scope,true,target), stand=await p.readDeviceStandResponse(scope,true);
+   if(result.code!=='STORED'||stand.code!=='OK'||stand.cacheGeneration!==window.TESTafterStand.cacheGeneration+1||
+    before.code!=='OK'||JSON.stringify(after)!==JSON.stringify(before)||
+    JSON.stringify(await p.readPendingEntries(scope))!==window.TESToriginals)throw Error('TEST_304_STAND');
+   window.TESTafterStand=stand;
+   return {preservedToday:true};
+  }`]);
+  expect(refreshed.stdout).toContain('"preservedToday": true');
   await cli(['run-code','async(page)=>{await page.context().setOffline(true);}']);
   await cli(['eval',`async()=>{const p=window.TESTcache,before=JSON.stringify(await p.readPendingEntries('${scope}')),realNow=Date.now;try{Date.now=()=>Date.parse(window.TESTafterStand.serverReadAt)+25*60*60*1000;const found=await p.searchDeviceStand('${scope}',true,'Müler');if(found.code!=='OK'||found.checkedAt!==window.TESTafterStand.serverReadAt||!found.hits.some(hit=>hit.type==='CUSTOMER'&&hit.id==='${customerId}'&&hit.matchKind==='phonetic')||JSON.stringify(await p.readPendingEntries('${scope}'))!==before)throw Error('TEST_REAL_OFFLINE_SEARCH_OR_ORIGINAL');}finally{Date.now=realNow;}return true;}`]);
   await cli(['run-code','async(page)=>{await page.context().setOffline(false);}']);

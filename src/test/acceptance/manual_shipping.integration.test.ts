@@ -2,6 +2,7 @@
 import {vi,it,expect} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {withRestoredTestSource} from '@/test/fixtures/restoredTestSource';
+import {plusWorkingDays} from '@/lib/domain/workingDays';
 const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
@@ -109,6 +110,8 @@ it('A10-1/3 a label without a secured tracking receipt cannot release the actual
 
 it('B7L-1: Eine quittierte Sendungsnummer lässt den bezahlten Auftrag erst nach der Herausgabe aus Dein Tag verschwinden',async()=>{
  const order=await readyInvoiceOrder('TEST B7L-1 bezahlter Versand','shipping');
+ await sql`UPDATE public.company_settings SET betriebsruhe='[]'::jsonb,versandpuffer_arbeitstage=2,termin_knapp_arbeitstage=2
+  WHERE tenant_id=${tenant}`;
  const {confirmPaymentAction}=await import('@/app/actions/payments.actions');
  const {getLiveOrderCardAction}=await import('@/app/actions/orders.actions');
  const {recordGoodsOutAction}=await import('@/app/actions/goodsOut.actions');
@@ -122,15 +125,17 @@ it('B7L-1: Eine quittierte Sendungsnummer lässt den bezahlten Auftrag erst nach
  }))).toMatchObject({code:'OK'});
  const card=await withSession(full,()=>getLiveOrderCardAction({orderId:order.orderId}));
  if(card.code!=='OK'||!card.data.card.dueAt)throw Error('TEST_B7L1_AUFTRAG_FEHLT');
- const readAt=new Date(`${card.data.card.dueAt.slice(0,10)}T12:00:00Z`);
- readAt.setUTCDate(readAt.getUTCDate()+1);
+ const liefertermin=card.data.card.dueAt.slice(0,10);
+ const fertigtermin=plusWorkingDays(liefertermin,-2),lesetag=plusWorkingDays(liefertermin,-1);
+ if(!fertigtermin||!lesetag)throw Error('TEST_B7L1_FERTIGTERMIN_FEHLT');
+ const readAt=new Date(`${lesetag}T12:00:00Z`);
  const read=()=>withSession(full,async()=>{
   const auth=await resolveAuthorization();if(!auth.ok)throw Error('TEST_B7L1_ANMELDUNG_FEHLT');
   return readTodayDashboard(auth.data,getComplaints,getQuoteFollowupsForTodayAction,readBetriebsruheInTransaction,readAt);
  });
  const key=`order:${order.orderId}:finished_waiting:finished_overdue`;
  const tracking=await manualTrackingFixture(order.orderId);
- expect((await read()).items).toEqual(expect.arrayContaining([expect.objectContaining({key})]));
+ expect((await read()).items).toEqual(expect.arrayContaining([expect.objectContaining({key,dueDate:fertigtermin})]));
  expect(await withSession(full,()=>recordGoodsOutAction({
   orderId:order.orderId,mode:'versand',expectedVersion:card.data.card.version,clientEventId:randomUUID(),
  }))).toMatchObject({code:'OK'});

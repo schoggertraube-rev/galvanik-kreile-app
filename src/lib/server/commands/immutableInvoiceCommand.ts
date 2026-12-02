@@ -1193,12 +1193,14 @@ export async function readCreateInvoiceReceiptsMany(tx:PrivilegedTenantTransacti
 }
 
 /** The same canonical cancellation query serves command, reader and repair. */
-export async function readCancellationInvoiceReceipts(tx:PrivilegedTenantTransaction,clientEventId:string,invoiceId?:string):Promise<Array<ReceiptRow|CollectionReceiptRow>>{
+export async function readCancellationInvoiceReceipts(tx:PrivilegedTenantTransaction,key:string|{invoiceId:string},invoiceId?:string):Promise<Array<ReceiptRow|CollectionReceiptRow>>{
+ const selector=typeof key==='string'
+  ? sql`receipt.client_event_id=${key}::uuid ${invoiceId!==undefined?sql`AND receipt.invoice_id=${invoiceId}::uuid`:sql``}`
+  : sql`receipt.invoice_id=${key.invoiceId}::uuid`;
  return tx.execute<ReceiptRow|CollectionReceiptRow>(sql`SELECT receipt.*,invoice.cancellation_invoice_number,event.payload->'reissue' AS reissue_intent
   FROM private.v_invoice_receipt_v1 receipt JOIN public.events event ON event.tenant_id=receipt.tenant_id AND event.id=receipt.event_id
   JOIN public.invoices invoice ON invoice.tenant_id=receipt.tenant_id AND invoice.id=receipt.invoice_id
-  WHERE receipt.client_event_id=${clientEventId}::uuid AND receipt.event_type=${CANCEL_EVENT_TYPE}
-   ${invoiceId!==undefined?sql`AND receipt.invoice_id=${invoiceId}::uuid`:sql``} LIMIT 2`);
+  WHERE ${selector} AND receipt.event_type=${CANCEL_EVENT_TYPE} LIMIT 2`);
 }
 
 /** Narrow immutable R2 source. Current rights are checked at the command/task

@@ -23,6 +23,7 @@ vi.mock("@/db", () => ({
 vi.mock("drizzle-orm", () => ({
   sql: mockSql,
 }));
+vi.mock("@/lib/server/appSession", () => ({ getSecretKey: () => "TEST-pin-rate-limit" }));
 
 type RateLimitRow = {
   failed_attempts: number;
@@ -80,6 +81,18 @@ describe("runPinAttempt", () => {
     expect(mockTxExecute.mock.calls[2][0].strings.join(" ")).toContain(
       "ON CONFLICT (operator_id)",
     );
+  });
+
+  it("prüft die IP-Sperre vor der serverseitigen Suche nach der Person", async () => {
+    executeResults.push([], [], [{ failed_attempts: 50, window_start: new Date() }]);
+    const resolveOperator = vi.fn().mockResolvedValue("operator-1");
+    const verifyPin = vi.fn().mockResolvedValue(true);
+    const { runPinAttempt } = await import("@/lib/server/pinRateLimit");
+
+    await expect(runPinAttempt(resolveOperator, verifyPin, "192.0.2.10"))
+      .resolves.toMatchObject({ status: "blocked" });
+    expect(resolveOperator).not.toHaveBeenCalled();
+    expect(verifyPin).not.toHaveBeenCalled();
   });
 
   it("blockiert nach zehn frischen Fehlversuchen vor dem PIN-Vergleich", async () => {

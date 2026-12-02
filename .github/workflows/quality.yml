@@ -26,6 +26,7 @@ jobs:
     # Playwright 1.60 WebKit supports Ubuntu 24.04, not the moving 26.04 image.
     runs-on: ubuntu-24.04
     env:
+      RUN_BROWSER: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') }}
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy-anon-key
       SUPABASE_SERVICE_ROLE_KEY: dummy-service-role-key
@@ -136,6 +137,9 @@ jobs:
       - name: Production migration ledger contract
         run: node scripts/check-migration-ledger.mjs --base "${{ steps.diff.outputs.base }}"
 
+      - name: Mojibake in changed lines
+        run: node scripts/check-mojibake.mjs "${{ steps.diff.outputs.base }}" "${{ steps.diff.outputs.head }}"
+
       - name: S15 inline text baseline may only shrink
         run: node scripts/ui/check-copy-baseline.mjs --base "${{ steps.diff.outputs.base }}"
 
@@ -155,7 +159,12 @@ jobs:
         run: node scripts/quality/check-no-fake-production.mjs
 
       - name: TypeScript
+        if: github.event_name != 'pull_request'
         run: npx tsc --noEmit --incremental false
+
+      - name: TypeScript and unit tests affected by the PR
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-pr-diff.mjs "${{ steps.diff.outputs.base }}" "${{ steps.diff.outputs.head }}"
 
       - name: V45 generated runtime projection
         run: |
@@ -163,6 +172,7 @@ jobs:
           node scripts/ui/import-v45-texte.mjs --check-generated
 
       - name: Full ESLint (lint:full, BF-013)
+        if: github.event_name != 'pull_request'
         run: npm run lint:full
 
       - name: H16 rights and identity contracts
@@ -171,42 +181,90 @@ jobs:
           npm run quality:h16-eslint-contracts
 
       - name: Unit tests
+        if: github.event_name != 'pull_request'
         run: npm run test:unit
 
       - name: Build
+        if: env.RUN_BROWSER == 'true'
         run: npm run build
 
       - name: Resolve Playwright version
+        if: env.RUN_BROWSER == 'true'
         id: playwright-version
         shell: bash
         run: |
           version="$(node -e 'const p=require("./package-lock.json"); process.stdout.write(p.packages["node_modules/@playwright/test"].version)')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
 
-      - name: Restore Playwright browsers
+      - name: Cache Playwright WebKit and Ubuntu packages
+        if: env.RUN_BROWSER == 'true'
+        id: webkit-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+          path: |
+            ~/.cache/ms-playwright
+            ${{ runner.temp }}/playwright-webkit-apt/*.deb
+          key: webkit-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.image }}-${{ steps.playwright-version.outputs.version }}
 
       - name: Install Playwright WebKit
-        timeout-minutes: 12
+        if: env.RUN_BROWSER == 'true'
+        timeout-minutes: 5
         shell: bash
+        env:
+          WEBKIT_CACHE_HIT: ${{ steps.webkit-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          apt_archives="$RUNNER_TEMP/playwright-webkit-apt"
+
           # Use the same Ubuntu archive publisher without changing trust or versions.
           for apt_source in /etc/apt/sources.list /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
             if [ -f "$apt_source" ]; then
               sudo sed -E -i 's#(https?://)([[:alnum:]-]+\.)+archive\.ubuntu\.com(/ubuntu([/[:space:]]|$))#\1archive.ubuntu.com\3#g' "$apt_source"
             fi
           done
-          for attempt in 1 2; do
-            if npx playwright install --with-deps webkit; then exit 0; fi
-            if [ "$attempt" -eq 2 ]; then exit 1; fi
-            echo "Playwright installation failed; retrying once."
+          mkdir -p "$apt_archives"
+          apt_config="$RUNNER_TEMP/playwright-webkit-apt.conf"
+          cat > "$apt_config" <<EOF
+          Dir::Cache::archives "$apt_archives";
+          Binary::apt-get::APT::Keep-Downloaded-Packages "true";
+          APT::Update::Error-Mode "any";
+          Acquire::Retries "0";
+          Acquire::http::Timeout "15";
+          Acquire::https::Timeout "15";
+          EOF
+
+          # APT orders the ICU upgrade so icu-devtools does not break the installed libicu-dev.
+          sudo env APT_CONFIG="$apt_config" apt-get update
+          sudo env APT_CONFIG="$apt_config" apt-get install -y --only-upgrade libicu74 libicu-dev icu-devtools
+
+          if [ "$WEBKIT_CACHE_HIT" = true ]; then
+            shopt -s nullglob
+            packages=()
+            for package in "$apt_archives"/*.deb; do
+              case "${package##*/}" in
+                libicu74_*|libicu-dev_*|icu-devtools_*) continue ;;
+              esac
+              packages+=("$package")
+            done
+            if [ "${#packages[@]}" -gt 0 ]; then
+              sudo dpkg --skip-same-version --install "${packages[@]}"
+            fi
+            exit 0
+          fi
+
+          for attempt in 1 2 3; do
+            # Run the deadline as root so it can stop apt and release its locks before the retry.
+            if sudo env APT_CONFIG="$apt_config" timeout --kill-after=5s 55s \
+              "$(command -v node)" node_modules/@playwright/test/cli.js install-deps webkit \
+              && timeout --kill-after=5s 15s npx playwright install webkit; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Playwright installation attempt $attempt failed; retrying in 30 seconds."
+            sleep 30
           done
 
       - name: Auth boundary E2E
+        if: env.RUN_BROWSER == 'true'
         run: npm run test:e2e -- e2e/smoke.spec.ts
 
       - name: ESLint on changed TS and TSX files
@@ -292,13 +350,16 @@ jobs:
         id: migrations
         if: steps.berlin-night.outputs.run != 'no'
         shell: bash
+        env:
+          RUN_BROWSER: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') }}
         run: |
           set -euo pipefail
+          echo "browser=$RUN_BROWSER" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
              changed="$(git diff --name-only origin/main...HEAD -- supabase/migrations)" &&
              [ -z "$changed" ]; then
             echo "required=false" >> "$GITHUB_OUTPUT"
-            if ! git diff --quiet origin/main...HEAD -- e2e/handy-vollbild.real.spec.ts src/components/start/StartScreenClient.module.css src/ui/kr/design-final/GlasDialog.module.css; then
+            if [ "$RUN_BROWSER" = true ]; then
               echo "phone_viewport=true" >> "$GITHUB_OUTPUT"
             fi
             if ! git diff --quiet origin/main...HEAD -- .github/workflows/quality.yml src/app/orders/OrderCardAppAdapter.tsx src/app/actions/eingang.actions.ts src/lib/server/commands/orderIntakeCommand.ts src/test/f1_order_intake.integration.test.ts; then
@@ -562,6 +623,10 @@ jobs:
         # including the canonical app_user_rights authorization source.
         run: ./node_modules/.bin/supabase db reset --local --no-seed
 
+      - name: Verify PIN hash constraint on replayed schema
+        if: steps.migrations.outputs.required == 'true'
+        run: PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f src/test/acceptance/pin_hash_bcrypt.abnahme.sql
+
       - name: BF-006 build (gegen lokale Supabase-Replay-DB, echte Session-Kette)
         if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
         env:
@@ -795,7 +860,7 @@ jobs:
         run: npx vitest run src/test/search_tenant.integration.test.ts --maxWorkers=1 --no-file-parallelism
 
       - name: V5 shell browser smoke (blocking; not Production evidence)
-        if: steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true'
+        if: steps.migrations.outputs.browser == 'true'
         shell: bash
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -916,7 +981,7 @@ jobs:
           fi
 
       - name: Upload browser E2E failure diagnostics
-        if: (failure()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
+        if: failure() && steps.migrations.outputs.browser == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-failure
@@ -924,7 +989,7 @@ jobs:
           path: test-results/**
 
       - name: Upload V5 shell smoke screens and Exact-SHA receipt
-        if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true')
+        if: always() && steps.migrations.outputs.browser == 'true' && steps.migrations.outputs.required == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: path1-v5-shell-smoke-screens

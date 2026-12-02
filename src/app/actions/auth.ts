@@ -96,7 +96,7 @@ export async function login(formData: FormData) {
 }
 
 /**
- * Explicit logout keeps its normal scope. A deadline can only end its own idle session.
+ * Logout ends only the current session. A deadline can only end its own idle session.
  */
 export async function logout(): Promise<LogoutResult>;
 export async function logout(input: { sessionScope: string | undefined }): Promise<InactivityLogoutResult>;
@@ -120,9 +120,7 @@ export async function logout(input?: { sessionScope: string | undefined }): Prom
   try {
     // A response from the old session can arrive after a new login in another tab.
     const supabase = input !== undefined ? await createClient({ writeCookies: false }) : await createClient();
-    const result = input !== undefined
-      ? await supabase.auth.signOut({ scope: 'local' })
-      : await supabase.auth.signOut();
+    const result = await supabase.auth.signOut({ scope: 'local' });
     if (result.error) return { ok: true, remoteSignOut: "failed" };
   } catch {
     remoteSignOut = "failed";

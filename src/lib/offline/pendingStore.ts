@@ -1,7 +1,8 @@
 
 import {reportProtocolClientError} from '@/modules/logging/public';
 import {OFFLINE_CLOCK_TOLERANCE_MS} from '@/lib/domain/offlineOriginal';
-import type {CustomerListResponse,getCustomerSummaryAction} from '@/app/actions/customers.actions';
+import type {CustomerListResponse} from '@/lib/server/customersListRead';
+import type {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import type {ActionResult} from '@/lib/server/authHelper';
 import {canonicalJson} from '@/lib/domain/canonicalJson';
 import {isWorkshopRejectionReceipt,type WorkshopRejectionReceipt} from './workshopRejectionContract';
@@ -129,7 +130,7 @@ export type PendingDeviceRead=DeviceEnvelope&(
  |{port:'quote.u2';response:DeviceActionRule;data?:DeviceQuoteCardData}
  |{port:'order.u2';response:DeviceActionRule;data?:DeviceOrderCardData}
  |{port:'customer.u2';response:DeviceActionRule;data?:CustomerCardData}
- |{port:'today.u3';response:DeviceDashboard}
+ |{port:'today.u3';response:DeviceDashboard;etag?:string}
  |{port:'orders.list';response:{result:ActionResult<OrderResponse[]>;datenluecken:string[]}}
  |{port:'customers.list';response:{result:ActionResult<CustomerListResponse[]>;datenluecken:string[]}}
 );
@@ -141,10 +142,11 @@ function completeDeviceStand(value:unknown,loginScope:string):value is CompleteD
  const row=value as Record<string,unknown>;
  return Object.keys(row).sort().join(',')==='loginScope,ports,schemaVersion,serverReadAt'&&row.schemaVersion===1&&row.loginScope===loginScope&&typeof row.serverReadAt==='string'&&Number.isFinite(Date.parse(row.serverReadAt))&&Array.isArray(row.ports)&&row.ports.join(',')===DEVICE_READ_PORTS.join(',');
 }
-function fullDeviceValues(values:PendingDeviceRead[],serverReadAt:string){
+function fullDeviceValues(values:PendingDeviceRead[],serverReadAt:string,keepToday:boolean){
  if(new Set(values.map(row=>row.port+'\0'+row.objectId)).size!==values.length||values.some(row=>Date.parse(row.serverReadAt)>Date.parse(serverReadAt)))return false;
  const orders=values.find(row=>row.port==='orders.list'),customers=values.find(row=>row.port==='customers.list');
- if(!orders||orders.port!=='orders.list'||orders.objectId!=='orders'||!customers||customers.port!=='customers.list'||customers.objectId!=='customers'||values.filter(row=>row.port==='orders.list').length!==1||values.filter(row=>row.port==='customers.list').length!==1||values.filter(row=>row.port==='today.u3'&&row.objectId==='today').length!==1||values.filter(row=>row.port==='today.u3').length!==1)return false;
+ const today=values.filter(row=>row.port==='today.u3');
+ if(!orders||orders.port!=='orders.list'||orders.objectId!=='orders'||!customers||customers.port!=='customers.list'||customers.objectId!=='customers'||values.filter(row=>row.port==='orders.list').length!==1||values.filter(row=>row.port==='customers.list').length!==1||today.length!==(keepToday?0:1)||today.some(row=>row.objectId!=='today'))return false;
  const matches=(ids:string[],port:PendingDeviceRead['port'])=>{const actual=values.filter(row=>row.port===port).map(row=>row.objectId);return actual.length===ids.length&&new Set(ids).size===ids.length&&actual.every(id=>ids.includes(id));};
  if(!orders.response.result.ok&&orders.response.result.error!=='FORBIDDEN'||!customers.response.result.ok&&customers.response.result.error!=='FORBIDDEN')return false;
  return matches(orders.response.result.ok?orders.response.result.data.map(row=>row.id):[],'order.u2')&&matches(customers.response.result.ok?customers.response.result.data.map(row=>row.id):[],'customer.u2');
@@ -152,7 +154,9 @@ function fullDeviceValues(values:PendingDeviceRead[],serverReadAt:string){
 function isDeviceRead(value:unknown):value is PendingDeviceRead{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const row=value as Record<string,unknown>,response=row.response;
- const optionalKeys=row.port==='customer.u2'||row.port==='order.u2'||row.port==='quote.u2'?['serverChangedAt','data']:['serverChangedAt'];
+ const optionalKeys=row.port==='customer.u2'||row.port==='order.u2'||row.port==='quote.u2'?['serverChangedAt','data']
+  :row.port==='today.u3'?['serverChangedAt','etag']:['serverChangedAt'];
+ if('etag' in row&&(row.port!=='today.u3'||typeof row.etag!=='string'||!/^"[a-f0-9]{64}"$/.test(row.etag)))return false;
  if(Object.keys(row).filter(key=>!optionalKeys.includes(key)).sort().join(',')!=='objectId,port,portVersion,response,serverReadAt,sourceLoginScope'||Object.prototype.hasOwnProperty.call(row,'serverChangedAt')&&row.serverChangedAt!==null&&(typeof row.serverChangedAt!=='string'||!Number.isFinite(Date.parse(row.serverChangedAt)))||typeof row.sourceLoginScope!=='string'||! /^[a-f0-9]{64}$/.test(row.sourceLoginScope)||!DEVICE_READ_PORTS.includes(row.port as PendingDeviceRead['port'])||row.portVersion!==1||typeof row.objectId!=='string'||!row.objectId.length||row.objectId.length>128||typeof row.serverReadAt!=='string'||!Number.isFinite(Date.parse(row.serverReadAt))||!response||typeof response!=='object'||Array.isArray(response))return false;
  if(row.port==='customer.u2'&&'data' in row){
   if(!row.data||typeof row.data!=='object'||Array.isArray(row.data))return false;
@@ -193,9 +197,10 @@ function isDeviceRead(value:unknown):value is PendingDeviceRead{
 }
 const deviceKey=(loginScope:string,generation:number,read:Pick<PendingDeviceRead,'port'|'objectId'>)=>[loginScope,generation,read.port,read.objectId];
 /** Same DB and generation as the reading fence; never touches queued originals. */
-export async function retainPendingDeviceRead(scope:string,loginScope:string,generation:number,value:PendingDeviceRead|PendingDeviceRead[],replace?:{port:'quote.u2'|'message.u2'|'stand';serverReadAt:string}):Promise<{code:'STORED'|'STALE'}>{
+export async function retainPendingDeviceRead(scope:string,loginScope:string,generation:number,value:PendingDeviceRead|PendingDeviceRead[],
+ replace?:{port:'quote.u2'|'message.u2';serverReadAt:string}|{port:'stand';serverReadAt:string;todayEtag?:string}):Promise<{code:'STORED'|'STALE'}>{
  const values=Array.isArray(value)?value:[value];
- if(!Number.isSafeInteger(generation)||generation<1||values.some(row=>!isDeviceRead(row))||Array.isArray(value)!==!!replace||replace&&(!['quote.u2','message.u2','stand'].includes(replace.port)||!Number.isFinite(Date.parse(replace.serverReadAt))||(replace.port==='stand'?!fullDeviceValues(values,replace.serverReadAt):values.some(row=>row.port!==replace.port)||new Set(values.map(row=>row.objectId)).size!==values.length)))throw Error('OFFLINE_DEVICE_RESPONSE_INVALID');
+ if(!Number.isSafeInteger(generation)||generation<1||values.some(row=>!isDeviceRead(row))||Array.isArray(value)!==!!replace||replace&&(!['quote.u2','message.u2','stand'].includes(replace.port)||!Number.isFinite(Date.parse(replace.serverReadAt))||(replace.port==='stand'?!fullDeviceValues(values,replace.serverReadAt,!!replace.todayEtag):values.some(row=>row.port!==replace.port)||new Set(values.map(row=>row.objectId)).size!==values.length)))throw Error('OFFLINE_DEVICE_RESPONSE_INVALID');
  if(readCacheScopeMarker()!==loginScope||values.some(row=>row.sourceLoginScope!==loginScope))return {code:'STALE'};
  const metadataKey=shellKey(loginScope),connection=await database(scope);
  return new Promise((resolve,reject)=>{
@@ -208,15 +213,26 @@ export async function retainPendingDeviceRead(scope:string,loginScope:string,gen
     if(generation>=Number.MAX_SAFE_INTEGER-1)throw Error('OFFLINE_DEVICE_GENERATION_EXHAUSTED');
     // Seal a new reading generation in this same transaction. Old in-flight
     // requests cannot adopt it, and no prior login's cache bytes survive.
-    const nextGeneration=generation+1,cursor=store.openCursor();
-    cursor.onsuccess=()=>{
-     if(readCacheScopeMarker()!==loginScope){revoked=true;tx.abort();return;}
-     const current=cursor.result;if(current){current.delete();current.continue();return;}
-     for(const row of values)store.put(row,deviceKey(loginScope,nextGeneration,row));
-     tx.objectStore(SHELL_STORE).put({...read.result,cacheGeneration:nextGeneration},metadataKey);
-     store.put({schemaVersion:1,loginScope,serverReadAt:replace.serverReadAt,ports:DEVICE_READ_PORTS},standKey(loginScope,nextGeneration));
-     if(readCacheScopeMarker()!==loginScope){revoked=true;tx.abort();return;}
-     code='STORED';
+    const nextGeneration=generation+1;
+    const writeStand=(previousToday?:PendingDeviceRead)=>{
+     const cursor=store.openCursor();
+     cursor.onsuccess=()=>{
+      if(readCacheScopeMarker()!==loginScope){revoked=true;tx.abort();return;}
+      const current=cursor.result;if(current){current.delete();current.continue();return;}
+      for(const row of values)store.put(row,deviceKey(loginScope,nextGeneration,row));
+      if(previousToday)store.put(previousToday,deviceKey(loginScope,nextGeneration,previousToday));
+      tx.objectStore(SHELL_STORE).put({...read.result,cacheGeneration:nextGeneration},metadataKey);
+      store.put({schemaVersion:1,loginScope,serverReadAt:replace.serverReadAt,ports:DEVICE_READ_PORTS},standKey(loginScope,nextGeneration));
+      if(readCacheScopeMarker()!==loginScope){revoked=true;tx.abort();return;}
+      code='STORED';
+     };
+    };
+    if(!replace.todayEtag){writeStand();return;}
+    const previous=store.get(deviceKey(loginScope,generation,{port:'today.u3',objectId:'today'}));
+    previous.onsuccess=()=>{
+     const row:unknown=previous.result;
+     if(isDeviceRead(row)&&row.port==='today.u3'&&row.objectId==='today'&&row.sourceLoginScope===loginScope
+      &&row.etag===replace.todayEtag&&Date.parse(row.serverReadAt)<=Date.parse(replace.serverReadAt))writeStand(row);
     };
     return;
    }
