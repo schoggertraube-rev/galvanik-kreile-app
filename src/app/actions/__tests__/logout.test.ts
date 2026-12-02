@@ -77,19 +77,31 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
 
   it("10c – Supabase-Logout wirft → ok: true, remoteSignOut: 'failed', Sitzung wird beendet", async () => {
     mockSignOut.mockRejectedValueOnce(new Error("Supabase network failure"));
-    const result = await logout();
+    const sessionScope = 'c'.repeat(64);
+    mockReadScope.mockResolvedValueOnce(sessionScope);
+    const result = await logout({ sessionScope, manual: true });
 
     expect(result).toEqual({ ok: true, remoteSignOut: "failed" });
     expect(mockSignOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(mockClearAppSession).toHaveBeenCalledExactlyOnceWith(sessionScope);
   });
 
   it("10a – Supabase gibt Error-Objekt zurück → Sitzung wird beendet", async () => {
     mockSignOut.mockResolvedValueOnce({ error: { message: "JWT expired" } });
-    const result = await logout();
+    const sessionScope = 'c'.repeat(64);
+    mockReadScope.mockResolvedValueOnce(sessionScope);
+    const result = await logout({ sessionScope, manual: true });
 
     expect(result.ok).toBe(true);
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(mockClearAppSession).toHaveBeenCalledExactlyOnceWith(sessionScope);
+  });
+
+  it('bricht die manuelle Abmeldung ohne Anmeldebezug ab', async () => {
+    expect(await logout()).toEqual({ ok: false, code: 'SESSION_CHANGED' });
+    expect(await logout({ manual: true, sessionScope: undefined })).toEqual({ ok: false, code: 'SESSION_CHANGED' });
+    expect(mockReadScope).not.toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(mockClearAppSession).not.toHaveBeenCalled();
   });
 
   it("revokes only the expired Supabase session and sends no cookie changes", async () => {

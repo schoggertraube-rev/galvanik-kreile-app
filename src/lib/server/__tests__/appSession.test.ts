@@ -90,7 +90,7 @@ describe('anmeldegebundene Abmeldung', () => {
     const now = Date.now();
     const expiresAt = now + 60_000;
     const scope = 'a'.repeat(64);
-    const session = makeSession({ readScope: scope, expiresAt });
+    const session = makeSession({ readScope: scope, issuedAt: now - 120_000, lastSeen: now - 61_000, expiresAt });
     const jar = new Map([[COOKIE_NAME, signAppSession(session, TEST_SECRET)]]);
     const store = { get: (name: string) => {
       const value = jar.get(name);
@@ -99,24 +99,34 @@ describe('anmeldegebundene Abmeldung', () => {
     mockCookieGet.mockReset().mockImplementation(store.get);
     mockCookieSet.mockReset().mockImplementation((name: string, value: string) => jar.set(name, value));
 
+    const activityName = 'kreile_app_activity_' + scope;
+    const inactivity = readSessionInactivity(session, { minutes: 5 });
+    expect(await renewAppSessionActivity({ ...session, sessionScope: scope }, { ...inactivity, serverAt: now })).not.toBeNull();
+    const [activityCookie, delayedActivity] = mockCookieSet.mock.calls[0];
+    expect(activityCookie).toBe(activityName);
+    jar.delete(activityName);
+    mockCookieSet.mockClear();
+
     await clearAppSession(scope);
 
-    const activityName = 'kreile_app_activity_' + scope;
-    expect(mockCookieSet).toHaveBeenCalledExactlyOnceWith(activityName, expect.stringMatching(/^logout\.[a-f0-9]{64}$/),
+    const logoutName = 'kreile_app_logout_' + scope;
+    expect(mockCookieSet).toHaveBeenCalledExactlyOnceWith(logoutName, expect.stringMatching(/^[a-f0-9]{64}$/),
       expect.objectContaining({ expires: new Date(expiresAt), httpOnly: true, path: '/' }));
     expect(mockCookieDelete).not.toHaveBeenCalled();
     const [, terminal] = mockCookieSet.mock.calls[0];
     expect(readAppSessionCredential(store, now)).toEqual({ ok: false, reason: 'NO_COOKIE' });
+    jar.set(activityName, delayedActivity);
+    expect(readAppSessionCredential(store, now)).toEqual({ ok: false, reason: 'NO_COOKIE' });
 
     const newLogin = makeSession({ userId: session.userId, readScope: 'b'.repeat(64) });
-    jar.delete(activityName);
+    jar.delete(logoutName);
     jar.set(COOKIE_NAME, signAppSession(newLogin, TEST_SECRET));
-    jar.set(activityName, terminal);
+    jar.set(logoutName, terminal);
     expect(readAppSessionCredential(store, now)).toMatchObject({ ok: true, session: { readScope: newLogin.readScope } });
 
     await clearAppSession(scope);
     expect(mockCookieSet).toHaveBeenCalledTimes(1);
-    jar.set('kreile_app_activity_' + newLogin.readScope, terminal);
+    jar.set('kreile_app_logout_' + newLogin.readScope, terminal);
     expect(readAppSessionCredential(store, now)).toMatchObject({ ok: true, session: { readScope: newLogin.readScope } });
   });
 });

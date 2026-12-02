@@ -100,16 +100,15 @@ export async function login(formData: FormData) {
 /**
  * Logout ends only the current session. A deadline can only end its own idle session.
  */
-export async function logout(): Promise<LogoutResult>;
+export async function logout(): Promise<SessionChanged>;
 export async function logout(input: LogoutInput & { manual: true }): Promise<LogoutResult | SessionChanged>;
 export async function logout(input: LogoutInput): Promise<InactivityLogoutResult>;
 export async function logout(input?: LogoutInput): Promise<InactivityLogoutResult> {
-  const manual = input === undefined || input?.manual === true;
+  const manual = input?.manual === true;
   const expected = input?.sessionScope;
   const changed: SessionChanged = { ok: false, code: 'SESSION_CHANGED' };
-  if (input !== undefined && await readCacheLoginScope() !== expected) return changed;
+  if (!expected || !/^[a-f0-9]{64}$/.test(expected) || await readCacheLoginScope() !== expected) return changed;
   if (!manual) {
-    if (!expected || !/^[a-f0-9]{64}$/.test(expected)) return changed;
     const current = await resolveAuthorization();
     if (current.ok) {
       const inactivity = current.data.sessionInactivity;

@@ -45,8 +45,8 @@ function activityCookieName(scope: string): string {
   return 'kreile_app_activity_' + scope;
 }
 
-function activitySignature(scope: string, value: number | 'logout', secret: string): string {
-  return crypto.createHmac('sha256', secret).update(`app-activity:v1:${scope}:${value}`).digest('hex');
+function activitySignature(scope: string, lastSeen: number, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(`app-activity:v1:${scope}:${lastSeen}`).digest('hex');
 }
 
 function handyLeaseName(scope: string): string {
@@ -64,11 +64,17 @@ function readSessionBoundary(value: string, secret: string): string | null {
   return crypto.timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(expected, 'hex')) ? match[1] : null;
 }
 
-function isTerminalActivity(value: string | undefined, scope: string, secret: string): boolean {
-  const match = value?.match(/^logout\.([a-f0-9]{64})$/);
-  if (!match) return false;
-  const expected = activitySignature(scope, 'logout', secret);
-  return crypto.timingSafeEqual(Buffer.from(match[1], 'hex'), Buffer.from(expected, 'hex'));
+function logoutCookieName(scope: string): string {
+  return 'kreile_app_logout_' + scope;
+}
+
+function logoutSignature(scope: string, secret: string): string {
+  return crypto.createHmac('sha256', secret).update('app-logout:v1:' + scope).digest('hex');
+}
+
+function isLoggedOut(value: string | undefined, scope: string, secret: string): boolean {
+  if (!value || !/^[a-f0-9]{64}$/.test(value)) return false;
+  return crypto.timingSafeEqual(Buffer.from(value, 'hex'), Buffer.from(logoutSignature(scope, secret), 'hex'));
 }
 
 function handyCredential(value: string | undefined): string | undefined {
@@ -295,11 +301,10 @@ export function readAppSessionCredential(
     if (!result.ok) return result;
     const scope = appSessionReadScope(token, result.session);
     if (expectedScope && scope !== expectedScope) return { ok: false, reason: "INVALID_SIGNATURE" };
-    const activity = cookieStore.get(activityCookieName(scope))?.value;
-    if (isTerminalActivity(activity, scope, secret)) {
+    if (isLoggedOut(cookieStore.get(logoutCookieName(scope))?.value, scope, secret)) {
       return { ok: false, reason: "NO_COOKIE" };
     }
-    const session = readSessionActivity(result.session, scope, activity, secret, now);
+    const session = readSessionActivity(result.session, scope, cookieStore.get(activityCookieName(scope))?.value, secret, now);
     return { ok: true, session, token };
   }
 
@@ -443,8 +448,7 @@ export async function clearAppSession(expectedScope?: string): Promise<void> {
   const scope = appSessionReadScope(token, session);
   if (expectedScope !== undefined && expectedScope !== scope) return;
   const expiresAt = session.handySliding ? now + MAX_BROWSER_CREDENTIAL_MS : session.expiresAt;
-  const terminal = `logout.${activitySignature(scope, 'logout', getSecretKey())}`;
-  cookieStore.set(activityCookieName(scope), terminal, getCookieOptions(new Date(expiresAt)));
+  cookieStore.set(logoutCookieName(scope), logoutSignature(scope, getSecretKey()), getCookieOptions(new Date(expiresAt)));
 }
 
 // ─── Backward-compat: getAppSession() ────────────────────────────────────────

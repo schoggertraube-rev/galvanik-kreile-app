@@ -21,17 +21,18 @@ afterEach(()=>{
 });
 it('ends the actual session before local cleanup and publishes the exact queue notice',async()=>{
  const scope='a'.repeat(64);document.documentElement.dataset.offlineScope=scope;
- const loginScope='b'.repeat(64);setLoginScope(loginScope);
+ const loginScope='b'.repeat(64);document.documentElement.dataset.offlineLoginScope=loginScope;setLoginScope(loginScope);
  ports.logout.mockResolvedValue({ok:true,remoteSignOut:'success'});
  ports.cleanup.mockImplementation(async()=>{expect(ports.logout).toHaveBeenCalledOnce();expect(document.documentElement.dataset.authStatus).toBe('unauthenticated');return {cacheCleared:true,pendingCount:2};});
  await logoutWithReadCleanup();
  expect(ports.logout).toHaveBeenCalledExactlyOnceWith({sessionScope:loginScope,manual:true});
  expect(readCacheScopeMarker()).toBeNull();
- expect(ports.cleanup).toHaveBeenCalledWith(scope);
+ expect(ports.cleanup).toHaveBeenCalledWith(scope,loginScope);
  expect(readLogoutNotice()).toBe('2 Aktionen warten auf Netz - sie gehen raus, sobald du wieder angemeldet und online bist');
 });
 it('flushes delayed originals under the current session before logout, without keepalive',async()=>{
  const scope='b'.repeat(64);document.documentElement.dataset.offlineScope=scope;
+ document.documentElement.dataset.offlineLoginScope='c'.repeat(64);
  ports.sync.mockImplementation(async(partition,current,options)=>{expect(partition).toBe(scope);expect(current()).toBe(scope);expect(options).toEqual({flushDelayed:true,workshopOnly:true});expect(ports.logout).not.toHaveBeenCalled();});
  ports.logout.mockResolvedValue({ok:true});ports.cleanup.mockResolvedValue({cacheCleared:true,pendingCount:0});
  await logoutWithReadCleanup();expect(ports.sync).toHaveBeenCalledOnce();expect(ports.logout).toHaveBeenCalledOnce();
@@ -149,11 +150,13 @@ it('does not reopen an expired login when the response comes after the local dea
 });
 it('a failed flush retains the pending notice and still allows logout',async()=>{
  document.documentElement.dataset.offlineScope='c'.repeat(64);ports.sync.mockRejectedValue(Error('TEST_NETWORK_LOST'));
+ document.documentElement.dataset.offlineLoginScope='b'.repeat(64);
  ports.logout.mockResolvedValue({ok:true});ports.cleanup.mockResolvedValue({cacheCleared:true,pendingCount:1});
  await logoutWithReadCleanup();expect(ports.logout).toHaveBeenCalledOnce();expect(readLogoutNotice()).toBe('1 Aktionen warten auf Netz - sie gehen raus, sobald du wieder angemeldet und online bist');
 });
 it('a blocked local store cannot hold the logged-out user indefinitely',async()=>{
  vi.useFakeTimers();ports.logout.mockResolvedValue({ok:true});ports.cleanup.mockReturnValue(new Promise(()=>{}));
+ document.documentElement.dataset.offlineLoginScope='b'.repeat(64);
  const logout=logoutWithReadCleanup();await vi.advanceTimersByTimeAsync(1500);await logout;
  expect(readLogoutNotice()).toBe('Du bist abgemeldet. Die gespeicherten Daten auf diesem Gerät werden beim nächsten Start gelöscht.');
 });
@@ -176,7 +179,7 @@ it('retains authenticated reads and quote markers until a manual logout is confi
  ports.logout.mockResolvedValueOnce({ok:true,remoteSignOut:'success'});
  ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
  await expect(logoutWithReadCleanup()).resolves.toMatchObject({ok:true});
- expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope);
+ expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope,loginScope);
  expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBeNull();
  expect(sessionStorage.getItem(PENDING_QUOTE_CONVERSION_KEY)).toBeNull();
 });
@@ -206,13 +209,14 @@ it.each(['timeout','empty'] as const)('keeps manual logout state for a %s respon
  ports.logout.mockResolvedValueOnce({ok:true,remoteSignOut:'success'});
  ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
  await expect(logoutWithReadCleanup()).resolves.toMatchObject({ok:true});
- expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope);
+ expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope,loginScope);
 });
 
 it('keeps the current login if sending delayed originals takes longer than the logout deadline',async()=>{
  vi.useFakeTimers();
  const scope='c'.repeat(64);
  document.documentElement.dataset.offlineScope=scope;
+ document.documentElement.dataset.offlineLoginScope='b'.repeat(64);
  let finishFlush:()=>void=()=>{};
  ports.sync.mockReturnValueOnce(new Promise<void>(resolve=>{finishFlush=resolve;}));
  const result=logoutWithReadCleanup();
@@ -228,6 +232,7 @@ it('keeps the current login if sending delayed originals takes longer than the l
 it.each([true,false])('keeps the newer login when an older manual logout response arrives (old marker: %s)',async hasOldMarker=>{
  const state=document.documentElement.dataset;
  const oldLogin='a'.repeat(64),newLogin='b'.repeat(64);
+ state.offlineLoginScope=oldLogin;
  if(hasOldMarker)setLoginScope(oldLogin);
  ports.logout.mockImplementationOnce(async()=>{
   setLoginScope(newLogin);
@@ -251,4 +256,37 @@ it('uses the displayed login when another tab has already signed in',async()=>{
  expect(ports.logout).toHaveBeenCalledExactlyOnceWith({sessionScope:oldLogin,manual:true});
  expect(ports.cleanup).not.toHaveBeenCalled();
  expect(readCacheScopeMarker()).toBe(newLogin);
+});
+
+it('bricht ohne Anmeldebezug des Tabs ab, auch wenn ein anderer Tab angemeldet ist',async()=>{
+ const otherLogin='b'.repeat(64);
+ document.documentElement.dataset.offlineScope='a'.repeat(64);
+ setLoginScope(otherLogin);
+ expect(await logoutWithReadCleanup()).toEqual({ok:false,code:'UNCONFIRMED'});
+ expect(ports.logout).not.toHaveBeenCalled();
+ expect(ports.sync).not.toHaveBeenCalled();
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(readCacheScopeMarker()).toBe(otherLogin);
+});
+
+it('sperrt bei gleichzeitiger Anmeldung nur den alten Lesemarker',async()=>{
+ const state=document.documentElement.dataset;
+ const scope='a'.repeat(64),oldLogin='b'.repeat(64),newLogin='c'.repeat(64);
+ state.offlineScope=scope;
+ state.offlineLoginScope=oldLogin;
+ setLoginScope(oldLogin);
+ ports.logout.mockResolvedValueOnce({ok:true,remoteSignOut:'success'});
+ ports.cleanup.mockResolvedValueOnce({cacheCleared:true,pendingCount:0});
+ const writeCookie=Object.getOwnPropertyDescriptor(Document.prototype,'cookie')?.set;
+ if(!writeCookie)throw Error('TEST_COOKIE_SETTER_MISSING');
+ const cookie=vi.spyOn(document,'cookie','set').mockImplementation(value=>{
+  writeCookie.call(document,`${CACHE_SCOPE_COOKIE}=${newLogin}; Path=/`);
+  writeCookie.call(document,value);
+ });
+ try{
+  expect(await logoutWithReadCleanup()).toMatchObject({ok:true});
+  expect(document.cookie).toContain(`kreile_offline_pause_${oldLogin}=ended`);
+  expect(readCacheScopeMarker()).toBe(newLogin);
+  expect(ports.cleanup).toHaveBeenCalledExactlyOnceWith(scope,oldLogin);
+ }finally{cookie.mockRestore();}
 });

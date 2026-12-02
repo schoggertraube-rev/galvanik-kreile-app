@@ -42,7 +42,6 @@ export function resumeCacheScopeMarker(scope:string):boolean{
   return readCacheScopeMarker()===scope;
  }catch{return false;}
 }
-export function removeCacheScopeMarker(expectedScope?:string):void{
- if(expectedScope!==undefined&&currentScopeMarker()!==expectedScope)return;
+export function removeCacheScopeMarker():void{
  document.cookie=CACHE_SCOPE_COOKIE+'=; Path=/; Max-Age=0; SameSite=Lax';
 }
