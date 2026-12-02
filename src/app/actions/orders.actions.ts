@@ -139,7 +139,7 @@ import {readLoggingSettings,readPageReadSettings,readCompanyLetterSettings,readB
 import {canTransportInvoiceDocument} from '@/lib/server/authorization';
 import {canReadOrderPaymentCredit} from '@/lib/server/paymentSummaryRead';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
-import { resolveOperationalReadAuthorization } from '@/lib/server/ordersListRead';
+import { resolveOperationalReadAuthorization, type OrderResponse } from '@/lib/server/ordersListRead';
 
 async function readAuthorizedCompanyLetter(auth:AuthorizationSnapshot){
  if(!canTransportInvoiceDocument(auth))return {code:'FORBIDDEN' as const};
@@ -232,8 +232,6 @@ import type {
 } from "@/lib/server/orderCardRead";
 import type { EvidenceReadRecord } from "@/lib/server/evidenceRead";
 
-// DTO Typen (zur Vereinfachung)
-export type OrderResponse = import('@/lib/server/ordersListRead').OrderResponse;
 export async function getOrderPickupNoticeAction(input:unknown){const {readOrderPickupNotice}=await import("@/lib/server/commands/orderContentCommand");return readOrderPickupNotice(input);}
 export async function changeOrderPickupNoticeAction(input:unknown){
  return observeAction('changeOrderPickupNoticeAction',subjectForAction('changeOrderPickupNoticeAction',input),async()=>{
