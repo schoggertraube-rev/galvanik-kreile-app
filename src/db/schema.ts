@@ -334,6 +334,99 @@ export const inventoryItems = pgTable("inventory_items", {
   letzterPreisQuelleBelegId: uuid("letzter_preis_quelle_beleg_id"),
 });
 
+export const lagerBelege = pgTable("lager_belege", {
+  tenantId: text("tenant_id").notNull(),
+  id: uuid("id").notNull().defaultRandom(),
+  itemId: uuid("item_id").notNull(),
+  dateiId: uuid("datei_id").notNull(),
+  seiteVon: integer("seite_von"),
+  seiteBis: integer("seite_bis"),
+  dokumentSha256: text("dokument_sha256").notNull(),
+  belegart: text("belegart").notNull(),
+  belegnummer: text("belegnummer"),
+  belegdatum: date("belegdatum"),
+  lieferantId: text("lieferant_id"),
+  waehrung: text("waehrung"),
+  rechnungId: uuid("rechnung_id"),
+  belegSchluessel: text("beleg_schluessel").notNull(),
+  dubletteVonBelegId: uuid("dublette_von_beleg_id"),
+  keinLager: boolean("kein_lager").notNull().default(false),
+  dubletteFrageBelegId: uuid("dublette_frage_beleg_id"),
+  ortId: uuid("ort_id"),
+  vonHand: boolean("von_hand").notNull().default(false),
+  version: integer("version").notNull().default(1),
+  erstelltAm: timestamp("erstellt_am", { withTimezone: true }).notNull().default(sql`statement_timestamp()`),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  unique("lager_belege_bezug_key")
+    .on(table.tenantId, table.itemId, table.dateiId, table.seiteVon, table.seiteBis)
+    .nullsNotDistinct(),
+  uniqueIndex("lager_belege_rechnung_key")
+    .on(table.tenantId, table.rechnungId)
+    .where(sql`${table.rechnungId} IS NOT NULL`),
+  uniqueIndex("lager_belege_schluessel_key")
+    .on(table.tenantId, table.belegSchluessel)
+    .where(sql`${table.dubletteVonBelegId} IS NULL`),
+  index("lager_belege_lieferant_idx").on(table.tenantId, table.lieferantId, table.belegart, table.belegdatum),
+]);
+
+export const lagerWareneingaenge = pgTable("lager_wareneingaenge", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  lieferantId: text("lieferant_id"),
+  bestellNummer: text("bestell_nummer"),
+  erstelltAm: timestamp("erstellt_am", { withTimezone: true }).notNull().default(sql`statement_timestamp()`),
+}, (table) => [unique().on(table.tenantId, table.id)]);
+
+export const lagerWareneingangPositionen = pgTable("lager_wareneingang_positionen", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  wareneingangId: uuid("wareneingang_id").notNull(),
+  artikelId: text("artikel_id"),
+  keinLagerartikel: boolean("kein_lagerartikel").notNull().default(false),
+  reihenfolge: integer("reihenfolge").notNull(),
+  mengenabweichungErledigtAm: timestamp("mengenabweichung_erledigt_am", { withTimezone: true }),
+  mengenabweichungErledigtVon: uuid("mengenabweichung_erledigt_von"),
+}, (table) => [
+  unique().on(table.tenantId, table.id),
+  unique().on(table.tenantId, table.wareneingangId, table.id),
+  unique().on(table.tenantId, table.wareneingangId, table.reihenfolge),
+  index("lager_wareneingang_positionen_artikel_idx").on(table.tenantId, table.artikelId),
+]);
+
+export const lagerWareneingangBelegzeilen = pgTable("lager_wareneingang_belegzeilen", {
+  tenantId: text("tenant_id").notNull(),
+  belegId: uuid("beleg_id").notNull(),
+  positionKey: text("position_key").notNull(),
+  positionId: uuid("position_id").notNull(),
+  abgleich: text("abgleich").notNull(),
+  zuordnungArt: text("zuordnung_art"),
+  zuordnungBestaetigtVon: uuid("zuordnung_bestaetigt_von"),
+  bezeichnung: text("bezeichnung"),
+  lieferantenArtikelNr: text("lieferanten_artikel_nr"),
+  ean: text("ean"),
+  mengeBeleg: numeric("menge_beleg"),
+  einheitText: text("einheit_text"),
+  gebindeId: uuid("gebinde_id"),
+  gebindeArtikelId: text("gebinde_artikel_id"),
+  faktor: numeric("faktor"),
+  mengeBasis: numeric("menge_basis"),
+  einzelpreisBasis: numeric("einzelpreis_basis", { precision: 14, scale: 6 }),
+  positionsNetto: numeric("positions_netto", { precision: 14, scale: 2 }),
+  nebenkostenArt: text("nebenkosten_art"),
+  entfallenAm: timestamp("entfallen_am", { withTimezone: true }),
+  korrigiertVon: uuid("korrigiert_von"),
+  buchungNr: integer("buchung_nr").notNull().default(0),
+  buchungBefehlId: uuid("buchung_befehl_id"),
+  ortId: uuid("ort_id"),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.belegId, table.positionKey] }),
+  uniqueIndex("lager_wareneingang_belegzeilen_buchung_key")
+    .on(table.tenantId, table.buchungBefehlId)
+    .where(sql`${table.buchungBefehlId} IS NOT NULL`),
+  index("lager_wareneingang_belegzeilen_position_idx").on(table.tenantId, table.positionId),
+]);
+
 export const stockMovements = pgTable("stock_movements", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: text("tenant_id").notNull(),
