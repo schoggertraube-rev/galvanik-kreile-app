@@ -852,6 +852,30 @@ describe("H18 settings Server Actions against the real replay database", () => {
     expect(dashboard.layout).toEqual(layout);
   }, 30_000);
 
+  it('FZ-11 liest die gespeicherte Reihenfolge und filtert Geld ohne Zahlungsrecht', async () => {
+    const fixture = await createFixture('TEST-kacheln-anordnen');
+    await sql`INSERT INTO public.app_user_rights (tenant_id, user_id, bereich, granted_by)
+      VALUES (${KREILE_TENANT_SLUG}, ${fixture.actorId}::uuid, 'mails', ${fixture.actorId}::uuid)`;
+    const layout = [
+      { field: 'action', column: 'left', order: 0 }, { field: 'today', column: 'right', order: 1 },
+      { field: 'money', column: 'left', order: 2 }, { field: 'assign', column: 'right', order: 3 },
+    ] as const;
+    const { saveTodayPreferencesAction } = await import('@/app/actions/today.actions');
+    await expect(withSession(fixture, () => saveTodayPreferencesAction([...layout]))).resolves.toMatchObject({ code: 'OK' });
+    const lese = () => withSession(fixture, async () => {
+      const { resolveAuthorization } = await import('@/lib/server/authorization');
+      const auth = await resolveAuthorization();
+      if (!auth.ok) throw new Error('TEST Anmeldung fehlt');
+      const { readTodayDashboard } = await import('@/lib/server/todayDashboard');
+      const { getComplaints } = await import('@/app/actions/complaints.actions');
+      const { getQuoteFollowupsForTodayAction } = await import('@/app/actions/quotes.actions');
+      return (await readTodayDashboard(auth.data, getComplaints, getQuoteFollowupsForTodayAction, readBetriebsruheInTransaction)).layout.map(item => item.field);
+    });
+    await expect(lese()).resolves.toEqual(['action', 'today', 'money', 'assign']);
+    await sql`DELETE FROM public.app_user_rights WHERE tenant_id = ${KREILE_TENANT_SLUG} AND user_id = ${fixture.actorId}::uuid AND bereich = 'zahlungen'`;
+    await expect(lese()).resolves.toEqual(['action', 'today', 'assign']);
+  }, 30_000);
+
   it("H18.8 saves a Der-Tag reminder through the UI action with DB, event and dashboard readback", async () => withReminderCalendar(async () => {
     const fixture = await createFixture("today-reminder");
     const dueDate = new Intl.DateTimeFormat("en-CA", {
