@@ -2,9 +2,10 @@
 
 /** Erweitert src/ui/kr/Auftragszeile.tsx und src/ui/kr/Zeile.tsx. */
 import Image from 'next/image';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import styles from './Arbeitsliste.module.css';
+import { useLangdruck } from './useLangdruck';
 
 export type Arbeitslayout = 'werkstatt' | 'register' | 'nachrichten' | 'zahlungen';
 export type Arbeitston = 'neutral' | 'offen' | 'fertig' | 'frist' | 'sperre';
@@ -33,62 +34,41 @@ export interface FallzeileModel {
 }
 
 function useZeilengesten({ menue, onWischLinks, onWischRechts }: FallzeileModel) {
-  const start = useRef<{ id: number; x: number; y: number; toleranz: number; weg: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
-  const verhindertKlick = useRef(false);
-
-  function stop() {
-    if (start.current?.timer !== undefined) clearTimeout(start.current.timer);
-    start.current = null;
-  }
-
-  useEffect(() => () => {
-    if (start.current?.timer !== undefined) clearTimeout(start.current.timer);
-  }, []);
+  const start = useRef<{ id: number; x: number; y: number; weg: number } | null>(null);
+  const langdruck = useLangdruck();
 
   return {
     beiDruck(event: PointerEvent<HTMLButtonElement>) {
-      verhindertKlick.current = false;
-      if (!event.isPrimary || event.pointerType === 'mouse' || (!menue && !onWischLinks && !onWischRechts)) return;
-      stop();
-      const stil = getComputedStyle(event.currentTarget);
-      const dauer = parseFloat(stil.getPropertyValue('--kr-arbeit-haltedauer'));
-      const toleranz = parseFloat(stil.getPropertyValue('--kr-arbeit-gestentoleranz'));
-      const weg = parseFloat(stil.getPropertyValue('--kr-arbeit-wischweg'));
-      if (![dauer, toleranz, weg].every(Number.isFinite)) return;
-      const pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, toleranz, weg };
-      start.current = { ...pointer, timer: menue && setTimeout(() => {
-        verhindertKlick.current = true;
-        stop();
-        menue.onOeffnen();
-      }, dauer) };
-    },
-    beiBewegung(event: PointerEvent<HTMLButtonElement>) {
-      const anfang = start.current;
-      if (!anfang || anfang.id !== event.pointerId) return;
-      if (Math.max(Math.abs(event.clientX - anfang.x), Math.abs(event.clientY - anfang.y)) > anfang.toleranz && anfang.timer !== undefined) {
-        clearTimeout(anfang.timer);
-        anfang.timer = undefined;
+      if (!event.isPrimary || event.pointerType === 'mouse' || (!menue && !onWischLinks && !onWischRechts)) {
+        langdruck.begin(event);
+        return;
       }
+      const stil = getComputedStyle(event.currentTarget);
+      const weg = parseFloat(stil.getPropertyValue('--kr-arbeit-wischweg'));
+      const gestenTokensVorhanden = ['--kr-arbeit-haltedauer', '--kr-arbeit-gestentoleranz'].every(token => Number.isFinite(parseFloat(stil.getPropertyValue(token))));
+      start.current = gestenTokensVorhanden && Number.isFinite(weg) ? { id: event.pointerId, x: event.clientX, y: event.clientY, weg } : null;
+      langdruck.begin(event, !start.current || !menue ? undefined : () => {
+        start.current = null;
+        menue.onOeffnen();
+      });
     },
+    beiBewegung: langdruck.beiBewegung,
     beiLoslassen(event: PointerEvent<HTMLButtonElement>) {
       const anfang = start.current;
       if (!anfang || anfang.id !== event.pointerId) return;
+      langdruck.stop();
+      start.current = null;
       const horizontal = event.clientX - anfang.x;
       const vertikal = event.clientY - anfang.y;
-      stop();
       if (Math.abs(horizontal) < anfang.weg || Math.abs(horizontal) <= Math.abs(vertikal)) return;
       const callback = horizontal < 0 ? onWischLinks : onWischRechts;
       if (callback) {
-        verhindertKlick.current = true;
+        langdruck.sperreKlick();
         callback();
       }
     },
-    stop,
-    klickErlaubt(tastatur: boolean) {
-      const erlaubt = tastatur || !verhindertKlick.current;
-      verhindertKlick.current = false;
-      return erlaubt;
-    },
+    stop() { langdruck.stop(); start.current = null; },
+    klickErlaubt: langdruck.klickErlaubt,
   };
 }
 
