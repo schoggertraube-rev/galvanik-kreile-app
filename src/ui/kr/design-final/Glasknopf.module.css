@@ -11,6 +11,8 @@
   padding: var(--gb-knopf-pad-y) var(--gb-knopf-pad-x);
   gap: var(--gb-knopf-abstand);
   background: var(--gb-knopf-glas);
+  backdrop-filter: blur(14px) saturate(1.5);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
   color: var(--gb-knopf-tinte);
   box-shadow: var(--gb-knopf-schatten);
   font: var(--gb-knopf-schrift);

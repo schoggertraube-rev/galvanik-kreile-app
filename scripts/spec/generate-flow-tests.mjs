@@ -234,12 +234,53 @@ function renderSeed(model, screens) {
 
 function renderPage(pageName, page, bauplanSha) {
   const cases = JSON.stringify(page.faelle ?? [], null, 2);
+  const n09 = pageName === "nachrichten";
+  const n09Diagnostics = `async function diagnoseN09(page: Page, run: () => Promise<void>) {
+  const pending = new Map<Request, { started: number; status: number | null }>();
+  let firstLoad: Request | undefined;
+  const isMessagesPost = (request: Request) => request.method() === "POST"
+    && new URL(request.url()).pathname === "/nachrichten";
+  const log = (request: Request, kind: string, recorded: { started: number; status: number | null }) => {
+    const url = new URL(request.url());
+    console.info("N09_REQUEST", JSON.stringify({ kind, method: request.method(),
+      url: url.origin + url.pathname, status: recorded.status, durationMs: Date.now() - recorded.started }));
+  };
+  const start = (request: Request) => {
+    if (!firstLoad && isMessagesPost(request)) firstLoad = request;
+    pending.set(request, { started: Date.now(), status: null });
+  };
+  const responded = (response: Response) => {
+    const recorded = pending.get(response.request());
+    if (recorded) recorded.status = response.status();
+  };
+  const settle = (request: Request) => {
+    const recorded = pending.get(request);
+    if (recorded && request !== firstLoad && isMessagesPost(request)) log(request, "retry", recorded);
+    pending.delete(request);
+  };
+  page.on("request", start);
+  page.on("response", responded);
+  page.on("requestfinished", settle);
+  page.on("requestfailed", settle);
+  try {
+    await run();
+  } finally {
+    page.off("request", start);
+    page.off("response", responded);
+    page.off("requestfinished", settle);
+    page.off("requestfailed", settle);
+    for (const [request, recorded] of pending) log(request, "pending", recorded);
+  }
+}
+
+`;
   return `// Generated from BAUPLAN SHA-256 ${bauplanSha}. Do not edit.\n`
-    + `import { test } from "@playwright/test";\n`
+    + (n09 ? `import { test, type Page, type Request, type Response } from "@playwright/test";\n` : `import { test } from "@playwright/test";\n`)
     + `import expectedRed from "./_erwartet_rot.json";\n`
     + `import { prepareGeneratedSeed, runGeneratedFlowCase, type FlowCase } from "./_harness";\n\n`
     + `import { runWithExpectedRed } from "./_expectedRed";\n`
     + `const cases = ${cases} as unknown as FlowCase[];\n\n`
+    + (n09 ? n09Diagnostics : "")
 
     + `test.describe(${JSON.stringify(`BAUPLAN Wege · ${pageName}`)}, () => {\n`
     + `  for (const flowCase of cases) {\n`
@@ -247,6 +288,10 @@ function renderPage(pageName, page, bauplanSha) {
     + `    test(\`\${flowCase.id || "OFFEN"} \${packageTag} · \${flowCase.titel || "noch nicht beschrieben"}\`, async ({ page }) => {\n`
     + `      const red = expectedRed[flowCase.id as keyof typeof expectedRed];\n`
     + `      await prepareGeneratedSeed(flowCase);\n`
+    + (n09 ? `      if (process.env.CI && flowCase.id === "N09") {\n`
+      + `        await diagnoseN09(page, () => runWithExpectedRed(flowCase.id, red, () => runGeneratedFlowCase(page, flowCase)));\n`
+      + `        return;\n`
+      + `      }\n` : "")
     + `      await runWithExpectedRed(flowCase.id, red, () => runGeneratedFlowCase(page, flowCase));\n`
     + `    });\n`
     + `  }\n`

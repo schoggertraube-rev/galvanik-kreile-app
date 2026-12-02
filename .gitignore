@@ -68,3 +68,10 @@ docs/project/endversion/codex/*
 
 # Local steering backup (AP-EINE-WAHRHEIT U-289)
 /.steuer_sicherung/
+.tmp/
+*.tmp.py
+*.tmp.cjs
+*.tmp.png
+debug.log
+__pycache__/
+kreile-upload-tmp/

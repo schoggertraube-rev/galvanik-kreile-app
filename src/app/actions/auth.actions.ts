@@ -185,39 +185,40 @@ function pinLoginFailureDetails(error: unknown): { name: string; code: string | 
   }
 }
 
-/** PIN login for every active tenant user exposed on the start screen. */
-export async function loginWithPin(
-  loginHandle: string,
-  pin: string,
-  tabletInput?: 'tablet',
-): Promise<
+type PinLoginResult =
   | { ok: true; role: AppRole }
-  | { ok: false; message: string; supportReference?: string }
-> {
-  try {
-    if (!isValidPinLoginHandle(loginHandle) || !/^\d{4}$/.test(pin)) {
-      return { ok: false, message: "Code falsch · bitte neu eingeben" };
-    }
+  | { ok: false; message: string; supportReference?: string };
 
+async function readPinLoginCandidates(tx: PrivilegedTenantTransaction) {
+  return withPageReadPhase('auth.candidates', () => tx
+    .select({
+      id: appUsers.id,
+      active: appUsers.active,
+      pinHash: appUsers.pinHash,
+      role: appUsers.role,
+      tenantId: appUsers.tenantId,
+      fullName: appUsers.fullName,
+    })
+    .from(appUsers)
+    .where(and(eq(appUsers.tenantId, APP_TENANT_ID), eq(appUsers.active, true))));
+}
+
+type PinLoginUser = Awaited<ReturnType<typeof readPinLoginCandidates>>[number];
+
+async function authenticateWithPin(
+  pin: string,
+  tabletInput: 'tablet' | undefined,
+  findUser: (tx: PrivilegedTenantTransaction) => Promise<PinLoginUser | undefined>,
+): Promise<PinLoginResult> {
+  try {
     const clientIp=process.env.VERCEL==='1'?trustedPinClientIp(await (await import('next/headers')).headers()):null;
-    const readCandidates = (tx: PrivilegedTenantTransaction) => withPageReadPhase('auth.candidates', () => tx
-      .select({
-        id: appUsers.id,
-        active: appUsers.active,
-        pinHash: appUsers.pinHash,
-        role: appUsers.role,
-        tenantId: appUsers.tenantId,
-        fullName: appUsers.fullName,
-      })
-      .from(appUsers)
-      .where(and(eq(appUsers.tenantId, APP_TENANT_ID), eq(appUsers.active, true))));
     const identity: {
-      user?: Awaited<ReturnType<typeof readCandidates>>[number];
+      user?: PinLoginUser;
       fingerprint?: string;
     } = {};
     const pinAttempt = await withPageReadPhase('auth.tx',()=>runPinAttempt(
       async tx => {
-        const user = resolvePinLoginCandidate(loginHandle, await readCandidates(tx));
+        const user = await findUser(tx);
         if (!user || !canUsePinLogin(user.role) || user.tenantId !== APP_TENANT_ID) return null;
         identity.user = user;
         return user.id;
@@ -272,4 +273,41 @@ export async function loginWithPin(
     console.error("PIN login failed.", pinLoginFailureDetails(error));
     return { ok: false, message: PIN_LOGIN_COPY.unavailable };
   }
+}
+
+/** Existing signed-handle entry for internal callers that already selected a person. */
+export async function loginWithPin(
+  loginHandle: string,
+  pin: string,
+  tabletInput?: 'tablet',
+): Promise<PinLoginResult> {
+  if (!isValidPinLoginHandle(loginHandle) || !/^\d{4}$/.test(pin)) {
+    return { ok: false, message: "Code falsch · bitte neu eingeben" };
+  }
+  return authenticateWithPin(pin, tabletInput, async tx =>
+    resolvePinLoginCandidate(loginHandle, await readPinLoginCandidates(tx)));
+}
+
+/** Code-only login: exactly one active tenant user must own the entered PIN. */
+export async function loginWithCode(
+  pin: string,
+  tabletInput?: 'tablet',
+): Promise<PinLoginResult> {
+  if (!/^\d{4}$/.test(pin)) {
+    return { ok: false, message: "Code falsch · bitte neu eingeben" };
+  }
+  return authenticateWithPin(pin, tabletInput, async tx => {
+    const candidates = (await readPinLoginCandidates(tx)).filter(user =>
+      canUsePinLogin(user.role) && user.tenantId === APP_TENANT_ID && user.pinHash);
+    const matches = await withPageReadPhase('auth.bcrypt', () => Promise.all(candidates.map(async user => {
+      const storedHash = user.pinHash;
+      if (!storedHash) return null;
+      const matchesPin = storedHash.startsWith("$2")
+        ? await bcrypt.compare(pin, storedHash)
+        : storedHash === pin;
+      return matchesPin ? user : null;
+    })));
+    const unique = matches.filter((user): user is PinLoginUser => user !== null);
+    return unique.length === 1 ? unique[0] : undefined;
+  });
 }

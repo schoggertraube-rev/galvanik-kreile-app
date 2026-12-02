@@ -179,10 +179,10 @@
   --gb-knopf-endkreis: 30px;
   --gb-knopf-endkreis-pad: 5px;
   --gb-knopf-schrift: 630 13px/1.2 var(--gb-ui-schrift);
-  --gb-knopf-rand: #91a8a28a;
-  --gb-knopf-glas: linear-gradient(165deg,#ffffffb8,#eef2efa1);
+  --gb-knopf-rand: #ffffff6e;
+  --gb-knopf-glas: linear-gradient(165deg,#ffffffcf,#e7edecb0);
   --gb-knopf-tinte: #314743;
-  --gb-knopf-schatten: inset 0 1px 0 #ffffff88,0 1px 3px #34505a1f;
+  --gb-knopf-schatten: inset 0 1.5px 1px #ffffffe8,inset 0 -2px 4px #8aa39d59,0 5px 14px -3px #2f4a5542,0 2px 5px -1px #2f4a5533;
   --gb-knopf-druckschatten: inset 0 1px 3px #3048514a,inset 0 -1px 0 #ffffff66;
   --gb-knopf-druckweg: 1px;
   --gb-knopf-druckverhaeltnis: .985;

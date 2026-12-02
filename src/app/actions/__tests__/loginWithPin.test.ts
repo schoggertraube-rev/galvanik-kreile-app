@@ -118,6 +118,33 @@ describe("loginWithPin() active app user security", () => {
     }), undefined, ports.readLoginSessionSettings);
   });
 
+  it("creates a session from one unique code without a person handle", async () => {
+    ports.dbSelect.mockResolvedValue([makeUser()]);
+    const { loginWithCode } = await import("@/app/actions/auth.actions");
+
+    await expect(loginWithCode("1234"))
+      .resolves.toEqual({ ok: true, role: "werkstatt" });
+    expect(ports.bcryptCompare).toHaveBeenCalledTimes(2);
+    expect(ports.setAppSession).toHaveBeenCalledWith(expect.objectContaining({
+      displayName: "Phillip",
+      role: "werkstatt",
+      tenantId: KREILE_TENANT_SLUG,
+      userId: "synthetic-phillip-id",
+    }), undefined, ports.readLoginSessionSettings);
+  });
+
+  it("rejects a code shared by more than one active user", async () => {
+    ports.dbSelect.mockResolvedValue([
+      makeUser(),
+      makeUser({ id: "synthetic-second-id", fullName: "Zweite Person" }),
+    ]);
+    const { loginWithCode } = await import("@/app/actions/auth.actions");
+
+    await expect(loginWithCode("1234"))
+      .resolves.toEqual({ ok: false, message: "Code falsch · bitte neu eingeben" });
+    expect(ports.setAppSession).not.toHaveBeenCalled();
+  });
+
   it("clears the new session when last-seen confirmation fails", async () => {
     ports.dbSelect.mockResolvedValue([makeUser()]);
     ports.recordUserLastSeenForLogin.mockResolvedValue({ code: "UNAVAILABLE" });
