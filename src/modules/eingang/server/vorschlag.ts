@@ -9,6 +9,7 @@ import {EINGANG_VORSCHLAG_COPY as copy} from '@/ui/eingangCopy';
 import {EINGANG_FOLGEN} from '../folgen';
 import {CONCERN_OPTIONS} from '../concernMenuContract';
 import {canRecordIntakeTaskEffect} from './intakeTaskEffect';
+import {readIntakeQuoteTextInTransaction} from './intakeQuoteText';
 import {assignInTransaction,canAssignIntakeCustomer,intakeAssignmentFailure,lockIntakeAssignment,
   readIntakeAssignmentSource,readIntakeCustomerSuggestions} from './intakeAssignment';
 
@@ -48,10 +49,13 @@ async function bildeVorschlag(tx:PrivilegedTenantTransaction,auth:AuthorizationS
     {satz:string;kandidaten:ReturnType<typeof zuordnung>[]} | null};
   if(eingang.einsatz==='erledigt'&&eingang.anliegen_offen.length===0)return {...basis,satz:copy.fertig};
   if(eingang.einsatz!=='offen')return basis;
-  if(eingang.kunde_id&&!eingang.vorgang_id&&eingang.anliegen_offen.includes('kv_anfrage')&&eingang.text?.trim()&&eingang.text.length<=6000&&
+  if(eingang.kunde_id&&!eingang.vorgang_id&&eingang.anliegen_offen.includes('kv_anfrage')&&
     quoteCommandContext(auth).capabilities.canCreateQuote&&(hasAuthorizationArea(auth,'mails')||eingang.erstellt_von===auth.userId)){
-    const kunde=await leseKunde(tx,auth.tenantId,eingang.kunde_id);
-    if(kunde){const haupt=kvVorbereitung(eingang,kunde);return {...basis,satz:haupt.satz,haupt};}
+    const text=eingang.text?.trim()?eingang.text:await readIntakeQuoteTextInTransaction(tx,auth,{itemId:eingang.id,version:eingang.version});
+    if(text&&text.length<=6000){
+      const kunde=await leseKunde(tx,auth.tenantId,eingang.kunde_id);
+      if(kunde){const haupt=kvVorbereitung(eingang,kunde);return {...basis,satz:haupt.satz,haupt};}
+    }
   }
   if(eingang.vorgang_art==='kv'){
     if(eingang.anliegen_offen[0]==='aufgabe'&&canRecordIntakeTaskEffect(auth,eingang)&&

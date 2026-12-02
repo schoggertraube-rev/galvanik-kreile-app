@@ -3,7 +3,7 @@ import {observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readBetriebsruheInTransaction,readLoggingSettings,readPageReadSettings} from '@/modules/fundament/server-public';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
 import {recordObservedFailure} from '@/lib/server/actionObservation';
-import {openIntakePredicate} from '@/modules/eingang/server-public';
+import {openIntakePredicate,readIntakeQuoteTextInTransaction} from '@/modules/eingang/server-public';
 
 import type {ListOpenQuotesResult} from '@/modules/quotes/public';
 import {canReadQuoteFollowupsForRead} from '@/lib/server/authorizationReadContext';
@@ -497,7 +497,8 @@ export async function prepareQuoteFromIntakeAction(input:{sourceItemId:string;cu
   if(original.code!=='OK')return original;
   const source=original.view;
   if(source.restricted)return {code:'FORBIDDEN' as const,message:'Nachrichten-Inhalte benötigen Mails.'};
-  const text=source.text;
+  const text=source.text?.trim()?source.text:await withPrivilegedTenantTransaction(auth,tx=>readIntakeQuoteTextInTransaction(tx,auth,{itemId:source.itemId,version:source.version}));
+  if(text===undefined)return {code:'CONFLICT' as const,message:'Der Eingang hat sich geändert. Original erneut öffnen.'};
   if(!text?.trim())return {code:'VALIDATION_ERROR' as const,message:'Lesbarer Originaltext fehlt. Original prüfen oder Text ergänzen.'};
   if(text.length>6000)return {code:'VALIDATION_ERROR' as const,message:'Der Originaltext ist für die schnelle Vorbereitung zu lang. Relevanten Text im bestehenden Eingang bestätigen.'};
   if(input.customerId&&source.customer&&source.customer.id!==input.customerId)return {code:'CONFLICT' as const,message:'Das Original gehört einem anderen Kunden.'};
