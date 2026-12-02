@@ -243,7 +243,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           });
         });
         if (!active||revision!==loadRevision) return;
-        if(source==='device'&&(baseReady||readServerReachability())){
+        if(source==='device'&&(baseReady||(result.ok&&readServerReachability()))){
           if(baseReady)setState(previous=>previous.kind==='data'?{...previous,qualification:'unknown'}:previous);
           scheduleRetry();
           return;
