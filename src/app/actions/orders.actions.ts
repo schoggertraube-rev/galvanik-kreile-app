@@ -232,8 +232,6 @@ import type {
 } from "@/lib/server/orderCardRead";
 import type { EvidenceReadRecord } from "@/lib/server/evidenceRead";
 
-// DTO Typen (zur Vereinfachung)
-export type { OrderResponse };
 export async function getOrderPickupNoticeAction(input:unknown){const {readOrderPickupNotice}=await import("@/lib/server/commands/orderContentCommand");return readOrderPickupNotice(input);}
 export async function changeOrderPickupNoticeAction(input:unknown){
  return observeAction('changeOrderPickupNoticeAction',subjectForAction('changeOrderPickupNoticeAction',input),async()=>{
