@@ -21,7 +21,7 @@ const listeners=new Set<()=>void>();
 export const subscribeLogoutNotice=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 export const readLogoutNotice=()=>notice;
 
-async function requestManualLogout(scope:string|null,currentScope:()=>string|null){
+async function requestManualLogout(scope:string|null,currentScope:()=>string|null,sessionScope:string|undefined){
  let expired=false;
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<undefined>(resolve=>{
@@ -30,7 +30,7 @@ async function requestManualLogout(scope:string|null,currentScope:()=>string|nul
  const attempt=async()=>{
   if(scope&&readServerReachability())try{await syncOriginals(scope,currentScope,{flushDelayed:true,workshopOnly:true});}
   catch{reportProtocolClientError('OFFLINE_LOGOUT_FLUSH_FAILED');}
-  if(!expired)return logout();
+  if(!expired)return logout({sessionScope,manual:true});
  };
  try{return await Promise.race([attempt(),deadline]);}
  finally{clearTimeout(timer);}
@@ -43,7 +43,7 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
  const readState=document.documentElement.dataset;
  const scope=readState.offlineScope??null;
  const previousLoginScope=readState.offlineLoginScope;
- const requestedScope=reason==='manual'?(readCacheScopeMarker()??previousLoginScope):sessionScope;
+ const requestedScope=reason==='manual'?(previousLoginScope??readCacheScopeMarker()??undefined):sessionScope;
  // PL11:25/13:29: finish delayed commands with the original session before
  // ending it. Unavailable network/storage must not consume originals or stop logout.
  if(reason==='inactivity'){
@@ -59,7 +59,7 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
  let result:InactivityLogoutResult|undefined;
  let failure:unknown;
  try{
-  result=reason==='inactivity'?await logout({sessionScope}):await requestManualLogout(scope,()=>readState.offlineScope??null);
+  result=reason==='inactivity'?await logout({sessionScope}):await requestManualLogout(scope,()=>readState.offlineScope??null,requestedScope);
  }catch(error){failure=error;}
  if(reason==='manual'&&result?.ok!==true){
   notice='';
@@ -67,7 +67,7 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
   return {ok:false,code:'UNCONFIRMED'} as const;
  }
  if(wait?.signal.aborted)return {ok:false,code:'UNCONFIRMED'} as const;
- if(requestedScope&&hasCacheScopeMarker()&&!hasCacheScopeMarker(requestedScope)){
+ if(hasCacheScopeMarker()&&(requestedScope?!hasCacheScopeMarker(requestedScope):reason==='manual')){
   return reason==='manual'?{ok:false,code:'UNCONFIRMED'} as const:{ok:false,code:'SESSION_CHANGED'} as const;
  }
  const restoreLogin=()=>{
@@ -95,7 +95,7 @@ export async function logoutWithReadCleanup(reason:'manual'|'inactivity'='manual
   try{endCacheScopePause(sessionScope);}catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
  }
  if(result?.ok){
-  if(reason==='manual')try{removeCacheScopeMarker();}catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
+  if(reason==='manual'&&requestedScope)try{removeCacheScopeMarker(requestedScope);}catch{reportProtocolClientError('OFFLINE_CACHE_MARKER_REVOKE_FAILED');}
   try{
    sessionStorage.removeItem(PENDING_QUOTE_KEY);
    sessionStorage.removeItem(PENDING_QUOTE_CONVERSION_KEY);

@@ -85,6 +85,42 @@ function makeSession(overrides?: Partial<AppSession>): AppSession {
   };
 }
 
+describe('anmeldegebundene Abmeldung', () => {
+  it('beendet nur dieselbe Anmeldung, auch wenn der Browser die Antwort später erhält', async () => {
+    const now = Date.now();
+    const expiresAt = now + 60_000;
+    const scope = 'a'.repeat(64);
+    const session = makeSession({ readScope: scope, expiresAt });
+    const jar = new Map([[COOKIE_NAME, signAppSession(session, TEST_SECRET)]]);
+    const store = { get: (name: string) => {
+      const value = jar.get(name);
+      return value === undefined ? undefined : { value };
+    } };
+    mockCookieGet.mockReset().mockImplementation(store.get);
+    mockCookieSet.mockReset().mockImplementation((name: string, value: string) => jar.set(name, value));
+
+    await clearAppSession(scope);
+
+    const activityName = 'kreile_app_activity_' + scope;
+    expect(mockCookieSet).toHaveBeenCalledExactlyOnceWith(activityName, expect.stringMatching(/^logout\.[a-f0-9]{64}$/),
+      expect.objectContaining({ expires: new Date(expiresAt), httpOnly: true, path: '/' }));
+    expect(mockCookieDelete).not.toHaveBeenCalled();
+    const [, terminal] = mockCookieSet.mock.calls[0];
+    expect(readAppSessionCredential(store, now)).toEqual({ ok: false, reason: 'NO_COOKIE' });
+
+    const newLogin = makeSession({ userId: session.userId, readScope: 'b'.repeat(64) });
+    jar.delete(activityName);
+    jar.set(COOKIE_NAME, signAppSession(newLogin, TEST_SECRET));
+    jar.set(activityName, terminal);
+    expect(readAppSessionCredential(store, now)).toMatchObject({ ok: true, session: { readScope: newLogin.readScope } });
+
+    await clearAppSession(scope);
+    expect(mockCookieSet).toHaveBeenCalledTimes(1);
+    jar.set('kreile_app_activity_' + newLogin.readScope, terminal);
+    expect(readAppSessionCredential(store, now)).toMatchObject({ ok: true, session: { readScope: newLogin.readScope } });
+  });
+});
+
 describe('signed inactivity and offline reading partition', () => {
   beforeEach(() => {
     mockCookieGet.mockReset();

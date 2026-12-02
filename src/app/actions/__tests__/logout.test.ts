@@ -4,9 +4,9 @@
  * Unit-Tests für logout().
  *
  * Szenarien:
- * 10a. Logout löscht App-Cookie trotz Supabase-Fehler (try/finally)
+ * 10a. Logout beendet die Sitzung trotz Supabase-Fehler (try/finally)
  * 10b. Erfolgreicher Supabase-Logout → remoteSignOut: "success"
- * 10c. Supabase-Logout wirft → remoteSignOut: "failed", Cookie trotzdem gelöscht
+ * 10c. Supabase-Logout wirft → remoteSignOut: "failed", Sitzung wird trotzdem beendet
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -65,24 +65,26 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
 
   it("10b – erfolgreicher Supabase-Logout → ok: true, remoteSignOut: 'success'", async () => {
     mockSignOut.mockResolvedValueOnce({ error: null });
-    const result = await logout();
+    const sessionScope = 'c'.repeat(64);
+    mockReadScope.mockResolvedValueOnce(sessionScope);
+    const result = await logout({ sessionScope, manual: true });
 
     expect(result).toEqual({ ok: true, remoteSignOut: "success" });
     expect(mockSignOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
-    expect(mockClearAppSession).toHaveBeenCalledOnce();
+    expect(createClient).toHaveBeenCalledExactlyOnceWith({ writeCookies: false });
+    expect(mockClearAppSession).toHaveBeenCalledExactlyOnceWith(sessionScope);
   });
 
-  it("10c – Supabase-Logout wirft → ok: true, remoteSignOut: 'failed', Cookie trotzdem gelöscht", async () => {
+  it("10c – Supabase-Logout wirft → ok: true, remoteSignOut: 'failed', Sitzung wird beendet", async () => {
     mockSignOut.mockRejectedValueOnce(new Error("Supabase network failure"));
     const result = await logout();
 
     expect(result).toEqual({ ok: true, remoteSignOut: "failed" });
     expect(mockSignOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
-    // DIE KRITISCHE PRÜFUNG: clearAppSession trotz Supabase-Fehler
     expect(mockClearAppSession).toHaveBeenCalledOnce();
   });
 
-  it("10a – Supabase gibt Error-Objekt zurück → Cookie trotzdem gelöscht", async () => {
+  it("10a – Supabase gibt Error-Objekt zurück → Sitzung wird beendet", async () => {
     mockSignOut.mockResolvedValueOnce({ error: { message: "JWT expired" } });
     const result = await logout();
 
@@ -104,6 +106,15 @@ describe("logout() – Cookie-Bereinigung (A-10)", () => {
   it('does not call Supabase or change cookies for an older tab after relogin', async () => {
     mockReadScope.mockResolvedValueOnce('b'.repeat(64));
     expect(await logout({ sessionScope: 'c'.repeat(64) })).toEqual({ ok: false, code: 'SESSION_CHANGED' });
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(mockClearAppSession).not.toHaveBeenCalled();
+  });
+
+  it('does not manually sign out a new login while the previous tab finishes its queue', async () => {
+    mockReadScope.mockResolvedValueOnce('b'.repeat(64));
+    expect(await logout({ manual: true, sessionScope: 'c'.repeat(64) })).toEqual({
+      ok: false, code: 'SESSION_CHANGED',
+    });
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(mockClearAppSession).not.toHaveBeenCalled();
   });

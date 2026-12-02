@@ -21,9 +21,12 @@ afterEach(()=>{
 });
 it('ends the actual session before local cleanup and publishes the exact queue notice',async()=>{
  const scope='a'.repeat(64);document.documentElement.dataset.offlineScope=scope;
+ const loginScope='b'.repeat(64);setLoginScope(loginScope);
  ports.logout.mockResolvedValue({ok:true,remoteSignOut:'success'});
  ports.cleanup.mockImplementation(async()=>{expect(ports.logout).toHaveBeenCalledOnce();expect(document.documentElement.dataset.authStatus).toBe('unauthenticated');return {cacheCleared:true,pendingCount:2};});
  await logoutWithReadCleanup();
+ expect(ports.logout).toHaveBeenCalledExactlyOnceWith({sessionScope:loginScope,manual:true});
+ expect(readCacheScopeMarker()).toBeNull();
  expect(ports.cleanup).toHaveBeenCalledWith(scope);
  expect(readLogoutNotice()).toBe('2 Aktionen warten auf Netz - sie gehen raus, sobald du wieder angemeldet und online bist');
 });
@@ -222,10 +225,10 @@ it('keeps the current login if sending delayed originals takes longer than the l
  expect(document.documentElement.dataset.offlineScope).toBe(scope);
 });
 
-it('keeps the newer login when an older manual logout response arrives',async()=>{
+it.each([true,false])('keeps the newer login when an older manual logout response arrives (old marker: %s)',async hasOldMarker=>{
  const state=document.documentElement.dataset;
  const oldLogin='a'.repeat(64),newLogin='b'.repeat(64);
- setLoginScope(oldLogin);
+ if(hasOldMarker)setLoginScope(oldLogin);
  ports.logout.mockImplementationOnce(async()=>{
   setLoginScope(newLogin);
   state.authStatus='authenticated';
@@ -237,4 +240,15 @@ it('keeps the newer login when an older manual logout response arrives',async()=
  expect(ports.cleanup).not.toHaveBeenCalled();
  expect(readCacheScopeMarker()).toBe(newLogin);
  expect(sessionStorage.getItem(PENDING_QUOTE_KEY)).toBe('TEST newer quote');
+});
+
+it('uses the displayed login when another tab has already signed in',async()=>{
+ const oldLogin='a'.repeat(64),newLogin='b'.repeat(64);
+ document.documentElement.dataset.offlineLoginScope=oldLogin;
+ setLoginScope(newLogin);
+ ports.logout.mockResolvedValueOnce({ok:false,code:'SESSION_CHANGED'});
+ expect(await logoutWithReadCleanup()).toEqual({ok:false,code:'UNCONFIRMED'});
+ expect(ports.logout).toHaveBeenCalledExactlyOnceWith({sessionScope:oldLogin,manual:true});
+ expect(ports.cleanup).not.toHaveBeenCalled();
+ expect(readCacheScopeMarker()).toBe(newLogin);
 });

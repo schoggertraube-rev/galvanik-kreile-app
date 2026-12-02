@@ -45,8 +45,8 @@ function activityCookieName(scope: string): string {
   return 'kreile_app_activity_' + scope;
 }
 
-function activitySignature(scope: string, lastSeen: number, secret: string): string {
-  return crypto.createHmac('sha256', secret).update(`app-activity:v1:${scope}:${lastSeen}`).digest('hex');
+function activitySignature(scope: string, value: number | 'logout', secret: string): string {
+  return crypto.createHmac('sha256', secret).update(`app-activity:v1:${scope}:${value}`).digest('hex');
 }
 
 function handyLeaseName(scope: string): string {
@@ -62,6 +62,13 @@ function readSessionBoundary(value: string, secret: string): string | null {
   if (!match) return null;
   const expected = boundarySignature(match[1], secret);
   return crypto.timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(expected, 'hex')) ? match[1] : null;
+}
+
+function isTerminalActivity(value: string | undefined, scope: string, secret: string): boolean {
+  const match = value?.match(/^logout\.([a-f0-9]{64})$/);
+  if (!match) return false;
+  const expected = activitySignature(scope, 'logout', secret);
+  return crypto.timingSafeEqual(Buffer.from(match[1], 'hex'), Buffer.from(expected, 'hex'));
 }
 
 function handyCredential(value: string | undefined): string | undefined {
@@ -288,7 +295,11 @@ export function readAppSessionCredential(
     if (!result.ok) return result;
     const scope = appSessionReadScope(token, result.session);
     if (expectedScope && scope !== expectedScope) return { ok: false, reason: "INVALID_SIGNATURE" };
-    const session = readSessionActivity(result.session, scope, cookieStore.get(activityCookieName(scope))?.value, secret, now);
+    const activity = cookieStore.get(activityCookieName(scope))?.value;
+    if (isTerminalActivity(activity, scope, secret)) {
+      return { ok: false, reason: "NO_COOKIE" };
+    }
+    const session = readSessionActivity(result.session, scope, activity, secret, now);
     return { ok: true, session, token };
   }
 
@@ -423,11 +434,17 @@ export async function renewAppSessionActivity(
 }
 
 // ─── Cookie I/O: Löschen ────────────────────────────────────────────────────
-export async function clearAppSession(): Promise<void> {
+export async function clearAppSession(expectedScope?: string): Promise<void> {
   const cookieStore = await cookies();
-  setSessionBoundary(cookieStore, 'logout');
-  clearHandyCredentials(cookieStore);
-  try{cookieStore.delete(COOKIE_NAME);}finally{cookieStore.delete(CACHE_SCOPE_COOKIE);}
+  const now = Date.now();
+  const credential = readAppSessionCredential(cookieStore, now);
+  if (!credential.ok) return;
+  const { token, session } = credential;
+  const scope = appSessionReadScope(token, session);
+  if (expectedScope !== undefined && expectedScope !== scope) return;
+  const expiresAt = session.handySliding ? now + MAX_BROWSER_CREDENTIAL_MS : session.expiresAt;
+  const terminal = `logout.${activitySignature(scope, 'logout', getSecretKey())}`;
+  cookieStore.set(activityCookieName(scope), terminal, getCookieOptions(new Date(expiresAt)));
 }
 
 // ─── Backward-compat: getAppSession() ────────────────────────────────────────
