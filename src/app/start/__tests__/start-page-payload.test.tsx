@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ const ports = vi.hoisted(() => ({
   readActiveStartUsers: vi.fn(),
   reportProductActorOperationalFailure: vi.fn(),
   loginWithCode: vi.fn(),
+  loginWithPin: vi.fn(),
   resolveAuthorization: vi.fn(),
   requestHeaders: new Headers(),
   searchParams: "",
@@ -35,6 +36,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/app/actions/auth.actions", () => ({
   loginWithCode: ports.loginWithCode,
+  loginWithPin: ports.loginWithPin,
 }));
 vi.mock("@/lib/offline/privateReadCache", () => ({
   clearPrivateReadStateBeforeLogin: vi.fn().mockResolvedValue(undefined),
@@ -65,6 +67,7 @@ describe("StartPage product actor boundary", () => {
       "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     );
     ports.loginWithCode.mockResolvedValue({ ok: false, message: "synthetisch" });
+    ports.loginWithPin.mockResolvedValue({ ok: false, message: "synthetisch" });
     ports.resolveAuthorization.mockResolvedValue({ ok: false, reason: "NO_SESSION" });
     ports.requestHeaders = new Headers();
     ports.searchParams = "";
@@ -85,21 +88,32 @@ describe("StartPage product actor boundary", () => {
     expect(ports.readActiveStartUsers).not.toHaveBeenCalled();
   });
 
-  it("offers only the number pad and never exposes a person or email login path", async () => {
+  it("shows the person cards immediately and submits the selected person's PIN", async () => {
     const element = await readStartElement();
     expect(element.props.users[0]).not.toHaveProperty("id");
     expect(element.props.users[0]).not.toHaveProperty("tenantId");
     expect(element.props.users[0]).not.toHaveProperty("email");
 
     render(element);
-    expect(screen.queryByText("Rolf", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Phillip", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Gregor", { exact: true })).not.toBeInTheDocument();
+    const people = within(screen.getByRole("group", { name: "Wähle dich aus" }));
+    const rolf = people.getByRole("button", { name: "Rolf" });
+    const phillip = people.getByRole("button", { name: "Phillip" });
+    const gregor = people.getByRole("button", { name: "Gregor" });
+    for (const person of [rolf, phillip, gregor]) expect(person).toBeVisible();
     expect(screen.queryByLabelText("E-Mail")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mit E-Mail anmelden" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("0 von 4 Stellen eingegeben")).toBeInTheDocument();
 
+    expect(phillip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(phillip);
+    expect(phillip).toHaveAttribute("aria-pressed", "true");
+    expect(rolf).toBeVisible();
+    expect(gregor).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
     for (const digit of "1836") fireEvent.click(screen.getByRole("button", { name: digit }));
-    await waitFor(() => expect(ports.loginWithCode).toHaveBeenCalledExactlyOnceWith("1836"));
+    await waitFor(() => expect(ports.loginWithPin).toHaveBeenCalledExactlyOnceWith("synthetic-phillip-handle", "1836"));
+    expect(ports.loginWithCode).not.toHaveBeenCalled();
     expect(await screen.findByText("synthetisch")).toBeVisible();
   });
 
@@ -119,11 +133,18 @@ describe("StartPage product actor boundary", () => {
     expect(ports.loginWithCode).toHaveBeenCalledTimes(1);
   });
 
-  it("renders no login view on a handset", async () => {
+  it("keeps the person cards and number pad available on a handset", async () => {
+    vi.stubGlobal("innerWidth", 390);
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     render(await StartPage());
-    await waitFor(() => expect(screen.queryByRole("main")).not.toBeInTheDocument());
+    const login = within(screen.getByRole("main"));
+    expect(login.getByRole("button", { name: "Rolf" })).toBeEnabled();
+    const digit = login.getByRole("button", { name: "1" });
+    expect(digit).toBeEnabled();
+    fireEvent.click(digit);
+    expect(login.getByLabelText("1 von 4 Stellen eingegeben")).toBeVisible();
     expect(ports.loginWithCode).not.toHaveBeenCalled();
+    expect(ports.loginWithPin).not.toHaveBeenCalled();
   });
 
   it("keeps URL errors on the code view and ignores the former email mode", async () => {

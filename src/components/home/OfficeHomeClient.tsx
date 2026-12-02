@@ -118,8 +118,9 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
     if(deviceStand||!('dashboard'in initialModel)||!initialModel.modelRead||!initialModel.cacheLoginScope)return;
     const scope=initialModel.cacheLoginScope,controller=new AbortController();
     const deferredReads=initialModel.modelRead.deferredReads===true;
-    // A matching snapshot cannot stand in for details that the first view deferred.
-    let stopped=false,running=false,rerun=false,timer:ReturnType<typeof setTimeout>|undefined,revision=deferredReads?undefined:initialModel.modelRead.revision;
+    // A matching revision cannot qualify details still missing from the view.
+    let stopped=false,running=false,rerun=false,timer:ReturnType<typeof setTimeout>|undefined,
+      revision=deferredReads||initialModel.modelRead.incomplete?undefined:initialModel.modelRead.revision;
     const baseDelay=initialModel.modelRead.pollMs,maxDelay=Math.max(baseDelay,initialModel.modelRead.maxPollMs??baseDelay);
     let nextDelay=baseDelay,pending=initialModel.modelRead.pending,needsFirstDetailRead=deferredReads;
     const poll=async(changed=false)=>{
@@ -137,7 +138,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
         if(result.code!=='OK'||!result.model||!('dashboard'in result.model))throw Error('TODAY_MODEL_RESPONSE_INCOMPLETE');
         if(result.model.cacheLoginScope!==scope){again=false;return;}
         const next=result.model,previousRevision=revision;
-        revision=next.modelRead?.revision;
+        revision=next.modelRead?.incomplete||next.modelRead?.deferredReads?undefined:next.modelRead?.revision;
         if(needsFirstDetailRead){needsFirstDetailRead=false;setFailedDetailRead(null);}
         setPolled({base:initialModel,value:next});
         pending=again=next.modelRead?.pending===true;

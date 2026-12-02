@@ -940,8 +940,9 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   }));
   const moneyRows=cachedMoney.invoiceSource;
   const canReadCustomerId=hasAuthorizationArea(auth,'kunden');
-  const needsInvoiceDetails=access.money&&moneyRows.code==='OK'&&moneyRows.data.some(invoice=>
-   (access.invoiceMail&&typeof invoice.original_present!=='boolean')||(canReadCustomerId&&typeof invoice.customer_id!=='string'));
+  const needsInvoiceDetails=access.money&&(moneyRows.code!=='OK'||projectTodayInvoiceMoney(moneyRows,calendar).code!=='OK'||
+   moneyRows.data.some(invoice=>(access.invoiceMail&&typeof invoice.original_present!=='boolean')||
+    (canReadCustomerId&&typeof invoice.customer_id!=='string')));
   const moneyRead=access.money||access.invoiceMail?live('money',cachedMoney,()=>readTodayMoneySupport(auth,calendar.today),needsInvoiceDetails):cachedMoney;
   const unknownComplaints:TodayDashboardSources['complaints']={code:'SOURCE_INCOMPLETE',message:'TODAY_COMPLAINT_SOURCE'};
   const complaintsRead=access.complaints?live<TodayDashboardSources['complaints']>('complaints',project<TodayDashboardSources['complaints']>('complaints',unknownComplaints,payload=>ports.complaints(auth,payload)),ports.liveComplaints):{code:'OK' as const,complaints:[]};
@@ -966,7 +967,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
    return {orderId:order.id,result:{code:'UNAVAILABLE',message:PAGE_READ_COPY.sourceIncomplete}};
   });
   let batch:TodayDashboardSources['batch']=access.orders?{code:'OK',data:{rows:projectTodayOrderSources(auth,rawRows)}}:null;
-  const staleOrderIds=orders.filter(order=>mustReadLive('order',order.id)).map(order=>order.id);
+  const staleOrderIds=rawRows.filter(row=>row.result.code!=='OK').map(row=>row.orderId);
   const liveOrderIds=deferLive?staleOrderIds.filter(id=>recentlyCommitted?.has(id)):staleOrderIds;
   if(liveOrderIds.length<staleOrderIds.length)deferredReads=true;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
@@ -985,12 +986,8 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
     versions=[...versions.filter(row=>!liveOrderIds.includes(row.id)),...current];
    }catch{versions=null;}
   }
-  const modelStaleOrderIds=orders.flatMap(order=>{
-   const row=model.rows.find(source=>source.kind===modelInputs.order.kind&&source.sourceId===order.id);
-   if(row?.fresh===true)return [];
-   const qualified=batch?.code==='OK'?batch.data.rows.find(value=>value.orderId===order.id):null;
-   return qualified?.result.code==='OK'?[]:[order.id];
-  });
+  const modelStaleOrderIds=staleOrderIds.filter(id=>batch?.code!=='OK'||
+   batch.data.rows.find(row=>row.orderId===id)?.result.code!=='OK');
   const sources:TodayDashboardSources={calendar,access,orderSource,graph,support,complaints,quoteFollowups,companyLetter,batch,versions,quoteList,quoteReads,taskRead,responsibilitySource,modelStaleOrderIds,tagQuellen:{aufgaben,taktAusfall}};
   const relevant=(kind:string)=>isVisibleModelInput(auth,access,kind);
   const preparedAt=deferLive?model.rows.reduce((latest,row)=>{
@@ -1001,6 +998,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   return {code:'OK' as const,sources,operationalSource,settings,sourceRevision:todayModelRevision(auth,model.rows,calendar.today),sourceRevisions:todayModelRevisionMap(auth,model.rows,calendar.today),needsRebuild:model.needsRebuild,
    deferredReads,preparedAt:preparedAt?new Date(preparedAt).toISOString():null,
    pending:deferredReads||model.needsRebuild||model.rows.some(row=>relevant(row.kind)&&row.fresh!==true&&(deferLive||row.status!=='SOURCE_INCOMPLETE')),
-   incomplete:model.rows.some(row=>relevant(row.kind)&&row.status==='SOURCE_INCOMPLETE')};
+   incomplete:modelStaleOrderIds.length>0||access.money&&projectTodayInvoiceMoney(money.invoiceSource,calendar).code!=='OK'||
+    model.rows.some(row=>relevant(row.kind)&&row.status==='SOURCE_INCOMPLETE')};
  });
 }

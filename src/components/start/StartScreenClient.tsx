@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { loginWithCode } from "@/app/actions/auth.actions";
+import { loginWithCode, loginWithPin } from "@/app/actions/auth.actions";
 import { reportTabletInput } from "@/lib/auth/sessionInactivity";
 import { usePageView } from "@/hooks/usePageView";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -11,19 +11,10 @@ import { clearPrivateReadStateBeforeLogin } from "@/lib/offline/privateReadCache
 import { OFFLINE_DEVICE_STATUS_COPY, PIN_LOGIN_COPY } from "@/ui/situationCatalog";
 import type { StartUserDto } from "@/lib/auth/userDtos";
 import { PinEingabe } from "@/ui/kr/PinEingabe";
+import { Glasknopf } from "@/ui/kr/design-final/Glasknopf";
 import styles from "./StartScreenClient.module.css";
 
-const MOBILE_LOGIN_QUERY = "(max-width: 600px) and (pointer: coarse), (max-width: 1023px) and (max-height: 519px) and (orientation: landscape) and (pointer: coarse)";
-
-function subscribeMobileLogin(onChange: () => void) {
-  const media = window.matchMedia?.(MOBILE_LOGIN_QUERY);
-  media?.addEventListener("change", onChange);
-  return () => media?.removeEventListener("change", onChange);
-}
-
-function mobileLoginSnapshot() {
-  return window.matchMedia?.(MOBILE_LOGIN_QUERY).matches ?? false;
-}
+const firstName = (user: StartUserDto) => user.fullName.trim().split(/\s+/)[0] || user.fullName;
 
 function greeting(hour: number) {
   if (hour <= 10) return "Guten Morgen";
@@ -44,7 +35,7 @@ function StartContent({
 }) {
   const searchParams = useSearchParams();
   const interactive = useHydrated();
-  const mobile = useSyncExternalStore(subscribeMobileLogin, mobileLoginSnapshot, () => false);
+  const [selectedHandle, setSelectedHandle] = useState<string | null>(null);
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
@@ -52,7 +43,8 @@ function StartContent({
   const [pinPending, setPinPending] = useState(false);
   const submittingRef = useRef(false);
   const codeRef = useRef<HTMLDivElement>(null);
-  const pinDisabled = !interactive || mobile || loginUnavailable || pinPending || users.length === 0;
+  const selectedUser = users.find((user) => user.loginHandle === selectedHandle);
+  const pinDisabled = !interactive || loginUnavailable || pinPending || users.length === 0;
   const serverMessage = showServerMessage ? searchParams?.get("message") : null;
   const safeSupportReference = (searchParams?.get("support") ?? supportReference)?.match(/^[0-9a-f-]{36}$/i)?.[0];
 
@@ -75,9 +67,13 @@ function StartContent({
       const cleanup = await clearPrivateReadStateBeforeLogin();
       if (cleanup?.code === "UNAVAILABLE") setMessage(OFFLINE_DEVICE_STATUS_COPY.unavailable);
       const tablet = reportTabletInput();
-      const result = tablet
-        ? await loginWithCode(nextPin, tablet)
-        : await loginWithCode(nextPin);
+      const result = selectedUser
+        ? tablet
+          ? await loginWithPin(selectedUser.loginHandle, nextPin, tablet)
+          : await loginWithPin(selectedUser.loginHandle, nextPin)
+        : tablet
+          ? await loginWithCode(nextPin, tablet)
+          : await loginWithCode(nextPin);
       if (result.ok) {
         window.location.assign("/");
         return;
@@ -110,7 +106,7 @@ function StartContent({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (mobile || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Escape") {
         event.preventDefault();
         resetPinFocus();
@@ -128,9 +124,7 @@ function StartContent({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobile]);
-
-  if (mobile) return null;
+  }, []);
 
   return <main className={styles.screen}>
     <section className={styles.loginPanel} aria-labelledby="login-title">
@@ -140,6 +134,30 @@ function StartContent({
         {skippedLogins > 0 ? <p className={styles.error} role="status">{PIN_LOGIN_COPY.wartungAusgeblendet(skippedLogins)}</p> : null}
         {loginUnavailable ? <div className={styles.error} role="alert"><p>{PIN_LOGIN_COPY.nichtVerfuegbar}</p>{safeSupportReference ? <small>Referenz: {safeSupportReference}</small> : null}</div> : null}
       </header>
+      {users.length > 0 ? <div className={styles.users} role="group" aria-label={PIN_LOGIN_COPY.personenleiste}>
+        {users.map((user) => {
+          const name = firstName(user);
+          const selected = selectedHandle === user.loginHandle;
+          return <Glasknopf
+            key={user.loginHandle}
+            className={styles.person}
+            knopfform="kreis"
+            bezeichnung={name}
+            title={name}
+            data-testid={`pin-user-card-${user.loginHandle}`}
+            aria-pressed={selected}
+            disabled={pinDisabled}
+            onClick={() => {
+              setSelectedHandle(selected ? null : user.loginHandle);
+              setPin("");
+              setMessage(null);
+              setShowServerMessage(false);
+              window.requestAnimationFrame(() => codeRef.current?.focus());
+            }}
+            icon={<span className={styles.personLabel}><span>{name.charAt(0)}</span><small>{name}</small></span>}
+          />;
+        })}
+      </div> : null}
       <PinEingabe
         laenge={pin.length}
         meldung={message ?? serverMessage}
