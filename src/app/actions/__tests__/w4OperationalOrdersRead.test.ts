@@ -423,11 +423,11 @@ describe("W4 operational order read actions", () => {
       [listSource, "getOrdersBaseDb", "getOperationalOrders"],
       [actionSource, "getOrderCountDb", "getOperationalOrderCount"],
     ] as const) {
-      const importsRuntimeReader = source.statements.some((statement) =>
-        ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly &&
+      const hasStaticReaderImport = source.statements.some((statement) =>
+        ts.isImportDeclaration(statement) &&
         ts.isStringLiteral(statement.moduleSpecifier) &&
         statement.moduleSpecifier.text === "@/lib/server/operationalOrders");
-      expect(importsRuntimeReader).toBe(false);
+      expect(hasStaticReaderImport).toBe(false);
 
       const fn = findFunction(source, functionName);
       const guard = callPositions(source, fn, "resolveOperationalReadAuthorization");
