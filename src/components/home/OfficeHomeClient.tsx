@@ -84,7 +84,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   const model=polled?.base===initialModel?polled.value:initialModel;
   const openOrder = useOverlayStore((state) => state.openOrder);
   const openInvoice = useOverlayStore((state) => state.openInvoice);
-  const overlayOffen = useOverlayStore((state) => state.stack.length > 0);
+  const overlayOffen = useOverlayStore((state) => Boolean(state.stack?.length));
   const { hasArea, loading: permissionsLoading } = usePermissions();
   // SyncProvider refreshes U3 through its canonical Action with a pre-request
   // generation fence. An RSC model must never adopt a newer cache generation.
