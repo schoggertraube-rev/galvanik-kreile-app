@@ -88,7 +88,7 @@
       "visible": false,
       "reachable": true,
       "classification": "PENDING_CONTRACT",
-      "open_reason": "TEMPO-T5 authenticated order list read uses the existing tenant and capability checks. Native route acceptance pending."
+      "open_reason": "TEMPO-T5 authenticated order base list read uses existing tenant and capability checks. Native route acceptance pending."
     },
     {
       "stable_id": "page.root",
@@ -716,6 +716,7 @@
         "getOrderItemExtraWorkReceiptAction",
         "getExtraWorkCatalogReceiptAction",
         "getExtraWorkRateReceiptAction",
+        "getOrdersDb",
         "readDelayedWorkOrdersAction",
         "getOrderRegisterDb",
         "getOrderCountDb",

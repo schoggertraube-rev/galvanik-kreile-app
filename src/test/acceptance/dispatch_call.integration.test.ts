@@ -10,7 +10,7 @@ import {KREILE_TENANT_SLUG} from '@/lib/tenant';
 import {sql,full,withSession,nativeFetch,createFixture} from '../../../e2e/ablauf/replayHarness';
 import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {sendCustomerMailAction} from '@/app/actions/communications.actions';
-import {getOrdersDb} from '@/lib/server/ordersListRead';
+import {getOrdersDb} from '@/app/actions/orders.actions';
 import {completeIntakeTaskAction,createDispatchCallTaskAction,createStorageFinalTaskAction,getIntakeTaskAction,saveIntakeTaskAction} from '@/app/actions/eingang.actions';
 import {readShippingSettingsAction,saveShippingSettingsAction} from '@/app/actions/settings.actions';
 import {emptyDispatchPolicy} from '@/modules/fundament/public';

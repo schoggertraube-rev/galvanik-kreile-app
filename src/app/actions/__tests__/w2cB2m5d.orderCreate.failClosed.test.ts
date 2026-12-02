@@ -11,11 +11,11 @@ describe("W2C-B2M5D order creation quarantine", () => {
     expect(actions).not.toMatch(/\bcreateOrderDb\b/);
     expect(actions).not.toMatch(/\bcreateOrderFromScan\b/);
     const repository = await readFile(path.join(root, "lib/repositories/ordersRepository.ts"), "utf8");
-    expect(repository).toContain('import { fetchOrdersList } from "@/lib/offline/ordersListClient";');
+    expect(repository).toContain('import { getOrdersDb } from "@/app/actions/orders.actions";');
     expect(repository).not.toMatch(/\b(?:create|updateOrder)\s*\(/);
     expect(repository).not.toContain("createOrderDb");
     expect(repository).toContain("async getAll()");
-    expect(repository).toContain("fetchOrdersList()");
+    expect(repository).toContain("getOrdersDb()");
     expect(existsSync(path.join(root, "components/orders/NewOrderForm.tsx"))).toBe(false);
     expect(existsSync(path.join(root, "modules/orders/legacy-ui/NewOrderForm.tsx"))).toBe(false);
     expect(existsSync(path.join(root, "app/scan/page.tsx"))).toBe(false);

@@ -318,7 +318,7 @@ describe("W4 operational order read actions", () => {
     async (role) => {
       const authorization = snapshot(role);
       ports.resolveAuthorization.mockResolvedValueOnce({ ok: true, data: authorization });
-      const { getOrdersDb } = await import("@/lib/server/ordersListRead");
+      const { getOrdersDb } = await import("../orders.actions");
 
       await expect(getOrdersDb()).resolves.toEqual({ ok: true, data: [],serverReadAt:expect.any(String),cacheLoginScope:undefined });
 
@@ -341,7 +341,7 @@ describe("W4 operational order read actions", () => {
   });
 
   it("keeps session, capability, resolver, and query failures neutral and outside the read port", async () => {
-    const { getOrdersDb } = await import("@/lib/server/ordersListRead");
+    const { getOrdersDb } = await import("../orders.actions");
 
     ports.resolveAuthorization.mockResolvedValueOnce({
       ok: false,
@@ -389,7 +389,7 @@ describe("W4 operational order read actions", () => {
   });
 
   it("accepts no tenant argument and ignores an adversarial runtime argument", async () => {
-    const { getOrdersDb } = await import("@/lib/server/ordersListRead");
+    const { getOrdersDb } = await import("../orders.actions");
     const adversarialCall = getOrdersDb as unknown as (
       input: { tenantId: string },
     ) => ReturnType<typeof getOrdersDb>;
@@ -406,31 +406,24 @@ describe("W4 operational order read actions", () => {
     );
   });
 
-  it.each([["?stufe=basis", "getOrdersBaseDb"], ["", "getOrdersDb"]] as const)(
-    "serves the existing authorized result at %s",
-    async (query, reader) => {
-      const { GET } = await import("@/app/api/lesen/auftraege/route");
-      const readers = await import("@/lib/server/ordersListRead");
-      const row = { id: "TEST-order", orderNumber: "TEST-A-1", station: "angenommen" };
-      ports.getOperationalOrders.mockResolvedValue([row]);
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        const result = await readers[reader]();
-        const response = await GET(new Request("http://localhost/api/lesen/auftraege" + query));
-        expect(response.status).toBe(200);
-        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-        expect(response.headers.get("Vary")).toBe("Cookie");
-        expect(await response.text()).toBe(JSON.stringify(result));
-        expect(ports.getOperationalOrders.mock.calls.at(-1)?.[1]).toEqual(query ? { purpose: "today" } : undefined);
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it("keeps list failures private and distinguishes session, rights, and availability", async () => {
+  it("serves the tenant-bound base list with the same response fields", async () => {
     const { GET } = await import("@/app/api/lesen/auftraege/route");
-    const request = new Request("http://localhost/api/lesen/auftraege");
+    ports.resolveAuthorization.mockResolvedValue({ ok: true, data: snapshot() });
+    ports.getOperationalOrders.mockResolvedValue([]);
+    const stored = await GET(new Request("http://localhost/api/lesen/auftraege?stufe=basis"));
+    expect(stored.status).toBe(200);
+    expect(stored.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(stored.headers.get("Vary")).toBe("Cookie");
+    const body = await stored.text();
+    const { serverReadAt } = JSON.parse(body);
+    expect(serverReadAt).toEqual(expect.any(String));
+    expect(body).toBe(JSON.stringify({ ok: true, data: [], serverReadAt }));
+    expect(ports.getOperationalOrders).toHaveBeenCalledWith(snapshot(), { purpose: "today" }, expect.any(Function));
+  });
+
+  it("returns distinct GET statuses for session, permission and availability failures", async () => {
+    const { GET } = await import("@/app/api/lesen/auftraege/route");
+    const request = new Request("http://localhost/api/lesen/auftraege?stufe=basis");
     ports.resolveAuthorization
       .mockResolvedValueOnce({ ok: false, reason: "INVALID_SESSION" })
       .mockResolvedValueOnce({ ok: true, data: { ...snapshot(), permissions: [] } })
@@ -441,26 +434,6 @@ describe("W4 operational order read actions", () => {
       expect(await response.json()).toMatchObject({ ok: false, error });
     }
     expect(ports.getOperationalOrders).not.toHaveBeenCalled();
-  });
-
-  it("aborts the list request when the page is left", async () => {
-    const { fetchOrdersList } = await import("@/lib/offline/ordersListClient");
-    const fetchList = vi.spyOn(globalThis, "fetch").mockImplementation((_url, options) =>
-      new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(new DOMException("TEST navigation", "AbortError")));
-      }),
-    );
-    try {
-      const loading = fetchOrdersList("basis");
-      expect(fetchList).toHaveBeenCalledWith("/api/lesen/auftraege?stufe=basis", {
-        credentials: "same-origin",
-        signal: expect.any(AbortSignal),
-      });
-      window.dispatchEvent(new Event("pagehide"));
-      await expect(loading).rejects.toHaveProperty("name", "AbortError");
-    } finally {
-      fetchList.mockRestore();
-    }
   });
 
   it("source-locks post-guard dynamic loading, one uncached v1 reader, and no repository fallback", async () => {
@@ -475,17 +448,18 @@ describe("W4 operational order read actions", () => {
 
     const actionSource = parseSource("orders.actions.ts", actions);
     const listSource = parseSource("ordersListRead.ts", list);
+    const staticOperationalImports = [...actionSource.statements, ...listSource.statements]
+      .filter(ts.isImportDeclaration)
+      .filter((statement) => ts.isStringLiteral(statement.moduleSpecifier))
+      .map((statement) => (statement.moduleSpecifier as ts.StringLiteral).text)
+      .filter((moduleName) => moduleName === "@/lib/server/operationalOrders");
+    expect(staticOperationalImports).toEqual([]);
+
     for (const [source, functionName, readerName] of [
-      [listSource, "getOrdersDb", "getOperationalOrders"],
+      [actionSource, "getOrdersDb", "getOperationalOrders"],
       [listSource, "getOrdersBaseDb", "getOperationalOrders"],
       [actionSource, "getOrderCountDb", "getOperationalOrderCount"],
     ] as const) {
-      const hasStaticReaderImport = source.statements.some((statement) =>
-        ts.isImportDeclaration(statement) &&
-        ts.isStringLiteral(statement.moduleSpecifier) &&
-        statement.moduleSpecifier.text === "@/lib/server/operationalOrders");
-      expect(hasStaticReaderImport).toBe(false);
-
       const fn = findFunction(source, functionName);
       const guard = callPositions(source, fn, "resolveOperationalReadAuthorization");
       const dynamicBinding = findDynamicImportBinding(source, fn, readerName);
@@ -576,8 +550,8 @@ describe("W4 operational order read actions", () => {
   it("makes repository getAll reject every failure and resolve empty only on explicit success", async () => {
     const repositoryRead = vi.fn();
     vi.resetModules();
-    vi.doMock("@/lib/offline/ordersListClient", () => ({
-      fetchOrdersList: repositoryRead,
+    vi.doMock("@/app/actions/orders.actions", () => ({
+      getOrdersDb: repositoryRead,
     }));
 
     try {
@@ -597,7 +571,7 @@ describe("W4 operational order read actions", () => {
       repositoryRead.mockResolvedValueOnce({ ok: true, data: [] });
       await expect(ordersRepository.getAll()).resolves.toEqual([]);
     } finally {
-      vi.doUnmock("@/lib/offline/ordersListClient");
+      vi.doUnmock("@/app/actions/orders.actions");
       vi.resetModules();
     }
   });

@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {foldedIncludes,foldSearchText,nameSearchAlternative} from '@/lib/domain/searchText';
 import {ORDER_STATION_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
-import type { OrderResponse, OrdersListRead } from "@/lib/server/ordersListRead";
-import { fetchOrdersList } from "@/lib/offline/ordersListClient";
+import { getOrdersDb, type OrderResponse } from "@/app/actions/orders.actions";
+import { fetchOrdersBaseList } from "@/lib/offline/ordersListClient";
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
@@ -202,6 +202,8 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
     let active = true;
     let loadRevision=0;
     const controller = new AbortController();
+    const abortRead = () => controller.abort();
+    window.addEventListener("pagehide", abortRead, { once: true });
     let retryTimer:ReturnType<typeof setTimeout>|null=null;
     let retryAttempt=0;
     const load = async (retry=false) => {
@@ -215,26 +217,23 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
         if(delay!==undefined)retryTimer=setTimeout(()=>{if(active)void load(true);},delay);
       };
       try {
-        const readDevice=async():Promise<OrdersListRead>=>{
+        const readDevice=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
           if(!offlineScope)throw Error('OFFLINE_ORDER_SCOPE_REQUIRED');
           const stored=await readDevicePortResponse(offlineScope,true,{port:'orders.list',objectId:'orders'});
           if(stored.code!=='OK'||stored.value.port!=='orders.list')throw Error('OFFLINE_ORDER_LIST_SOURCE_INCOMPLETE');
           return {...stored.value.response.result,serverReadAt:stored.value.serverReadAt};
         };
         let readFence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
-        const readOnline=async():Promise<OrdersListRead>=>{
+        const readOnline=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
           if (offlineScope) readFence = await captureDeviceReadFence(offlineScope, offline24h);
-          const base=await fetchOrdersList('basis', controller.signal).catch(error => {
-            if (controller.signal.aborted || !readServerReachability()) throw error;
-            return null;
-          });
+          const base=await fetchOrdersBaseList(controller.signal);
           if(!active||revision!==loadRevision)throw Error('ORDER_READ_SUPERSEDED');
-          if(base&&!base.ok&&(base.error==='FORBIDDEN'||base.error==='UNAUTHORIZED'))return base;
-          if(base?.ok){
+          if(!base.ok&&(base.error==='FORBIDDEN'||base.error==='UNAUTHORIZED'))return base;
+          if(base.ok){
             baseReady=true;
             setState(previous=>({kind:'data',orders:base.data.map(toOrderListRow),loadedAt:base.serverReadAt??new Date().toISOString(),source:'online',qualification:retry&&previous.kind==='data'?'unknown':'pending'}));
           }
-          return fetchOrdersList('voll', controller.signal);
+          return getOrdersDb();
         };
         const { value: result, source } = await readDeviceFirst(readOnline, readDevice, !!(offline24h&&offlineScope), saved => {
           if (!active || revision !== loadRevision || baseReady || !saved.ok) return;
@@ -290,7 +289,8 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
     const unsubscribe=subscribeServerReachability(reload);
     return () => {
       active = false;
-      controller.abort();
+      abortRead();
+      window.removeEventListener("pagehide", abortRead);
       if(retryTimer)clearTimeout(retryTimer);
       window.removeEventListener("kreile-sync-orders", reload);
       unsubscribe();

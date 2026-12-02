@@ -8,7 +8,7 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {sql,full,withSession,nativeFetch} from '../../../e2e/ablauf/replayHarness';
 import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {sendCustomerMailAction} from '@/app/actions/communications.actions';
-import {getOrdersDb} from '@/lib/server/ordersListRead';
+import {getOrdersDb} from '@/app/actions/orders.actions';
 it('CI-STABIL finalizes two actual invoice mails concurrently with original receipts and fresh retries',async()=>{
  if(!process.env.DATABASE_URL||process.env.DATABASE_URL!==process.env.H18_EXPECTED_DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1')throw Error('TEST_PARALLEL_FINALIZE_LOOPBACK_REQUIRED');
  const orders=[await readyInvoiceOrder('TEST parallel finalize A'),await readyInvoiceOrder('TEST parallel finalize B')];

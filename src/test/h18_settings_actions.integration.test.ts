@@ -482,7 +482,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
     expect(intake.code).toBe("OK");
     await sql`UPDATE public.orders SET intake_term_status = 'verschoben' WHERE id = ${intake.receipt.orderId}`;
 
-    const {getOrdersDb} = await import("@/lib/server/ordersListRead");
+    const { getOrdersDb } = await import("@/app/actions/orders.actions");
     const listed = await withSession(fixture, () => getOrdersDb());
     expect(listed.ok).toBe(true);
     if (listed.ok) {
@@ -523,7 +523,7 @@ describe("H18 settings Server Actions against the real replay database", () => {
     }));
     if (intake.code !== "OK") throw new Error(`C1A_INTAKE_FAILED:${intake.code}:${intake.message}`);
 
-    const {getOrdersDb} = await import("@/lib/server/ordersListRead");
+    const { getOrdersDb } = await import("@/app/actions/orders.actions");
     const listed = await withSession(fixture, () => getOrdersDb());
     expect(listed.ok).toBe(true);
     if (listed.ok) expect(listed.data).toContainEqual(expect.objectContaining({ id: intake.receipt.orderId }));

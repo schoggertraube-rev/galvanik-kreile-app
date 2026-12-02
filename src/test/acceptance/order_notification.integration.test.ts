@@ -6,8 +6,7 @@ vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {KREILE_TENANT_SLUG} from '@/lib/tenant';
 import {sql,full,withSession,nativeFetch,createFixture} from '../../../e2e/ablauf/replayHarness';
 import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
-import {getLiveOrderCardAction,markOrderInformedByPhoneAction} from '@/app/actions/orders.actions';
-import {getOrdersDb} from '@/lib/server/ordersListRead';
+import {getLiveOrderCardAction,markOrderInformedByPhoneAction,getOrdersDb} from '@/app/actions/orders.actions';
 import {readShippingSettingsAction,saveShippingSettingsAction} from '@/app/actions/settings.actions';
 import {updateCustomerAction} from '@/app/actions/customers.actions';
 import {emptyDispatchPolicy} from '@/modules/fundament/public';
@@ -100,7 +99,7 @@ it('Fertig existing operational consumer reads one notification/release projecti
  const red=await readyInvoiceOrder('Fertig-Rot','pickup'),green=await readyInvoiceOrder('Fertig-Gruen','shipping');
  const operator=await createFixture(['auftraege'],'werkstatt');
  expect(await withSession(operator,()=>markOrderInformedByPhoneAction({orderId:green.orderId,expectedVersion:green.version,clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
- const {getOrdersDb}=await import('@/lib/server/ordersListRead');
+ const {getOrdersDb}=await import('@/app/actions/orders.actions');
  const read=await withSession(operator,()=>getOrdersDb());
  expect(read).toMatchObject({ok:true});if(!read.ok)throw Error('FINISHED_QUEUE_READ');
  const rows=read.data;

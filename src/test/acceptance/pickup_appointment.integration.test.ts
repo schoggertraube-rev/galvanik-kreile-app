@@ -8,7 +8,7 @@ import {sql,full,withSession,createFixture} from '../../../e2e/ablauf/replayHarn
 import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {setOrderPickupAppointmentAction,getLiveOrderCardAction} from '@/app/actions/orders.actions';
 import {recordGoodsOutAction} from '@/app/actions/goodsOut.actions';
-import {getOrdersDb} from '@/lib/server/ordersListRead';
+import {getOrdersDb} from '@/app/actions/orders.actions';
 import {updateCustomerAction} from '@/app/actions/customers.actions';
 import {createDispatchCallTaskAction,getIntakeTaskAction} from '@/app/actions/eingang.actions';
 import {readShippingSettingsAction,saveShippingSettingsAction} from '@/app/actions/settings.actions';
