@@ -532,7 +532,9 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const executable=choice?.haupt&&runCaptureProposal&&getCapture?choice.haupt:null;
   const proposalAction=executable?<div><p>{executable.satz}</p><Button art="primaer" text={executable.knopf} disabled={busy} onClick={()=>void runProposal(executable)}/></div>
     :choice?.frage&&runCaptureProposal&&getCapture?<div><p>{choice.frage.satz}</p>{choice.frage.kandidaten.map(option=><div key={option.vorschlagId}>
-       <Button text={option.kunde} disabled={busy} onClick={()=>void runProposal(option)}/><p>{option.grund}</p></div>)}</div>
+       <Button text={[option.kunde, option.ort].filter(Boolean).join(" · ")} disabled={busy} onClick={()=>void runProposal(option)}/><p>{option.grund}</p></div>)}
+       {!choice.frage.kandidaten.length?<Button art="primaer" text="Kunde suchen" disabled={busy} onClick={()=>void assign()}/>:null}
+     </div>
     :null;
   const showSituation=Boolean(!mode&&!receiving&&capture&&hasCapturedContent&&!showCamera&&!hidePreviousResult&&
     (choice?.haupt||capture.files.some(file=>file.secured===true)||

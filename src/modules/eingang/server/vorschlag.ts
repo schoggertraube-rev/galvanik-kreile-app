@@ -24,7 +24,7 @@ function zuordnung(eingang:Eingang,kunde:CustomerStoredProfile,grund:string,mode
   const eingabe={itemId:eingang.id,version:eingang.version,customerId:kunde.id,mode};
   const vorschlagId=createHash('sha256').update(JSON.stringify([eingang.id,folge.schluessel,eingabe])).digest('hex');
   return {vorschlagId,schluessel:folge.schluessel,befehl:folge.befehl,knopf:folge.knopf,satz:folge.satz(kunde.name),
-    grund,kunde:kunde.name,eingabe};
+    grund,kunde:kunde.name,...(kunde.city?.trim()?{ort:kunde.city.trim()}:{}),eingabe};
 }
 
 function kvVorbereitung(eingang:Eingang,kunde:CustomerStoredProfile) {

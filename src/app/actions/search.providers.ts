@@ -5,16 +5,45 @@ import {hasAuthorizationArea} from "@/lib/auth/authorizationContract";
 import type {AuthorizationSnapshot} from "@/lib/server/authorization";
 import type { ImmutableInvoiceSummary, ReadInvoiceSummariesResult } from "@/lib/server/invoiceRead";
 import type { ListOpenQuotesResult, QuoteReadback } from "@/modules/quotes/public";
+import type { readIntakeSearchRecords } from "@/modules/eingang/server-public";
+import { SEARCH_MAX_HITS_PER_TYPE } from "@/modules/suche/public";
 import type { SearchHit, SearchMatchField, SearchProvider } from "@/modules/suche/public";
 import type { AuxiliarySearchRecords } from "@/lib/server/searchAuxiliaryRead";
 
 type SearchProviderReads = {
+  readIntake?: (query: string) => ReturnType<typeof readIntakeSearchRecords>;
   readQuotes: () => Promise<ListOpenQuotesResult>;
   readInvoices: () => Promise<ReadInvoiceSummariesResult>;
   readAuxiliary: () => Promise<AuxiliarySearchRecords>;
 };
 
 const contains = foldedIncludes;
+
+function intakeHit(row: Awaited<ReturnType<typeof readIntakeSearchRecords>>[number], query: string): SearchHit {
+  const matches = {
+    file: { field: "title", label: "Dateiname", value: row.fileName },
+    subject: { field: "title", label: "Betreff", value: row.subject },
+    sender: { field: "name", label: "Absender", value: row.sender },
+    customer: { field: "customerName", label: "Kunde", value: row.customerName },
+    order: { field: "orderNumber", label: "Auftrag", value: row.orderNumber },
+    content: { field: "note", label: "Beleginhalt", value: query },
+  } as const;
+  const match = matches[row.match];
+  return {
+    type: "INTAKE",
+    id: row.fileId,
+    title: row.subject?.trim() || row.fileName,
+    subtitle: [row.customerName, row.orderNumber].filter(Boolean).join(" · "),
+    status: row.status,
+    matchField: match.field,
+    source: "Belege",
+    matchLabel: match.label,
+    matchValue: match.value ?? query,
+    context: [row.customerName, row.orderNumber, row.fileName].filter(Boolean).join(" · "),
+    href: `/nachrichten#original:${encodeURIComponent(row.fileId)}`,
+    actionLabel: "Original öffnen",
+  };
+}
 
 function quoteHit(quote: QuoteReadback, query: string,canReadMoney:boolean): SearchHit | null {
   const position = quote.positions.find((item) => [item.name, item.material, item.surfaceRequested].some((value) => contains(value, query)));
@@ -76,6 +105,20 @@ function invoiceHit(invoice: ImmutableInvoiceSummary, query: string): SearchHit 
 
 export function buildSearchProviders(authorization: AuthorizationSnapshot, reads: SearchProviderReads): SearchProvider[] {
   const providers: SearchProvider[] = [];
+  const readIntake = reads.readIntake;
+  if (readIntake && hasAuthorizationArea(authorization, "eingang")) {
+    providers.push({
+      id: "intake",
+      label: "Belege",
+      search: async (query) => {
+        const records = await readIntake(query);
+        return {
+          hits: records.map((record) => intakeHit(record, query)),
+          exhaustive: records.length <= SEARCH_MAX_HITS_PER_TYPE,
+        };
+      },
+    });
+  }
   if (authorization.permissions.includes("perm_view_leitstand")) {
     providers.push({
       id: "quotes",

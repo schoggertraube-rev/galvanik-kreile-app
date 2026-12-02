@@ -994,7 +994,8 @@ export function GlobalCreateFlow({ ports }: { ports: GlobalCreatePorts }) {
       return;
     }
     setIntakeChecked(false);setActiveDraft(null);draftOperation.current=null;setOverflowPositions([]);setRemainingRecognizedPositions(0);setContinuation(null);setContinuationIndex(1);setContinuationTotal(1);continuationRequest.current=null;
-    const initial:IntakeComparison={text:sourceCapture?captureRecognitionText(sourceCapture):"",customerId:"",query:"",items:[newIntakePosition()],kind:fromCustomerCard?"auftrag":"",date:"",confirmed:"",term:"",handover:"",payment:"",source:"",note:"",documents:sourceCapture?[sourceCapture.id]:[]};
+    const initialKind = fromCustomerCard || sourceCapture ? "auftrag" : "";
+    const initial:IntakeComparison={text:sourceCapture?captureRecognitionText(sourceCapture):"",customerId:"",query:"",items:[newIntakePosition()],kind:initialKind,date:"",confirmed:"",term:"",handover:"",payment:"",source:"",note:"",documents:sourceCapture?[sourceCapture.id]:[]};
     setDirectItems(initial.items);setDirectWishDate("");setDirectConfirmedDate("");setDirectNote("");setIntakeRecognitionText(initial.text);setLastRecognizedText("");setIntakeRecognitionTracked(true);setRecognitionMarkers([]);setRecognitionConfirmed(false);setIntakeSuggestionState({kind:"idle"});setIntakeTermChoice(null);
     setCaptureInIntake(false);setIntakeSourceCaptures(sourceCapture?[sourceCapture]:[]);
     setDirectCustomerMode("NONE");
@@ -1008,7 +1009,7 @@ export function GlobalCreateFlow({ ports }: { ports: GlobalCreatePorts }) {
     setIntakeClientKey(globalThis.crypto.randomUUID());
     setIntakeHandover("");
     setIntakeHandoverOrigin(null);
-    setIntakeKind(fromCustomerCard ? "auftrag" : "");
+    setIntakeKind(initialKind);
     setIntakePaymentMode("");
     setIntakePaymentOrigin(null);
     setIntakeSource("");
@@ -1392,7 +1393,7 @@ export function GlobalCreateFlow({ ports }: { ports: GlobalCreatePorts }) {
       deny("quote");
       return;
     }
-    if (!prefill) {
+    if (!prefill || prefill.sourceMode === "camera") {
       navigate("choose");
       return;
     }

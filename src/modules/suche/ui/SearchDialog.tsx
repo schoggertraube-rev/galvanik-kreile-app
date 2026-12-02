@@ -66,6 +66,7 @@ function sourceFor(hit: SearchHit): SuchTreffer["quelle"] {
   if (hit.type === "CUSTOMER") return "Kunde";
   if (hit.type === "QUOTE") return "KV";
   if (hit.type === "INVOICE") return "Rechnung";
+  if (hit.type === "INTAKE") return "Dokument";
   if (hit.matchField === "note") return "Notiz";
   return "Dokument";
 }
@@ -133,12 +134,6 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
 
   const runSearch = useCallback(async (term: string) => {
     const sequence = ++requestSequence.current;
-    setState("loading");
-    setHits([]);
-    setMessage("");
-    setCheckedAt(null);
-    setTruncated(false);
-    setCheckedSources([]);
     const showResult = (result: SearchTenantResult) => {
       if (sequence !== requestSequence.current) return;
       const next = stateForResult(result);
@@ -167,15 +162,14 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     setQuery(value);
     clearPending();
     const term = value.trim();
-    if (term.length < SEARCH_MIN_QUERY_LENGTH) {
-      setState("idle");
-      setHits([]);
-      setMessage("");
-      setCheckedAt(null);
-      setTruncated(false);
-      setCheckedSources([]);
-      return;
-    }
+    const ready = term.length >= SEARCH_MIN_QUERY_LENGTH;
+    setState(ready ? "loading" : "idle");
+    setHits([]);
+    setMessage("");
+    setCheckedAt(null);
+    setTruncated(false);
+    setCheckedSources([]);
+    if (!ready) return;
     debounceRef.current = setTimeout(() => void runSearch(term), debounceMs);
   }, [clearPending, debounceMs, runSearch]);
 

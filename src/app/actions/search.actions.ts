@@ -7,11 +7,13 @@ import { searchOrderIntakeCustomers } from "@/lib/server/orderIntakeRead";
 import { readTenantOperationalOrders } from "@/lib/server/orderStationRead";
 import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
 import {
+  SEARCH_MAX_HITS_PER_TYPE,
   normalizeSearchQuery,
   customerMatchField,
   searchTenant,
   type SearchTenantResult,
 } from "@/modules/suche/public";
+import { readIntakeSearchRecords } from "@/modules/eingang/server-public";
 import { listOpenQuotesCommand, type QuoteCommandContext } from "@/modules/quotes/server-public";
 import {readInvoiceVat} from "@/modules/accounting/server-public";
 import { readInvoiceSummaries } from "@/lib/server/invoiceRead";
@@ -82,6 +84,7 @@ export async function searchTenantAction(query: string): Promise<SearchTenantRes
       }
     },
     providers: buildSearchProviders(authorization.data, {
+      readIntake: (term) => readIntakeSearchRecords(authorization.data, term, SEARCH_MAX_HITS_PER_TYPE + 1),
       readQuotes: () => listOpenQuotesCommand({
         tenantId: authorization.data.tenantId,
         userId: authorization.data.userId,
