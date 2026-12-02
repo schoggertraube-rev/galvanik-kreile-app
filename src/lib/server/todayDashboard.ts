@@ -108,6 +108,7 @@ export type TodayDashboard = {
   layout: TodayLayoutItem[];
   defaultLayout: TodayLayoutItem[];
   allowedFields: readonly TodayVisibleField[];
+  anordnenErlaubt?: boolean;
   delegationTargets: Array<{ userId: string; displayName: string }>;
   outlookMessage: string | null;
 };
@@ -713,6 +714,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
     layout,
     defaultLayout: suggestedLayout,
     allowedFields: DEFAULT_FIELDS.filter((field) => allowed.has(field)),
+    anordnenErlaubt: auth.packageSwitches?.tag_anordnen === true && layout.length >= 3,
     delegationTargets: support.delegationTargets.map((target) => ({ userId: target.id, displayName: target.full_name })),
     outlookMessage: !graphAllowed || graph.code === "OK" ? null : graph.message,
   };
