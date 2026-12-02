@@ -36,7 +36,7 @@ describe('Vorgangsakte', () => {
     leser.auftrag.mockResolvedValue({ code: 'OK' });
     leser.execute.mockResolvedValue([{ id: 'TEST-EREIGNIS', zeit: '2026-12-01T09:00:00Z', art: 'ORDER_INTAKE_CREATED_V1',
       login: null, name: null, grund: null, betrag: null }]);
-    await expect(leseObjektVerlauf(auth, { typ: 'auftrag', id }, vi.fn())).resolves.toMatchObject({
+    await expect(leseObjektVerlauf(auth, { typ: 'auftrag', id }, { eingang: vi.fn(), kv: vi.fn(), kunde: vi.fn() })).resolves.toMatchObject({
       code: 'OK', zeilen: [{ id: 'TEST-EREIGNIS', akteur: 'App', text: 'Auftrag angelegt' }],
     });
   });

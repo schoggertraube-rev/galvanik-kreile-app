@@ -334,6 +334,23 @@ export async function readInvoiceSummaries(
   }
 }
 
+export async function readInvoiceSummary(authorization: AuthorizationSnapshot, invoiceId: string) {
+  if (!UUID_PATTERN.test(invoiceId)) return { code: "VALIDATION_ERROR" as const };
+  if (!canReadInvoices(authorization)) return { code: "FORBIDDEN" as const };
+  try {
+    const rows = await withPrivilegedTenantTransaction(authorization, tx => tx.execute<SummaryRow>(sql`
+      SELECT * FROM private.v_invoice_summary_v1
+      WHERE tenant_id = ${authorization.tenantId} AND id = ${invoiceId}::uuid
+      LIMIT 2
+    `));
+    if (rows.length > 1) throw Error('INVOICE_SUMMARY_AMBIGUOUS');
+    if (!rows[0]) return { code: "NOT_FOUND" as const };
+    return { code: "OK" as const, data: mapSummary(rows[0], authorization, requireVat(undefined)) };
+  } catch {
+    return { code: "UNAVAILABLE" as const };
+  }
+}
+
 /** Returns exact persisted PDF bytes; no document is regenerated on read. */
 export async function readInvoicePdf(
   authorization: AuthorizationSnapshot,

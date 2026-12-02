@@ -47,7 +47,37 @@ export const ACTOR_COPY={
  responsible:(name:string)=>'Zuständig: '+name,unassigned:'Noch niemand zuständig',
  missing:'Für diesen Auftrag fehlt ein belegtes Anlageereignis.',unknownLogin:'Loginname nicht mehr verfügbar',
  take:'Übernehmen',mine:'Deins',saving:'Deine Zuständigkeit wird gespeichert.',taken:'Du hast den Auftrag übernommen.',failed:'Du hast den Auftrag noch nicht übernommen. Tippe noch einmal auf Übernehmen.',
- action:(type:string,kind:'order'|'quote'|'complaint'='order')=>type==='rechnung.erfassen'?'Rechnung erfasst':type==='rechnung.unklar'?'Rechnung zur Klärung abgelegt':type==='rechnung.status'?'Rechnung geändert':type==='rechnung.klaeren'?'Rechnung geklärt':type==='INTAKE:angelegt'?'Eingang angelegt':type==='INTAKE:original_gespeichert'?'Original gesichert':type==='INTAKE:zugeordnet'?'Kunde zugeordnet':type==='INTAKE:umgehaengt'?'Zuordnung geändert':type.startsWith('INTAKE:')?'Eingang bearbeitet':type==='QUOTE_LIFECYCLE_V04:accept'?'Zusage übernommen':type==='QUOTE_LIFECYCLE_V04:sent'?'KV gesendet':type==='QUOTE_LIFECYCLE_V04:extend'?'Gültigkeit verlängert':type==='QUOTE_CREATED_V1'?'KV angelegt':type==='COMPLAINT_CHANGED_V1:aufnehmen'?'Reklamation aufgenommen':type==='COMPLAINT_CHANGED_V1:entscheiden'?'Reklamation entschieden':type==='ORDER_TASK_ASSIGNED_V1'?'Zuständigkeit übernommen':type==='ORDER_INTAKE_CREATED_V1'?'Auftrag angelegt':type==='ORDER_PROMISED_DUE_DATE_CHANGED_V1'?'Termin geändert':type==='PAYMENT_MODE_SET_V1'?'Zahlungsmodus geändert':type==='PAYMENT_CONFIRMED_V1'?'Zahlung erfasst':type.includes('PICKED_UP')?'Ware ausgegeben':type.includes('FROZEN')?'Fertig gemeldet':kind==='quote'?'KV geändert':kind==='complaint'?'Reklamation geändert':'Auftrag geändert',
+ action:(type:string,kind:'order'|'quote'|'complaint'|'customer'|'invoice'='order')=>{
+  if(type==='rechnung.erfassen')return 'Rechnung erfasst';
+  if(type==='rechnung.unklar')return 'Rechnung zur Klärung abgelegt';
+  if(type==='rechnung.status')return 'Rechnung geändert';
+  if(type==='rechnung.klaeren')return 'Rechnung geklärt';
+  if(type==='INTAKE:angelegt')return 'Eingang angelegt';
+  if(type==='INTAKE:original_gespeichert')return 'Original gesichert';
+  if(type==='INTAKE:zugeordnet')return 'Kunde zugeordnet';
+  if(type==='INTAKE:umgehaengt')return 'Zuordnung geändert';
+  if(type.startsWith('INTAKE:'))return 'Eingang bearbeitet';
+  if(type==='QUOTE_LIFECYCLE_V04:accept')return 'Zusage übernommen';
+  if(type==='QUOTE_LIFECYCLE_V04:sent')return 'KV gesendet';
+  if(type==='QUOTE_LIFECYCLE_V04:extend')return 'Gültigkeit verlängert';
+  if(type==='QUOTE_CREATED_V1')return 'KV angelegt';
+  if(kind==='quote'&&type==='COMMUNICATION_DOCUMENT_SENT_V1')return 'KV gesendet';
+  if(kind==='quote'&&type==='COMMUNICATION_DOCUMENT_PREPARED_V1')return 'KV zum Versand vorbereitet';
+  if(type==='COMPLAINT_CHANGED_V1:aufnehmen')return 'Reklamation aufgenommen';
+  if(type==='COMPLAINT_CHANGED_V1:entscheiden')return 'Reklamation entschieden';
+  if(type==='ORDER_TASK_ASSIGNED_V1')return 'Zuständigkeit übernommen';
+  if(type==='ORDER_INTAKE_CREATED_V1')return 'Auftrag angelegt';
+  if(type==='ORDER_PROMISED_DUE_DATE_CHANGED_V1')return 'Termin geändert';
+  if(type==='PAYMENT_MODE_SET_V1')return 'Zahlungsmodus geändert';
+  if(type==='PAYMENT_CONFIRMED_V1')return 'Zahlung erfasst';
+  if(type.includes('PICKED_UP'))return 'Ware ausgegeben';
+  if(type.includes('FROZEN'))return 'Fertig gemeldet';
+  if(kind==='quote')return 'KV geändert';
+  if(kind==='complaint')return 'Reklamation geändert';
+  if(kind==='customer')return type==='CUSTOMER_CREATED_V1'?'Kunde angelegt':type==='CUSTOMER_UPDATED_V1'?'Kundendaten geändert':'Kunde geändert';
+  if(kind==='invoice')return type==='INVOICE_CREATED_V1'?'Rechnung erstellt':type==='INVOICE_CANCELLED_V1'?'Rechnung storniert':'Rechnung geändert';
+  return 'Auftrag geändert';
+ },
  mail:(sender:string)=>'Mail von '+sender,
 };
 export const MAIL_RESEND_COPY={

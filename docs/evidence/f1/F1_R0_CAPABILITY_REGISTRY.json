@@ -8,11 +8,11 @@
   "summary": {
     "page_routes": 15,
     "api_routes": 11,
-    "server_action_groups": 47,
+    "server_action_groups": 46,
     "kpi_definitions": 0,
     "provider_connections": 9,
     "nav_links_without_page": 3,
-    "total": 85
+    "total": 84
   },
   "f1_1_evidence": {
     "mission": "F1.1_DIGITALER_WARENEINGANG",
@@ -824,20 +824,6 @@
       "open_reason": "Start/today page actions. Supabase-connected, no independent E2E evidence.",
       "visible": false,
       "reachable": true
-    },
-    {
-      "stable_id": "server-actions.timeline",
-      "kind": "SERVER_ACTION_GROUP",
-      "entry_point": "src/app/actions/timeline.actions.ts",
-      "exported_functions": [
-        "getGlobalTimelineDb",
-        "getTimelineForCustomerDb",
-        "getTimelineForOrderDb"
-      ],
-      "classification": "PENDING_CONTRACT",
-      "open_reason": "Timeline read actions. Supabase-connected, no independent E2E evidence.",
-      "visible": false,
-      "reachable": false
     },
     {
       "stable_id": "server-actions.tracking",
