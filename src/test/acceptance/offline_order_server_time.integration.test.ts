@@ -6,7 +6,8 @@ const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {sql,full,withSession,createFixture} from '../../../e2e/ablauf/replayHarness';
 import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixture';
-import {getOrdersDb,getOrderRegisterDb,transitionWareneingangToGalvanikAction} from '@/app/actions/orders.actions';
+import {getOrderRegisterDb,transitionWareneingangToGalvanikAction} from '@/app/actions/orders.actions';
+import {getOrdersDb} from '@/lib/server/ordersListRead';
 
 it('reads the persisted server event time through the canonical order list, including fresh retries',async()=>{
  const customerId=await customerFixture('S06 server change time');

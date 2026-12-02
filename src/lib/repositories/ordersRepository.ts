@@ -1,4 +1,4 @@
-import { getOrdersDb } from "@/app/actions/orders.actions";
+import { fetchOrdersList } from "@/lib/offline/ordersListClient";
 
 export type Order = {
   id: string;
@@ -29,7 +29,7 @@ export type Order = {
 
 export const ordersRepository = {
   async getAll(): Promise<Order[]> {
-    const result = await getOrdersDb();
+    const result = await fetchOrdersList();
     if (!result.ok) {
       throw new Error(`${result.error}: ${result.message}`);
     }

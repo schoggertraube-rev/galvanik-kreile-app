@@ -3,6 +3,7 @@ import {reportProtocolClientError} from '@/modules/logging/public';
 import {scheduleIdleRead} from '@/lib/client/scheduleIdleRead';
 
 import {fetchCustomersList} from './customersListClient';
+import {fetchOrdersList} from './ordersListClient';
 import {refreshDeviceStand} from './collectDeviceStand';
 import {fetchDeviceToday} from './refreshDeviceToday';
 import {readDeviceStandResponse} from './devicePortRead';
@@ -49,7 +50,7 @@ const outboxListeners = new Set<() => void>();
 // Load the existing Server Action references only when their port is used.
 // Rendering a client provider must not evaluate an unused server bootstrap.
 const deviceStandPorts={
-  orders:{list:async()=>(await import('@/app/actions/orders.actions')).getOrdersDb(),read:async(id:string)=>(await import('@/app/actions/orders.actions')).getLiveOrderCardAction({orderId:id})},
+  orders:{list:()=>fetchOrdersList(),read:async(id:string)=>(await import('@/app/actions/orders.actions')).getLiveOrderCardAction({orderId:id})},
   customers:{list:()=>fetchCustomersList(),read:async(id:string)=>(await import('@/app/actions/customers.actions')).getCustomerSummaryAction({customerId:id})},
   quotes:{list:async()=>(await import('@/app/actions/quotes.actions')).listOpenQuotesAction({purpose:'device'}),read:async(id:string)=>(await import('@/app/actions/quotes.actions')).readQuoteAction({quoteId:id,purpose:'operations'})},
   messages:{read:async()=>(await import('@/app/actions/eingang.actions')).getIntakeMessagesAction({purpose:'device'})},

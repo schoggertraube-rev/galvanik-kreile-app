@@ -4,16 +4,11 @@ import { withPageReadPhase } from '@/db/readBudget';
 import { readCacheLoginScope } from '@/lib/server/authBootstrap';
 import type { ActionResult } from '@/lib/server/authHelper';
 import { resolveAuthorization, type AuthorizationSnapshot } from '@/lib/server/authorization';
-import type { TerminEinstellungenLeser } from '@/lib/server/orderStationRead';
+import { readBetriebsruheInTransaction, readShippingSettings } from '@/modules/fundament/server-public';
 import type { OperationalOrder } from '@/lib/types/operationalOrder';
 
 export type OrderResponse = OperationalOrder & { cardReadErrorCode?: string | null };
-type DispatchRow = Omit<NonNullable<OperationalOrder['finishedDispatch']>, 'state' | 'rank'> & {
-  orderId: string;
-  unavailable?: boolean;
-};
-type ReadFinishedDispatch = (auth: AuthorizationSnapshot, orders: OperationalOrder[]) =>
-  Promise<{ code: 'OK'; rows: DispatchRow[] } | { code: 'FORBIDDEN' | 'UNAVAILABLE' }>;
+export type OrdersListRead = ActionResult<OrderResponse[]> & { serverReadAt?: string; cacheLoginScope?: string };
 
 export async function resolveOperationalReadAuthorization(): Promise<ActionResult<AuthorizationSnapshot>> {
   let authorization;
@@ -53,7 +48,27 @@ export async function resolveOperationalReadAuthorization(): Promise<ActionResul
   return { ok: true, data: authorization.data };
 }
 
-export async function getOrdersDb(readBetriebsruheInTransaction: TerminEinstellungenLeser, readFinishedDispatch: ReadFinishedDispatch): Promise<ActionResult<OrderResponse[]> & {serverReadAt?:string;cacheLoginScope?:string}> {
+async function readFinishedDispatch(auth: AuthorizationSnapshot, orders: OperationalOrder[]) {
+  const settings=await readShippingSettings({tenantId:auth.tenantId,actorId:auth.userId,canRead:true});
+  if(settings.code==='UNAVAILABLE')return {code:'UNAVAILABLE' as const};
+  const {readFinishedDispatchQueue}=await import('@/modules/orders/server-public');
+  const {readCustomerProfiles}=await import('@/modules/customers/server-public');
+  const {withPrivilegedTenantTransaction}=await import('@/lib/server/privilegedDb');
+  const customerIds=[...new Set(orders.filter(order=>order.station==='fertig').map(order=>order.customerId))];
+  let profiles:Awaited<ReturnType<typeof readCustomerProfiles>>|null=null;
+  try{profiles=await withPrivilegedTenantTransaction(auth,tx=>readCustomerProfiles(tx,auth.tenantId,customerIds));}
+  catch(error){console.error('[DISPATCH_CUSTOMER_MAIL_READ_FAILED]',error instanceof Error?error.name:'UnknownError');}
+  return readFinishedDispatchQueue(auth,orders,settings.code==='OK'?settings.settings.dispatchPolicy??null:null,{
+   readHasMail:async id=>{const customer=profiles?.get(id);if(!customer)throw Error('DISPATCH_CUSTOMER_NOT_FOUND');return !!customer.email?.trim();},
+   readBilledWork:async(tx,tenantId,orderIds)=>{
+    const {leseBerechneteMehrarbeitInTransaction}=await import('@/lib/server/commands/immutableInvoiceCommand');
+    const {readInvoiceVat}=await import('@/modules/accounting/server-public');
+    return leseBerechneteMehrarbeitInTransaction(tx,tenantId,orderIds,readInvoiceVat);
+   },
+  });
+}
+
+export async function getOrdersDb(): Promise<OrdersListRead> {
   noStore();
   const authorization = await resolveOperationalReadAuthorization();
   if (!authorization.ok) return authorization.error==='FORBIDDEN'||authorization.error==='UNAUTHORIZED'?{...authorization,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:authorization;
@@ -94,7 +109,7 @@ export async function getOrdersDb(readBetriebsruheInTransaction: TerminEinstellu
 }
 
 /** The first list paint uses the same tenant-bound source as the full card read. */
-export async function getOrdersBaseDb(readBetriebsruheInTransaction: TerminEinstellungenLeser): Promise<ActionResult<OrderResponse[]> & {serverReadAt?:string;cacheLoginScope?:string}> {
+export async function getOrdersBaseDb(): Promise<OrdersListRead> {
   noStore();
   const authorization=await resolveOperationalReadAuthorization();
   if(!authorization.ok)return authorization.error==='FORBIDDEN'||authorization.error==='UNAUTHORIZED'?{...authorization,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:authorization;

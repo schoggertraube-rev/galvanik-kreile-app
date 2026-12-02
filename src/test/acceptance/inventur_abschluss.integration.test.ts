@@ -8,7 +8,7 @@ vi.mock("@/lib/tenant", () => ({ KREILE_TENANT_SLUG: mandant }));
 import { createFixture, sql, withSession } from "../../../e2e/ablauf/replayHarness";
 import { customerFixture, intakeOrderFixture } from "../../../e2e/ablauf/orderFixture";
 import { bucheLagerAction, leseLagerBestandAction } from "@/app/actions/lager.actions";
-import { getOrdersDb } from "@/app/actions/orders.actions";
+import {getOrdersDb} from "@/lib/server/ordersListRead";
 import {
   leseLagerInventurOriginalAction,
   leseLagerInventurVergleichAction,

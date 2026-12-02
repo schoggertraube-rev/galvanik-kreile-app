@@ -7,12 +7,15 @@ const ports = vi.hoisted(() => ({
   getOrdersBaseDb: vi.fn(),
   getOrdersDb: vi.fn(),
   openOrder: vi.fn(),
+  refreshPermissions: vi.fn(),
 }));
 
-vi.mock("@/app/actions/orders.actions", () => ({ getOrdersBaseDb: ports.getOrdersBaseDb,getOrdersDb: ports.getOrdersDb }));
+vi.mock("@/lib/offline/ordersListClient", () => ({
+  fetchOrdersList: vi.fn((stage: string) => stage === "basis" ? ports.getOrdersBaseDb() : ports.getOrdersDb()),
+}));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: vi.fn() }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
-  usePermissions: () => ({ hasPermission: () => false, loading: false }),
+  usePermissions: () => ({ hasPermission: () => false, loading: false, refreshPermissions: ports.refreshPermissions }),
 }));
 vi.mock("@/lib/overlayStore", () => ({
   useOverlayStore: (selector: (state: { openOrder: typeof ports.openOrder }) => unknown) =>
@@ -86,6 +89,15 @@ describe("W4 orders read states", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
+  it.each(["UNAUTHORIZED", "FORBIDDEN"] as const)("keeps %s out of the list and follows the session flow only for 401", async (error) => {
+    ports.getOrdersBaseDb.mockResolvedValue({ ok: false, error, message: "TEST kein Zugriff" });
+    render(<OrdersPage />);
+    expect(await screen.findByText("TEST kein Zugriff")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("TEST kein Zugriff");
+    expect(ports.getOrdersDb).not.toHaveBeenCalled();
+    expect(ports.refreshPermissions).toHaveBeenCalledTimes(error === "UNAUTHORIZED" ? 1 : 0);
+  });
+
   it("renders loaded data and labels a filter miss without denying the underlying orders", async () => {
     ports.getOrdersDb.mockResolvedValue({ ok: true, data: [order()] });
     render(<OrdersPage />);
@@ -107,6 +119,37 @@ describe("W4 orders read states", () => {
     fireEvent.click(await screen.findByRole("button", { name: /A-100/ }));
 
     expect(ports.openOrder).toHaveBeenCalledWith("order-42");
+  });
+
+  it("starts opening the card while the device list GET is still in flight", async () => {
+    const endpoint = "@/lib/offline/ordersListClient";
+    const { fetchOrdersList } = await vi.importActual<typeof import("@/lib/offline/ordersListClient")>(endpoint);
+    const { fetchOrdersList: mockedRead } = await import("@/lib/offline/ordersListClient");
+    const list = { ok: true, data: [order("TEST-order-42")] };
+    let finishDeviceRead!: () => void;
+    const pending = new Promise<Response>(resolve => {
+      finishDeviceRead = () => resolve(Response.json(list));
+    });
+    const network = vi.fn()
+      .mockReturnValueOnce(pending)
+      .mockImplementation(async () => Response.json(list));
+    vi.stubGlobal("fetch", network);
+    const deviceRead = fetchOrdersList();
+    try {
+      vi.mocked(mockedRead).mockImplementationOnce(fetchOrdersList).mockImplementationOnce(fetchOrdersList);
+      render(<OrdersPage />);
+      fireEvent.click(await screen.findByRole("button", { name: /A-100/ }));
+      expect(ports.openOrder).toHaveBeenCalledWith("TEST-order-42");
+      expect(network.mock.calls.map(([url, request]) => [url, request.method ?? "GET"])).toEqual([
+        ["/api/lesen/auftraege", "GET"],
+        ["/api/lesen/auftraege?stufe=basis", "GET"],
+        ["/api/lesen/auftraege", "GET"],
+      ]);
+    } finally {
+      finishDeviceRead();
+      await deviceRead;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("clears stale values when a sync reload returns non-ok", async () => {

@@ -48,7 +48,7 @@ it.each(['E1','E2','E4'] as const)('K10 saves a real Outlook reply before reacti
  const {emptyDispatchPolicy}=await import('@/modules/fundament/public');
  const settings=await withSession(full,()=>readShippingSettingsAction());if(settings.code!=='OK')throw Error('K10_SETTINGS');
  expect(await withSession(full,()=>saveShippingSettingsAction({service:settings.settings.service,numberPattern:settings.settings.numberPattern,numberHint:settings.settings.numberHint,trackingUrl:settings.settings.trackingUrl,expectedUpdatedAt:settings.settings.updatedAt,dispatchPolicy:{...emptyDispatchPolicy(),reminderDays:0,secondReminderDays:0,callAfterDays:0,storageAfterDays:0,finalStageAfterLetterDays:4,holdMinutes:0}}))).toMatchObject({code:'OK'});
- const {getOrdersDb}=await import('@/app/actions/orders.actions');
+ const {getOrdersDb}=await import('@/lib/server/ordersListRead');
  const {confirmPaymentAction}=await import('@/app/actions/payments.actions');
  expect(await withSession(full,()=>confirmPaymentAction({invoiceId:order.invoice.invoiceId,amount:order.invoice.grossAmountCents,method:'bar',expectedVersion:0,clientEventId:randomUUID()}))).toMatchObject({code:'OK'});
  const reminderOperator=await createFixture(['mails','auftraege'],'buero');
@@ -116,7 +116,7 @@ it('E06 one actual invoice mail includes the ready cohort and original PDFs, pre
  const settings=await withSession(full,()=>readShippingSettingsAction());if(settings.code!=='OK')throw Error('COHORT_SETTINGS');
  const {emptyDispatchPolicy}=await import('@/modules/fundament/public');
  expect(await withSession(full,()=>saveShippingSettingsAction({service:settings.settings.service,numberPattern:settings.settings.numberPattern,numberHint:settings.settings.numberHint,trackingUrl:settings.settings.trackingUrl,expectedUpdatedAt:settings.settings.updatedAt,dispatchPolicy:{...emptyDispatchPolicy(),reminderDays:0}}))).toMatchObject({code:'OK'});
- const {getOrdersDb}=await import('@/app/actions/orders.actions');
+ const {getOrdersDb}=await import('@/lib/server/ordersListRead');
  const queue=await withSession(full,()=>getOrdersDb());if(!queue.ok)throw Error('COHORT_QUEUE');
  const group=queue.data.find(row=>row.id===first.orderId)?.finishedDispatch?.reminder;
  expect(group).toMatchObject({...dispatchFollowupBoundary(original.recordedAt,0,clock.databaseNow),oldestNoticeAt:original.recordedAt,automaticSend:false,requiresResponseCheck:false,responseState:'NONE',needsNotice:[third.orderId]});

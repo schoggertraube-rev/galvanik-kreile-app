@@ -171,7 +171,7 @@ export async function completeIntakeTaskAction(input:unknown){
  if(input&&typeof input==='object'&&'callResult'in input){
   const auth=await resolveAuthorization();if(!auth.ok)return {code:'UNAUTHENTICATED' as const,message:DISPATCH_CALL_COPY.session};
   if(!hasAuthorizationArea(auth.data,'auftraege'))return {code:'FORBIDDEN' as const,message:DISPATCH_CALL_COPY.forbidden};
-  const {getOrdersDb}=await import('@/app/actions/orders.actions');const orders=await getOrdersDb();
+  const {getOrdersDb}=await import('@/lib/server/ordersListRead');const orders=await getOrdersDb();
   if(!orders.ok)return {code:'UNAVAILABLE' as const,message:DISPATCH_CALL_COPY.unavailable};
   const taskId='taskId' in input?input.taskId:null;
   const answered=orders.data.filter(order=>['STOPPED','PAUSED','APPOINTMENT_EXPIRED'].includes(order.finishedDispatch?.reminder?.state??'')||['CALL_NOT_REACHED'].includes(order.finishedDispatch?.reminder?.state??'')&&!!order.finishedDispatch?.reminder?.callTaskId&&order.finishedDispatch.reminder.callTaskId!==taskId).map(order=>({id:order.id,version:order.version}));
@@ -187,7 +187,7 @@ export async function createDispatchCallTaskAction(input:{customerId:string;hand
  if(!hasAuthorizationArea(auth.data,'mails')||!hasAuthorizationArea(auth.data,'auftraege'))return {code:'FORBIDDEN' as const,message:DISPATCH_CALL_COPY.forbidden};
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).sort().join(',')!=='clientKey,customerId,dueDate,handover'||typeof input.customerId!=='string'||!input.customerId.trim()||input.customerId.length>128||!['pickup','shipping'].includes(input.handover)||typeof input.dueDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)||typeof input.clientKey!=='string'||!/^[a-f\d]{8}-[a-f\d]{4}-[1-5][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(input.clientKey))return {code:'VALIDATION_ERROR' as const,message:DISPATCH_CALL_COPY.invalid};
  const receipt=await readCompletedDispatchCallReceipt(auth.data,input);if(receipt.code!=='NOT_FOUND')return receipt;
- const {getOrdersDb}=await import('@/app/actions/orders.actions');const orders=await getOrdersDb();if(!orders.ok)return {code:'UNAVAILABLE' as const,message:DISPATCH_CALL_COPY.unavailable};
+ const {getOrdersDb}=await import('@/lib/server/ordersListRead');const orders=await getOrdersDb();if(!orders.ok)return {code:'UNAVAILABLE' as const,message:DISPATCH_CALL_COPY.unavailable};
  const candidates=orders.data.filter(order=>order.customerId===input.customerId&&order.station==='fertig'&&order.finishedDispatch?.handover===input.handover);
  const plan=candidates.find(order=>order.finishedDispatch?.reminder?.clientKey===input.clientKey)?.finishedDispatch?.reminder;
  if(!plan)return {code:'CONFLICT' as const,message:DISPATCH_CALL_COPY.changed};
@@ -202,7 +202,7 @@ export async function createStorageFinalTaskAction(input:{customerId:string;hand
  if(!hasAuthorizationArea(auth.data,'mails')||!hasAuthorizationArea(auth.data,'auftraege'))return {code:'FORBIDDEN' as const,message:DISPATCH_CALL_COPY.forbidden};
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).sort().join(',')!=='clientKey,customerId,handover'||typeof input.customerId!=='string'||!input.customerId.trim()||input.customerId.length>128||!['pickup','shipping'].includes(input.handover)||typeof input.clientKey!=='string'||!/^[a-f\d]{8}-[a-f\d]{4}-[1-5][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(input.clientKey))return {code:'VALIDATION_ERROR' as const,message:DISPATCH_CALL_COPY.invalid};
  const prior=await readStorageFinalTaskReceipt(auth.data,input);if(prior.code!=='NOT_FOUND')return prior;
- const [{getOrdersDb},{readShippingSettings}]=await Promise.all([import('@/app/actions/orders.actions'),import('@/modules/fundament/server-public')]);
+ const [{getOrdersDb},{readShippingSettings}]=await Promise.all([import('@/lib/server/ordersListRead'),import('@/modules/fundament/server-public')]);
  const [orders,settings]=await Promise.all([getOrdersDb(),readShippingSettings({tenantId:auth.data.tenantId,actorId:auth.data.userId,canRead:true})]);
  if(!orders.ok||settings.code!=='OK')return {code:'UNAVAILABLE' as const,message:DISPATCH_CALL_COPY.unavailable};
  const candidates=orders.data.filter(order=>order.customerId===input.customerId&&order.station==='fertig'&&order.finishedDispatch?.handover===input.handover);

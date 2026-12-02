@@ -139,7 +139,7 @@ import {readLoggingSettings,readPageReadSettings,readCompanyLetterSettings,readB
 import {canTransportInvoiceDocument} from '@/lib/server/authorization';
 import {canReadOrderPaymentCredit} from '@/lib/server/paymentSummaryRead';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
-import { getOrdersBaseDb as readOrdersBaseList, getOrdersDb as readOrdersList, resolveOperationalReadAuthorization } from '@/lib/server/ordersListRead';
+import { resolveOperationalReadAuthorization } from '@/lib/server/ordersListRead';
 
 async function readAuthorizedCompanyLetter(auth:AuthorizationSnapshot){
  if(!canTransportInvoiceDocument(auth))return {code:'FORBIDDEN' as const};
@@ -853,36 +853,6 @@ export async function getFixedStationOrdersAction(station: "angenommen" | "galva
       return { ok: false, error: "QUERY_ERROR", message: "Stationsliste konnte nicht sicher geladen werden." };
     }
   }, readLoggingSettings);
-}
-
-async function readFinishedDispatch(auth: AuthorizationSnapshot, orders: OperationalOrder[]) {
-  const [{readFinishedDispatchQueue},{readShippingSettings}]=await Promise.all([import('@/modules/orders/server-public'),import('@/modules/fundament/server-public')]);
-  const settings=await readShippingSettings({tenantId:auth.tenantId,actorId:auth.userId,canRead:true});
-  if(settings.code==='UNAVAILABLE')return {code:'UNAVAILABLE' as const};
-  const [{readCustomerProfiles},{withPrivilegedTenantTransaction}]=await Promise.all([import('@/modules/customers/server-public'),import('@/lib/server/privilegedDb')]);
-  const customerIds=[...new Set(orders.filter(order=>order.station==='fertig').map(order=>order.customerId))];
-  let profiles:Awaited<ReturnType<typeof readCustomerProfiles>>|null=null;
-  try{profiles=await withPrivilegedTenantTransaction(auth,tx=>readCustomerProfiles(tx,auth.tenantId,customerIds));}
-  catch(error){console.error('[DISPATCH_CUSTOMER_MAIL_READ_FAILED]',error instanceof Error?error.name:'UnknownError');}
-  return readFinishedDispatchQueue(auth,orders,settings.code==='OK'?settings.settings.dispatchPolicy??null:null,{
-   readHasMail:async id=>{const customer=profiles?.get(id);if(!customer)throw Error('DISPATCH_CUSTOMER_NOT_FOUND');return !!customer.email?.trim();},
-   readBilledWork:async(tx,tenantId,orderIds)=>{
-    const [{leseBerechneteMehrarbeitInTransaction},{readInvoiceVat}]=await Promise.all([
-     import('@/lib/server/commands/immutableInvoiceCommand'),import('@/modules/accounting/server-public'),
-    ]);
-    return leseBerechneteMehrarbeitInTransaction(tx,tenantId,orderIds,readInvoiceVat);
-   },
-  });
-}
-
-export async function getOrdersDb() {
-  return observeAction('getOrdersDb', subjectForAction('getOrdersDb', undefined),
-    () => readOrdersList(readBetriebsruheInTransaction, readFinishedDispatch), readLoggingSettings);
-}
-
-export async function getOrdersBaseDb() {
-  return observeAction('getOrdersBaseDb', subjectForAction('getOrdersDb', undefined),
-    () => readOrdersBaseList(readBetriebsruheInTransaction), readLoggingSettings);
 }
 
 export async function readDelayedWorkOrdersAction() {

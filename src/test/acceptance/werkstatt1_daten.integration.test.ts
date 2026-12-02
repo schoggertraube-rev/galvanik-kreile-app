@@ -251,8 +251,9 @@ test("Die Rechnung belegt die telefonische Zusage, der Ausgang liest den verblei
     WHERE tenant_id = ${mandant}`;
   const {
     changeOrderItemExtraWorkAction, configureExtraWorkCatalogPositionAction, recordPhoneExtraWorkApprovalAction,
-    freezeOrderAction, getExtraWorkMasterDataAction, getOrdersDb, reopenFrozenOrderAction, setExtraWorkHourlyRateAction,
+    freezeOrderAction, getExtraWorkMasterDataAction, reopenFrozenOrderAction, setExtraWorkHourlyRateAction,
   } = await import("@/app/actions/orders.actions");
+  const { getOrdersDb } = await import("@/lib/server/ordersListRead");
   const { issueInvoiceAction } = await import("@/app/actions/invoices.actions");
   try {
     await sql`UPDATE public.feature_flags SET enabled = true WHERE id = 'p3_werkstatt'`;

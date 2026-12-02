@@ -90,7 +90,7 @@ let readTenantOperationalOrders: typeof import("@/lib/server/orderStationRead").
 let readTenantOperationalOrderCount: typeof import("@/lib/server/orderStationRead").readTenantOperationalOrderCount;
 let withPrivilegedTenantTransaction: typeof import("@/lib/server/privilegedDb").withPrivilegedTenantTransaction;
 let getWareneingangOrdersAction: typeof import("@/app/warendurchlauf/actions").getWareneingangOrdersAction;
-let getOrdersDb: typeof import("@/app/actions/orders.actions").getOrdersDb;
+let getOrdersDb: typeof import("@/lib/server/ordersListRead").getOrdersDb;
 let getOrderCountDb: typeof import("@/app/actions/orders.actions").getOrderCountDb;
 
 function setSession(userId: string, role: string, tenantId = TENANT_A) {
@@ -222,7 +222,8 @@ beforeAll(async () => {
   } = await import("@/lib/server/orderStationRead"));
   ({ withPrivilegedTenantTransaction } = await import("@/lib/server/privilegedDb"));
   ({ getWareneingangOrdersAction } = await import("@/app/warendurchlauf/actions"));
-  ({ getOrdersDb, getOrderCountDb } = await import("@/app/actions/orders.actions"));
+  ({ getOrdersDb } = await import("@/lib/server/ordersListRead"));
+  ({ getOrderCountDb } = await import("@/app/actions/orders.actions"));
   await seedFixtures();
 });
 
