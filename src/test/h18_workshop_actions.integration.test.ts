@@ -757,7 +757,8 @@ it("4c reader exposes the persisted complaint lifecycle through the existing act
   const complaint = await complaintWrite(fixture, {
     action: 'aufnehmen', clientKey: randomUUID(), orderId: order.orderId, intakeItemId: null, intakeVersion: null,
     parts: [{ position_id: order.items[0].id, menge: 1 }], defect: 'Blasen', description: 'TEST 4C Verlauf',
-    photoIds: [], goodsReturn: 'ja',
+    photoIds: await seedSyntheticComplaintPhoto(sql,{tenantId:KREILE_TENANT_SLUG,actorId:fixture.actorId,customerId:fixture.customerId,orderId:order.orderId}),
+    goodsReturn: 'ja',
   });
   const { getByOrder } = await import("@/app/actions/complaints.actions");
   const { leseObjektVerlaufAction } = await import("@/app/actions/logging.actions");

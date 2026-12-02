@@ -57,13 +57,19 @@ it('S05K A10 Inventory-Altvertrag nutzt Lagerrechte und Mandantentrennung',async
 
 it('S05K A10 timeline readers keep tenant boundaries and customer rights',async()=>{
  const {leseObjektVerlaufAction}=await import('@/app/actions/logging.actions');
- const customerId=await customerFixture('A10 timeline'),created=await intakeOrderFixture('A10 timeline',customerId),orderId=created.receipt.orderId;
+ const {createCustomerAction}=await import('@/app/actions/customers.actions');
+ const kunde=await withSession(full,()=>createCustomerAction({
+  clientEventId:randomUUID(),customerType:'business',companyName:'TEST A10 Verlauf',phone:'+49 711 5550189',
+  street:'TEST Weg',houseNumber:'1',zipCode:'70176',city:'Stuttgart',country:'DE',paymentPreference:'rechnung',
+ }));
+ if(kunde.code!=='OK')throw Error(`A10_KUNDE:${kunde.code}`);
+ const {customerId,eventId:kundenereignis}=kunde.receipt;
+ const created=await intakeOrderFixture('A10 timeline',customerId),orderId=created.receipt.orderId;
  const operator=await createFixture(['auftraege']),money=await createFixture(['preise','zahlungen','buchhaltung']);
- const own=randomUUID(),foreign=randomUUID(),kundenereignis=randomUUID(),foreignTenant='TEST-foreign-'+randomUUID();
+ const own=randomUUID(),foreign=randomUUID(),foreignTenant='TEST-foreign-'+randomUUID();
  // Explicit synthetic legacy event rows isolate tenant filtering; intake events above are actual.
  await sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,payload) VALUES
   (${own},${tenant},${orderId},'TEST_A10_TIMELINE','{}'::jsonb),
-  (${kundenereignis},${tenant},NULL,'CUSTOMER_CREATED_V1',${sql.json({customerId})}::jsonb),
   (${foreign},${foreignTenant},${orderId},'TEST_A10_TIMELINE_FOREIGN','{}'::jsonb)`;
  const bezug={typ:'auftrag',id:orderId};
  const kundenbezug={typ:'kunde',id:customerId};
