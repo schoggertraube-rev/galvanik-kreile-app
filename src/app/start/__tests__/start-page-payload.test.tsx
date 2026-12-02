@@ -6,6 +6,7 @@ import StartPage from "@/app/start/page";
 
 const ports = vi.hoisted(() => ({
   readActiveStartUsers: vi.fn(),
+  readRows: vi.fn(),
   reportProductActorOperationalFailure: vi.fn(),
   loginWithCode: vi.fn(),
   loginWithPin: vi.fn(),
@@ -19,6 +20,13 @@ vi.mock("@/lib/server/productActorReadiness", () => ({
 }));
 vi.mock("@/lib/server/startUserRead", () => ({
   readActiveStartUsers: ports.readActiveStartUsers,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ orderBy: ports.readRows }) }) }) },
+}));
+vi.mock("@/lib/server/pinLoginHandle", () => ({
+  createPinLoginHandle: (id: string) => `synthetic-${id}-handle`,
 }));
 vi.mock("@/lib/server/authorization", () => ({
   resolveAuthorization: ports.resolveAuthorization,
@@ -43,9 +51,8 @@ vi.mock("@/lib/offline/privateReadCache", () => ({
 }));
 
 const activeUsers = [
-  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
-  { loginHandle: "synthetic-gregor-handle", fullName: "Gregor", designation: "Wartung", role: "developer" as const, emailLoginAvailable: true },
+  { loginHandle: "synthetic-rolf-handle", fullName: "Rolf", shortCode: "RK", designation: "Meister", role: "meister" as const, emailLoginAvailable: false },
+  { loginHandle: "synthetic-phillip-handle", fullName: "Phillip", shortCode: "PK", designation: "Werkstatt", role: "werkstatt" as const, emailLoginAvailable: false },
 ];
 
 async function readStartElement() {
@@ -89,7 +96,17 @@ describe("StartPage product actor boundary", () => {
   });
 
   it("shows the person cards immediately and submits the selected person's PIN", async () => {
+    const { readActiveStartUsers } = await vi.importActual<typeof import("@/lib/server/startUserRead")>("@/lib/server/startUserRead");
+    ports.readRows.mockResolvedValueOnce([
+      { id: "rolf", fullName: "Rolf", shortCode: "RK", designation: "Meister", role: "meister", hasPin: true, maintenance: false },
+      { id: "phillip", fullName: "Phillip", shortCode: "PK", designation: "Werkstatt", role: "werkstatt", hasPin: true, maintenance: false },
+      { id: "owner", fullName: "martin", shortCode: "GR", role: "developer", hasPin: true, maintenance: false },
+      { id: "service", fullName: "TEST Service", role: "admin", hasPin: true, maintenance: true },
+    ]);
+    ports.readActiveStartUsers.mockImplementationOnce(readActiveStartUsers);
     const element = await readStartElement();
+    expect(element.props.users).toEqual(activeUsers);
+    expect(element.props.skippedLogins).toBe(0);
     expect(element.props.users[0]).not.toHaveProperty("id");
     expect(element.props.users[0]).not.toHaveProperty("tenantId");
     expect(element.props.users[0]).not.toHaveProperty("email");
@@ -98,17 +115,17 @@ describe("StartPage product actor boundary", () => {
     const people = within(screen.getByRole("group", { name: "Wähle dich aus" }));
     const rolf = people.getByRole("button", { name: "Rolf" });
     const phillip = people.getByRole("button", { name: "Phillip" });
-    const gregor = people.getByRole("button", { name: "Gregor" });
-    for (const person of [rolf, phillip, gregor]) expect(person).toBeVisible();
+    expect(people.getAllByRole("button")).toHaveLength(2);
+    expect(rolf).toHaveTextContent("RK");
+    expect(phillip).toHaveTextContent("PK");
     expect(screen.queryByLabelText("E-Mail")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mit E-Mail anmelden" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("0 von 4 Stellen eingegeben")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Vierstellige PIN")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "1" })).not.toBeInTheDocument();
 
-    expect(phillip).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(phillip);
-    expect(phillip).toHaveAttribute("aria-pressed", "true");
-    expect(rolf).toBeVisible();
-    expect(gregor).toBeVisible();
+    expect(screen.getByRole("heading", { name: "PIN für Phillip" })).toBeVisible();
+    expect(screen.getByLabelText("Vierstellige PIN")).toHaveFocus();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     for (const digit of "1836") fireEvent.click(screen.getByRole("button", { name: digit }));
@@ -133,16 +150,20 @@ describe("StartPage product actor boundary", () => {
     expect(ports.loginWithCode).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the person cards and number pad available on a handset", async () => {
+  it("opens the number pad after person selection and returns to that person on a handset", async () => {
     vi.stubGlobal("innerWidth", 390);
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     render(await StartPage());
     const login = within(screen.getByRole("main"));
-    expect(login.getByRole("button", { name: "Rolf" })).toBeEnabled();
+    expect(login.queryByRole("button", { name: "1" })).not.toBeInTheDocument();
+    fireEvent.click(login.getByRole("button", { name: "Rolf" }));
     const digit = login.getByRole("button", { name: "1" });
     expect(digit).toBeEnabled();
     fireEvent.click(digit);
     expect(login.getByLabelText("1 von 4 Stellen eingegeben")).toBeVisible();
+    fireEvent.click(login.getByRole("button", { name: "Andere Person" }));
+    expect(login.getByRole("button", { name: "Rolf" })).toHaveFocus();
+    expect(login.queryByLabelText("Vierstellige PIN")).not.toBeInTheDocument();
     expect(ports.loginWithCode).not.toHaveBeenCalled();
     expect(ports.loginWithPin).not.toHaveBeenCalled();
   });
@@ -152,6 +173,7 @@ describe("StartPage product actor boundary", () => {
     render(await StartPage());
     expect(screen.getByRole("alert")).toHaveTextContent("Code falsch");
     expect(screen.queryByLabelText("E-Mail")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mit Code anmelden" }));
     fireEvent.click(screen.getByRole("button", { name: "1" }));
     expect(screen.queryByText("Code falsch")).not.toBeInTheDocument();
   });

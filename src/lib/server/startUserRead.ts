@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appUsers } from "@/db/schema";
-import { isAppRole } from "@/lib/auth/authorizationContract";
+import { canUsePinLogin } from "@/lib/auth/authorizationContract";
 import type { StartUserDto } from "@/lib/auth/userDtos";
 import { createPinLoginHandle } from "@/lib/server/pinLoginHandle";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
@@ -17,40 +17,45 @@ export async function readActiveStartUsers(): Promise<
       .select({
         id: appUsers.id,
         fullName: appUsers.fullName,
+        shortCode: appUsers.shortCode,
         designation: appUsers.designation,
         role: appUsers.role,
-        pinHash: appUsers.pinHash,
-        email: appUsers.email,
-        areas: sql<string[]>`(
-          SELECT COALESCE(array_agg(rights.bereich ORDER BY rights.bereich), ARRAY[]::text[])
-          FROM public.app_user_rights rights
+        hasPin: sql<boolean>`nullif(${appUsers.pinHash}, '') is not null`,
+        maintenance: sql<boolean>`exists (
+          select 1 from public.app_user_rights rights
           WHERE rights.tenant_id = ${appUsers.tenantId}
             AND rights.user_id = ${appUsers.id}
+            AND rights.bereich = 'wartung'
         )`,
       })
       .from(appUsers)
       .where(and(eq(appUsers.tenantId, KREILE_TENANT_SLUG), eq(appUsers.active, true)))
       .orderBy(appUsers.fullName, appUsers.id);
 
-    const validRows = rows.filter((row) => {
-      const emailLoginAvailable = Boolean(row.email?.trim() && row.areas.includes("wartung"));
-      return row.fullName.trim()
-        && isAppRole(row.role)
-        && (row.pinHash || emailLoginAvailable);
-    });
-    const skipped = rows.length - validRows.length;
+    const staff: StartUserDto[] = [];
+    let skipped = 0;
+    for (const row of rows) {
+      const name = row.fullName.trim();
+      if (row.role === "developer" || row.maintenance) continue;
+      if (!name || !row.hasPin || !canUsePinLogin(row.role)) {
+        skipped++;
+        continue;
+      }
+      staff.push({
+        loginHandle: createPinLoginHandle(row.id),
+        fullName: name,
+        shortCode: row.shortCode?.trim() || null,
+        designation: row.designation?.trim() ?? "",
+        role: row.role,
+        emailLoginAvailable: false,
+      });
+    }
     if (skipped > 0) console.warn(`Anmeldeliste: ${skipped} aktive Login-Zeile(n) wegen unvollständiger Angaben übersprungen.`);
 
     return {
       code: "OK",
       skipped,
-      users: validRows.map((row) => ({
-        loginHandle: createPinLoginHandle(row.id),
-        fullName: row.fullName,
-        designation: row.designation?.trim() ?? "",
-        role: row.role as StartUserDto["role"],
-        emailLoginAvailable: Boolean(row.email?.trim() && row.areas.includes("wartung")),
-      })),
+      users: staff,
     };
   } catch {
     return { code: "UNAVAILABLE" };

@@ -16,7 +16,7 @@ import type {
   AuthorizationActionGrants,
   PermissionKey,
 } from "@/lib/auth/authorizationContract";
-import { canUsePinLogin } from "@/lib/auth/authorizationContract";
+import { canUsePinLogin, isAppRole } from "@/lib/auth/authorizationContract";
 import type { SessionActivityResult, SessionInactivity } from '@/lib/auth/sessionInactivity';
 import {
   APP_TENANT_ID,
@@ -219,7 +219,7 @@ async function authenticateWithPin(
     const pinAttempt = await withPageReadPhase('auth.tx',()=>runPinAttempt(
       async tx => {
         const user = await findUser(tx);
-        if (!user || !canUsePinLogin(user.role) || user.tenantId !== APP_TENANT_ID) return null;
+        if (!user?.active || !isAppRole(user.role) || user.tenantId !== APP_TENANT_ID) return null;
         identity.user = user;
         return user.id;
       },
@@ -249,7 +249,7 @@ async function authenticateWithPin(
     }
 
     const {user,fingerprint}=identity;
-    if(!user||!canUsePinLogin(user.role)||!fingerprint)throw Error("PIN_IDENTITY_REQUIRED");
+    if (!user || !isAppRole(user.role) || !fingerprint) throw Error("PIN_IDENTITY_REQUIRED");
     const loginRole=user.role;
     const now = Date.now();
     await setAppSession({
@@ -284,8 +284,10 @@ export async function loginWithPin(
   if (!isValidPinLoginHandle(loginHandle) || !/^\d{4}$/.test(pin)) {
     return { ok: false, message: "Code falsch · bitte neu eingeben" };
   }
-  return authenticateWithPin(pin, tabletInput, async tx =>
-    resolvePinLoginCandidate(loginHandle, await readPinLoginCandidates(tx)));
+  return authenticateWithPin(pin, tabletInput, async tx => {
+    const user = resolvePinLoginCandidate(loginHandle, await readPinLoginCandidates(tx));
+    return user && canUsePinLogin(user.role) ? user : undefined;
+  });
 }
 
 /** Code-only login: exactly one active tenant user must own the entered PIN. */
@@ -298,7 +300,7 @@ export async function loginWithCode(
   }
   return authenticateWithPin(pin, tabletInput, async tx => {
     const candidates = (await readPinLoginCandidates(tx)).filter(user =>
-      canUsePinLogin(user.role) && user.tenantId === APP_TENANT_ID && user.pinHash);
+      user.active && isAppRole(user.role) && user.tenantId === APP_TENANT_ID && user.pinHash);
     const matches = await withPageReadPhase('auth.bcrypt', () => Promise.all(candidates.map(async user => {
       const storedHash = user.pinHash;
       if (!storedHash) return null;

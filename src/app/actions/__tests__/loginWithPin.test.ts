@@ -118,25 +118,26 @@ describe("loginWithPin() active app user security", () => {
     }), undefined, ports.readLoginSessionSettings);
   });
 
-  it("creates a session from one unique code without a person handle", async () => {
-    ports.dbSelect.mockResolvedValue([makeUser()]);
+  it.each(["werkstatt", "developer"])("creates a session from a unique %s code without a person handle", async role => {
+    const user = makeUser({ role, id: "synthetic-code-id", fullName: "TEST Code" });
+    ports.dbSelect.mockResolvedValue([user]);
     const { loginWithCode } = await import("@/app/actions/auth.actions");
 
     await expect(loginWithCode("1234"))
-      .resolves.toEqual({ ok: true, role: "werkstatt" });
+      .resolves.toEqual({ ok: true, role });
     expect(ports.bcryptCompare).toHaveBeenCalledTimes(2);
     expect(ports.setAppSession).toHaveBeenCalledWith(expect.objectContaining({
-      displayName: "Phillip",
-      role: "werkstatt",
+      displayName: user.fullName,
+      role,
       tenantId: KREILE_TENANT_SLUG,
-      userId: "synthetic-phillip-id",
+      userId: user.id,
     }), undefined, ports.readLoginSessionSettings);
   });
 
-  it("rejects a code shared by more than one active user", async () => {
+  it.each(["werkstatt", "developer"])("rejects a code shared with another active %s account", async role => {
     ports.dbSelect.mockResolvedValue([
       makeUser(),
-      makeUser({ id: "synthetic-second-id", fullName: "Zweite Person" }),
+      makeUser({ id: "synthetic-second-id", fullName: "Zweite Person", role }),
     ]);
     const { loginWithCode } = await import("@/app/actions/auth.actions");
 
