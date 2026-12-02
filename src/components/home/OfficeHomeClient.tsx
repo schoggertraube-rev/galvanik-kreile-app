@@ -3,14 +3,14 @@ import dynamic from 'next/dynamic';
 import {GERAET_ZUERST_COPY,V45_TEXT,INVOICE_DELIVERY_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY,ORDER_STATION_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
 import {MAIL_IMPORT_COPY,INTAKE_MAIL_ADDRESS_MISSING_COPY} from "@/ui/situationCatalog";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { confirmInvoiceHandoverAction,listOutlookInboxAction } from "@/app/actions/communications.actions";
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import { useOverlayStore } from "@/lib/overlayStore";
 import type { AppRole } from "@/lib/auth/authorizationContract";
-import type { TodayDashboard, TodayItem, TodayLayoutItem, TodayVisibleField } from "@/lib/server/todayDashboard";
+import type { TodayDashboard, TodayItem, TodayLayoutItem } from "@/lib/server/todayDashboard";
 import { deriveTodayReminder, type TodayProductionWeek, type TodayReminderMode } from "@/lib/today/todayDashboardPolicy";
 import { OfficeDaySchedule } from "./OfficeDaySchedule";
 import {OfficeInvoiceControl} from './OfficeInvoiceControl';
@@ -20,6 +20,7 @@ import { IntakeDraftList, type IntakeDraftResult } from "@/modules/eingang/publi
 import { discardIntakeDraftAction } from "@/app/actions/eingang.actions";
 import { Button, Dialog, Fakten, HandlungsListe, Hinweis, Icon, Kachel, Lageleiste, SeitenKopf, sortHandlungsEintraege, useListenTastatur, Zustand, type Geraet, type HandlungsArt } from "@/ui/kr";
 import { GlasDialog } from '@/ui/kr/design-final/GlasDialog';
+import { useLangdruck } from '@/ui/kr/design-final/useLangdruck';
 
 const CommunicationPanel=dynamic(()=>import('@/components/communication/CommunicationPanel').then(module=>module.CommunicationPanel));
 const OfficeOwnNotes=dynamic(()=>import('./OfficeOwnNotes').then(module=>module.OfficeOwnNotes),{ssr:false});
@@ -51,6 +52,14 @@ export type OfficeHomePorts = {
 
 const FIELD_LABELS: Record<TodayItem["field"], string> = { action: "Heute zu tun", today: "Heute fällig", assign: "Zuordnen", money: "Geld einfordern", bundle: "Bündel-Vorschlag" };
 const preparedClock=new Intl.DateTimeFormat('de-DE',{timeStyle:'short',timeZone:'Europe/Berlin'});
+const KEINE_ANORDNUNG: TodayLayoutItem[] = [];
+const ANORDNUNG_STIL = `.tag-anordnen-knopf { animation: tag-anordnen-einblenden 200ms ease-out; }
+.tag-anordnen-kachel { cursor: grab; touch-action: none; outline: 2px dashed var(--kr-ebene-linie); outline-offset: 4px; }
+.tag-anordnen-kachel:focus-visible { outline-color: currentColor; }
+.tag-anordnen-kachel[data-zieht] { cursor: grabbing; position: relative; z-index: 5; outline-style: solid; box-shadow: var(--kr-arbeit-kartenschatten); pointer-events: none; }
+@keyframes tag-anordnen-einblenden { from { opacity: 0; } to { opacity: 1; } }
+@media (pointer: coarse) { .tag-anordnen-tasten { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tag-anordnen-knopf { animation: none; } }`;
 
 async function readHomeIntakeDrafts(): Promise<IntakeDraftResult> {
   const response = await fetch("/api/intake-drafts", { cache: "no-store", credentials: "same-origin" });
@@ -75,6 +84,7 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   const model=polled?.base===initialModel?polled.value:initialModel;
   const openOrder = useOverlayStore((state) => state.openOrder);
   const openInvoice = useOverlayStore((state) => state.openInvoice);
+  const overlayOffen = useOverlayStore((state) => state.stack.length > 0);
   const { hasArea, loading: permissionsLoading } = usePermissions();
   // SyncProvider refreshes U3 through its canonical Action with a pre-request
   // generation fence. An RSC model must never adopt a newer cache generation.
@@ -83,8 +93,6 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   const [filter, setFilter] = useState<HandlungsArt | "alle">("alle");
   const [later, setLater] = useState<TodayItem | null>(null);
   const [more, setMore] = useState<TodayItem | null>(null);
-  const [customize, setCustomize] = useState(false);
-  const [layout, setLayout] = useState<TodayLayoutItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [delegated, setDelegated] = useState<Record<string, { name: string; version: number; dueDate?: string }>>({});
@@ -149,6 +157,12 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
     return ()=>{window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);stopped=true;controller.abort();if(timer)clearTimeout(timer);if(modelPoll.current===poll)modelPoll.current=null;};
   },[initialModel,deviceStand]);
   const refreshToday=()=>{if(modelPoll.current)void modelPoll.current(true);else router.refresh();};
+  const aktuellesModell = 'dashboard' in model ? model : null;
+  const anordnenBereich = useRef<HTMLElement>(null), anordnenKnopf = useRef<HTMLDivElement>(null);
+  const anordnung = useKachelAnordnung(Boolean(aktuellesModell?.dashboard.anordnenErlaubt && !aktuellesModell.modelRead?.deferredReads
+    && !deviceStand && !permissionsLoading && !later && !more && !invoiceMail && !mailId && !calendarMounted && !overlayOffen),
+    aktuellesModell?.dashboard.layout ?? KEINE_ANORDNUNG, ports.savePreferences, refreshToday, anordnenBereich, anordnenKnopf);
+  const customize = Boolean(anordnung.entwurf);
   function finishCalendar() {
     setCalendarOpen(false);
     setCalendarOpener(null);
@@ -239,28 +253,12 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   };
   const fieldHasContent = (field: TodayItem["field"]) => entries(field).length > 0 || (field === "money" && collectionNotices.length > 0);
   const focusField = (["action", "today", "assign", "money", "bundle"] as const).find((field) => fieldHasContent(field));
-  const activeLayout = customize ? layout : model.dashboard.layout;
-  const moveField = (field: TodayItem["field"], direction: -1 | 1) => setLayout((current) => {
-    const index = current.findIndex((item) => item.field === field);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= current.length) return current;
-    const next = [...current];
-    [next[index], next[target]] = [next[target]!, next[index]!];
-    return next.map((item, order) => ({ ...item, order }));
-  });
-  const removeField = (field: TodayVisibleField) => setLayout((current) => current.filter((item) => item.field !== field).map((item, order) => ({ ...item, order })));
-  const addField = (field: TodayVisibleField) => setLayout((current) => [...current, { field, column: model.dashboard.defaultLayout.find((item) => item.field === field)?.column ?? "left", order: current.length }]);
+  const activeLayout = anordnung.reihenfolge;
   const partialMailState = <Hinweis ton="warn"><span>Mails nicht erreichbar · Zuordnen ohne Mails</span><Button data-spec-id="tag.erneut-laden" {...pendingControl} art="leise" icon="refresh" text="Erneut laden" onClick={() => router.refresh()} /></Hinweis>;
   const fieldCard = (item: TodayLayoutItem) => {
     const fieldEntries = entries(item.field);
     const hasCollectionNotices = item.field === "money" && collectionNotices.length > 0;
-    return <Kachel key={item.field} titel={FIELD_LABELS[item.field]} icon={item.field === "money" ? "euro" : item.field === "bundle" ? "layers" : item.field === "assign" ? "mail" : "clock"} iconTon={item.field === "action" ? "warn" : "info"}>
-    {customize ? <div className="kr-schnellleiste">
-      <Button text="Hoch" icon="arrow" disabled={item.order === 0 || item.order === 1} onClick={() => moveField(item.field, -1)} />
-      <Button text="Runter" icon="arrow" disabled={item.field === "action" || item.order === layout.length - 1} onClick={() => moveField(item.field, 1)} />
-      {device === "desktop" && item.field !== "action" ? <Button text={item.column === "left" ? "Nach rechts" : "Nach links"} icon="handoff" onClick={() => setLayout((current) => current.map((entry) => entry.field === item.field ? { ...entry, column: entry.column === "left" ? "right" : "left" } : entry))} /> : null}
-      {item.field !== "action" ? <Button text="Entfernen" icon="x" onClick={() => removeField(item.field as TodayVisibleField)} /> : null}
-    </div> : null}
+    const kachel = <Kachel key={item.field} titel={FIELD_LABELS[item.field]} icon={item.field === "money" ? "euro" : item.field === "bundle" ? "layers" : item.field === "assign" ? "mail" : "clock"} iconTon={item.field === "action" ? "warn" : "info"}>
     {item.field === "assign" && outlookMessage ? partialMailState : null}
     {fieldEntries.length ? <HandlungsListe eintraege={fieldEntries} geraet={device} fokus={item.field === focusField} auswahl={item.field === "action" ? keyboardSelection : -1} /> : null}
     {hasCollectionNotices ? <div className="kr-stapel">
@@ -270,6 +268,11 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
     </div> : null}
     {!waitingForDetails && !fieldEntries.length && !hasCollectionNotices && (item.field === "assign" && outlookMessage ? null : <Zustand art="leer" text="Keine Einträge." />)}
   </Kachel>;
+    return model.dashboard.anordnenErlaubt ? <div key={item.field} data-anordnen-feld={item.field}
+      className={customize && item.field !== 'action' ? 'tag-anordnen-kachel' : undefined}
+      data-zieht={anordnung.zieht === item.field || undefined} role="group" aria-label={FIELD_LABELS[item.field]} {...anordnung.kachel(item.field)}>
+      <div inert={customize}>{kachel}</div>
+    </div> : kachel;
   };
 
   const daySchedule = canWorkOrders && model.dashboard.calendar && model.dashboard.orderSchedule ? <OfficeDaySchedule
@@ -279,7 +282,10 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   const visibleLayout = activeLayout.filter(item => customize || fieldHasContent(item.field) || (item.field === 'assign' && outlookMessage));
   const [firstMobileField, ...remainingMobileFields] = visibleLayout;
 
-  return <section data-testid="rolf-v11-home" data-spec-id="tag" aria-busy={deviceStand || undefined}>
+  return <section ref={anordnenBereich} data-testid="rolf-v11-home" data-spec-id="tag" aria-busy={deviceStand || undefined}
+    onPointerMove={anordnung.beiZug} onPointerUp={anordnung.zugBeenden} onPointerCancel={anordnung.zugBeenden} onLostPointerCapture={anordnung.zugBeenden}
+    onKeyDown={event => { if (event.key === 'Escape' && (customize || anordnung.knopfSichtbar)) { event.stopPropagation(); anordnung.abbrechen(); } }}>
+    {model.dashboard.anordnenErlaubt && <style>{ANORDNUNG_STIL}</style>}
     {standVom !== undefined && <p role="status">{GERAET_ZUERST_COPY.stand(preparedClock.format(new Date(standVom)))}</p>}
     {!deviceStand && model.kind==='partial'?<Hinweis ton="warn">{PAGE_READ_COPY.partial}<Button art="leise" icon="refresh" text={PAGE_READ_COPY.reload} onClick={()=>router.refresh()}/></Hinweis>:null}
     {!deviceStand && <IntakeDraftList readDrafts={readHomeIntakeDrafts} discardDraft={discardIntakeDraftAction} />}
@@ -292,8 +298,12 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
     {waitingForDetails && (failedDetailRead===initialModel
       ? <Hinweis ton="warn">{preparedStand&&<span>{preparedStand}</span>}{TODAY_MODEL_COPY.partUnavailable(FIELD_LABELS.action)}<Button art="leise" icon="refresh" text={TODAY_MODEL_COPY.reload} onClick={refreshToday}/></Hinweis>
       : <Zustand art="laedt" text={[preparedStand,TODAY_MODEL_COPY.mainRefreshing].filter(Boolean).join(' · ')}/>)}
-    {message ? <Hinweis ton="ok">{message}</Hinweis> : null}
-    {customize ? <Kachel titel="Felder zuordnen" icon="grid" iconTon="info"><div className="kr-stapel"><p>Heute zu tun bleibt immer Feld 1. Du kannst erlaubte Felder hinzufügen, entfernen, verschieben und am Desktop die Spalte wechseln.</p><div className="kr-schnellleiste">{model.dashboard.allowedFields.filter((field) => !layout.some((item) => item.field === field)).map((field) => <Button key={field} text={`${FIELD_LABELS[field]} hinzufügen`} icon="plus" onClick={() => addField(field)} />)}</div><div className="kr-schnellleiste"><Button data-spec-id="tag.vorschlag-ubernehmen" text="Vorschlag übernehmen" icon="grid" onClick={() => setLayout(model.dashboard.defaultLayout)} /><Button data-spec-id="tag.abbrechen" text="Abbrechen" onClick={() => { setCustomize(false); setLayout([]); }} /><Button data-spec-id="tag.fertig" art="primaer" icon="check" text="Fertig" disabled={busy} onClick={() => void (async () => { setBusy(true); const result = await ports.savePreferences(layout); setBusy(false); if (result.code === "OK") { setCustomize(false); setMessage("Der Tag gespeichert"); refreshToday(); } else setMessage(result.message ?? "Anordnung nicht gespeichert."); })()} /></div></div></Kachel> : null}
+    {(anordnung.meldung || message) && <Hinweis ton={!anordnung.meldung || anordnung.meldung === TODAY_MODEL_COPY.anordnenGespeichert ? 'ok' : 'warn'}>{anordnung.meldung || message}</Hinweis>}
+    {customize && <div className="kr-schnellleiste">
+      <p>{TODAY_MODEL_COPY.anordnenHinweis}<span className="tag-anordnen-tasten">{TODAY_MODEL_COPY.anordnenTasten}</span></p>
+      <Button data-befehl="speichereAnordnung" text={TODAY_MODEL_COPY.anordnenBehalten} art="primaer" disabled={anordnung.speichert} onClick={() => void anordnung.behalten()} />
+      <Button text={TODAY_MODEL_COPY.anordnenAbbrechen} art="leise" disabled={anordnung.speichert} onClick={anordnung.abbrechen} />
+    </div>}
     {!waitingForDetails && !dashboardHasVisibleContent && !customize && !outlookMessage && model.kind!=="partial" ? <div className="kr-stapel">
       <Zustand art="leer" text={companyHasOrders ? "Nichts offen" : "Noch keine Aufträge erfasst."} aktion={!companyHasOrders && canStartOrder ? { text: "Neu erfassen", icon: "inbox", onClick: () => requestGlobalCreate("DIRECT_INTAKE") } : undefined} />
       {daySchedule}
@@ -307,6 +317,9 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
         {remainingMobileFields.map(fieldCard)}
       </>}
       {device !== "desktop" && (canStartOrder || canWorkOrders) ? <div className="kr-schnellleiste">{canStartOrder ? <Button {...pendingControl} art="primaer" icon="inbox" text="Neu erfassen" onClick={() => requestGlobalCreate("DIRECT_INTAKE")} /> : null}{canWorkOrders ? <Button {...pendingControl} icon="truck" text="Ware raus" onClick={() => router.push("/orders?station=fertig")} /> : null}</div> : null}
+    </div>}
+    {anordnung.knopfSichtbar && <div ref={anordnenKnopf} className="tag-anordnen-knopf">
+      <Button data-befehl="ordneKacheln" text={TODAY_MODEL_COPY.anordnen} onClick={anordnung.starten} />
     </div>}
     {!deviceStand && <OfficeOwnNotes key={model.cacheLoginScope} loginScope={model.cacheLoginScope}/>}
     {later ? <Dialog titel="Später erinnern" icon="clock" groesse="schmal" onSchliessen={() => setLater(null)}><div className="kr-stapel">{deriveTodayReminder("afternoon", later.dueDate) ? <Button data-spec-id="spaeter.heute-nachmittag" text="heute Nachmittag" icon="clock" disabled={busy} onClick={() => void saveReminder("afternoon")} /> : null}{deriveTodayReminder("tomorrow", later.dueDate) ? <Button data-spec-id="spaeter.morgen-fruh" text="morgen früh" icon="clock" disabled={busy} onClick={() => void saveReminder("tomorrow")} /> : null}{deriveTodayReminder("after_due", later.dueDate) ? <Button data-spec-id="spaeter.nach-dem-termin" text="nach dem Termin" icon="clock" disabled={busy} onClick={() => void saveReminder("after_due")} /> : null}<Button data-spec-id="spaeter.schliessen" art="leise" text="Schließen" onClick={() => setLater(null)} />{message ? <Hinweis ton="warn">{message}</Hinweis> : null}</div></Dialog> : null}
@@ -324,4 +337,148 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
     </div></Dialog> : null}
     {more ? <Dialog titel="Weitere Aktionen" icon="more" groesse="schmal" onSchliessen={() => setMore(null)}><div className="kr-stapel">{more.invoiceMail?<Button text={INVOICE_DELIVERY_COPY.manualHandover} icon="check" onClick={()=>{setMore(null);void confirmInvoiceHandover(more);}}/>:model.dashboard.delegationTargets.map((target) => <Button key={target.userId} data-spec-id="hbmehr.weitergeben" text={`an ${target.displayName} geben`} icon="handoff" disabled={busy} onClick={() => void delegate(target)} />)}<Button data-spec-id="hbmehr.schliessen" art="leise" text="Schließen" onClick={() => setMore(null)} />{message ? <Hinweis ton="warn">{message}</Hinweis> : null}</div></Dialog> : null}
   </section>;
+}
+
+type Feld = TodayLayoutItem['field'];
+const findeKachel = (bereich: HTMLElement | null, feld: Feld) => bereich?.querySelector<HTMLElement>(`[data-anordnen-feld="${feld}"]`);
+
+function useKachelAnordnung(erlaubt: boolean, layout: TodayLayoutItem[], speichern: OfficeHomePorts['savePreferences'], nachladen: () => void, bereich: RefObject<HTMLElement | null>, knopf: RefObject<HTMLDivElement | null>) {
+  const [entwurf, setEntwurf] = useState<TodayLayoutItem[] | null>(null);
+  const [gespeichert, setGespeichert] = useState<{ basis: TodayLayoutItem[]; layout: TodayLayoutItem[] }>();
+  const [sichtbar, setSichtbar] = useState(false);
+  const [zieht, setZieht] = useState<Feld>();
+  const [speichert, setSpeichert] = useState(false);
+  const [meldung, setMeldung] = useState('');
+  const basis = gespeichert?.basis === layout ? gespeichert.layout : layout;
+  const ursprung = useRef<Feld>('action');
+  const fokus = useRef<Feld | null>(null);
+  const positionen = useRef<Map<string, DOMRect>>(new Map());
+  const anfrage = useRef(false);
+  const zug = useRef<{ id: number; feld: Feld; x: number; y: number; bis: number } | null>(null);
+  const langdruck = useLangdruck();
+  const knopfSichtbar = erlaubt && sichtbar && !entwurf;
+  const zuletztErlaubt = useRef(erlaubt);
+  useLayoutEffect(() => { zuletztErlaubt.current = erlaubt; }, [erlaubt]);
+
+  useEffect(() => {
+    if (!knopfSichtbar) return;
+    knopf.current?.querySelector('button')?.focus();
+    const timer = setTimeout(() => setSichtbar(false), 8000);
+    const schliessen = (event: globalThis.PointerEvent) => {
+      if (!knopf.current?.contains(event.target as Node)) setSichtbar(false);
+    };
+    window.addEventListener('pointerdown', schliessen);
+    return () => { clearTimeout(timer); window.removeEventListener('pointerdown', schliessen); };
+  }, [knopf, knopfSichtbar]);
+  useLayoutEffect(() => {
+    if (fokus.current) (findeKachel(bereich.current, fokus.current) ?? findeKachel(bereich.current, ursprung.current))?.focus({ preventScroll: true });
+    if (!entwurf) fokus.current = null;
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      bereich.current?.querySelectorAll<HTMLElement>('[data-anordnen-feld]').forEach(kachel => {
+        const vorher = positionen.current.get(kachel.dataset.anordnenFeld!);
+        if (!vorher) return;
+        const jetzt = kachel.getBoundingClientRect();
+        kachel.animate?.([{ transform: `translate(${vorher.x - jetzt.x}px, ${vorher.y - jetzt.y}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+    }
+    positionen.current.clear();
+  }, [bereich, entwurf, gespeichert]);
+
+  function tauschen(von: Feld, nach?: string) {
+    if (!entwurf || anfrage.current || von === nach || von === 'action' || nach === 'action') return;
+    const quelle = entwurf.find(item => item.field === von);
+    const ziel = entwurf.find(item => item.field === nach);
+    if (!quelle || !ziel) return;
+    bereich.current?.querySelectorAll<HTMLElement>('[data-anordnen-feld]').forEach(kachel => positionen.current.set(kachel.dataset.anordnenFeld!, kachel.getBoundingClientRect()));
+    fokus.current = von;
+    setEntwurf(entwurf.map(item => item === quelle ? {...item, order: ziel.order, column: ziel.column} : item === ziel ? {...item, order: quelle.order, column: quelle.column} : item).sort((a, b) => a.order - b.order));
+  }
+
+  function zugBeenden() {
+    if (!zug.current) return;
+    findeKachel(bereich.current, zug.current.feld)?.style.removeProperty('translate');
+    zug.current = null;
+    setZieht(undefined);
+  }
+  function beenden(feld: Feld) {
+    fokus.current = feld;
+    setEntwurf(null);
+    zugBeenden();
+  }
+  return { knopfSichtbar, entwurf, reihenfolge: entwurf ?? basis, speichert, meldung, zieht,
+    beiZug(event: PointerEvent<HTMLElement>) {
+      const griff = zug.current;
+      if (!griff || event.pointerId !== griff.id) return;
+      const kachel = findeKachel(bereich.current, griff.feld);
+      if (!kachel) return;
+      kachel.style.removeProperty('translate');
+      const rect = kachel.getBoundingClientRect();
+      kachel.style.translate = `${event.clientX - griff.x - rect.left}px ${event.clientY - griff.y - rect.top}px`;
+      const ziel = document.elementFromPoint?.(event.clientX, event.clientY)?.closest<HTMLElement>('[data-anordnen-feld]')?.dataset.anordnenFeld;
+      if (ziel && ziel !== griff.feld && ziel !== 'action' && griff.bis <= performance.now()) {
+        griff.bis = performance.now() + 260;
+        tauschen(griff.feld, ziel);
+      }
+    },
+    zugBeenden,
+    starten() {
+      setSichtbar(false);
+      setMeldung('');
+      fokus.current = ursprung.current;
+      setEntwurf(basis);
+      bereich.current?.scrollIntoView?.({ block: 'start' });
+    },
+    abbrechen() {
+      if (anfrage.current) return;
+      setSichtbar(false);
+      setMeldung('');
+      if (entwurf) beenden(ursprung.current);
+      else findeKachel(bereich.current, ursprung.current)?.focus();
+    },
+    async behalten() {
+      if (!entwurf || anfrage.current) return;
+      anfrage.current = true;
+      setSpeichert(true);
+      try {
+        const result = await speichern(entwurf);
+        const ok = result.code === 'OK';
+        if (ok || ['VALIDATION_ERROR', 'FORBIDDEN', 'UNAUTHORIZED'].includes(result.code)) {
+          if (ok) setGespeichert({ basis: layout, layout: entwurf });
+          beenden(ok ? fokus.current ?? ursprung.current : ursprung.current);
+          setMeldung(ok ? TODAY_MODEL_COPY.anordnenGespeichert : TODAY_MODEL_COPY.anordnenRechte);
+          nachladen();
+        } else setMeldung(TODAY_MODEL_COPY.anordnenNetz);
+      } catch { setMeldung(TODAY_MODEL_COPY.anordnenNetz); }
+      finally { anfrage.current = false; setSpeichert(false); }
+    },
+    kachel(feld: Feld) {
+      const beweglich = feld !== 'action';
+      const anzeigen = () => {
+        if (zuletztErlaubt.current) { ursprung.current = feld; fokus.current = null; setSichtbar(true); }
+      };
+      return { tabIndex: !erlaubt ? undefined : entwurf && !beweglich ? -1 : 0,
+        onPointerDown(event: PointerEvent<HTMLDivElement>) {
+          if (entwurf && beweglich && !anfrage.current && event.isPrimary && event.button === 0) {
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            zug.current = { id: event.pointerId, feld, x: event.clientX - rect.left, y: event.clientY - rect.top, bis: 0 };
+            bereich.current?.setPointerCapture?.(event.pointerId);
+            setZieht(feld);
+          } else langdruck.begin(event, erlaubt && !entwurf ? anzeigen : undefined);
+        },
+        onPointerMove: langdruck.beiBewegung,
+        onPointerLeave: langdruck.stop,
+        onPointerCancel: langdruck.stop,
+        onPointerUp: langdruck.stop,
+        onContextMenu(event: MouseEvent) { if (erlaubt && !entwurf) { event.preventDefault(); langdruck.stop(); langdruck.sperreKlick(); anzeigen(); } },
+        onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+          if (event.target !== event.currentTarget || !erlaubt) return;
+          if (!entwurf && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); anzeigen(); }
+          const richtung = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+          if (entwurf && beweglich && richtung) { event.preventDefault(); tauschen(feld, entwurf[entwurf.findIndex(item => item.field === feld) + richtung]?.field); }
+        },
+        onClickCapture(event: MouseEvent) { if (entwurf || !langdruck.klickErlaubt(event.detail === 0)) { event.preventDefault(); event.stopPropagation(); } },
+      };
+    },
+  };
 }
