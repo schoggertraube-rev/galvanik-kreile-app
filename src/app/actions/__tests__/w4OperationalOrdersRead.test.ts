@@ -461,7 +461,11 @@ describe("W4 operational order read actions", () => {
       [actionSource, "getOrderCountDb", "getOperationalOrderCount"],
     ] as const) {
       const fn = findFunction(source, functionName);
-      const guard = callPositions(source, fn, "resolveOperationalReadAuthorization");
+      const guard = callPositions(
+        source,
+        fn,
+        "resolveOperationalReadAuthorization",
+      );
       const dynamicBinding = findDynamicImportBinding(source, fn, readerName);
       const readerCalls = callPositions(source, fn, dynamicBinding.localName);
       expect(guard).toHaveLength(1);

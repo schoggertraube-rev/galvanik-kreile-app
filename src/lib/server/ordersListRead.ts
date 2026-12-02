@@ -11,36 +11,23 @@ export type OrderResponse = OperationalOrder & { cardReadErrorCode?: string | nu
 export type OrdersListRead = ActionResult<OrderResponse[]> & { serverReadAt?: string; cacheLoginScope?: string };
 
 export async function resolveOperationalReadAuthorization(): Promise<ActionResult<AuthorizationSnapshot>> {
+  const unavailable = { ok: false, error: "DB_ERROR", message: "Auftragsdaten sind derzeit nicht verfügbar." } as const;
   let authorization;
   try {
     authorization = await resolveAuthorization();
   } catch {
-    return {
-      ok: false,
-      error: "DB_ERROR",
-      message: "Auftragsdaten sind derzeit nicht verfügbar.",
-    };
+    return unavailable;
   }
-
   if (!authorization.ok) {
-    if (authorization.reason === "AUTHORIZATION_UNAVAILABLE") {
-      return {
-        ok: false,
-        error: "DB_ERROR",
-        message: "Auftragsdaten sind derzeit nicht verfügbar.",
-      };
-    }
+    if (authorization.reason === "AUTHORIZATION_UNAVAILABLE") return unavailable;
     return {
-      ok: false,
-      error: "UNAUTHORIZED",
+      ok: false, error: "UNAUTHORIZED",
       message: "Sitzung oder Berechtigung ist nicht verfügbar.",
     };
   }
-
   if (!authorization.data.permissions.includes("perm_view_leitstand")) {
     return {
-      ok: false,
-      error: "FORBIDDEN",
+      ok: false, error: "FORBIDDEN",
       message: "Auftragsansicht ist nicht erlaubt.",
     };
   }

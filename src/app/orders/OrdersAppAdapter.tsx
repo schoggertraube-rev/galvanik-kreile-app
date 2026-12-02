@@ -201,12 +201,12 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
   useEffect(() => {
     let active = true;
     let loadRevision=0;
-    const controller = new AbortController();
-    const abortRead = () => controller.abort();
-    window.addEventListener("pagehide", abortRead, { once: true });
+    let controller = new AbortController();
     let retryTimer:ReturnType<typeof setTimeout>|null=null;
     let retryAttempt=0;
     const load = async (retry=false) => {
+      const { signal } = controller;
+      if (signal.aborted) return;
       const revision=++loadRevision;
       if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}
       if(!retry)retryAttempt=0;
@@ -226,7 +226,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
         let readFence: Awaited<ReturnType<typeof captureDeviceReadFence>> = null;
         const readOnline=async():Promise<Awaited<ReturnType<typeof getOrdersDb>>>=>{
           if (offlineScope) readFence = await captureDeviceReadFence(offlineScope, offline24h);
-          const base=await fetchOrdersBaseList(controller.signal);
+          const base=await fetchOrdersBaseList(signal);
           if(!active||revision!==loadRevision)throw Error('ORDER_READ_SUPERSEDED');
           if(!base.ok&&(base.error==='FORBIDDEN'||base.error==='UNAUTHORIZED'))return base;
           if(base.ok){
@@ -273,7 +273,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
           });
         }
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         console.error('[ORDERS_READ_FAILED]',error instanceof Error?error.name:'UnknownError');
         if (active&&revision===loadRevision){
           if(baseReady){
@@ -284,6 +284,14 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
       }
     };
     void load();
+    const abortRead = () => { loadRevision++; controller.abort(); };
+    const restoreRead = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      controller = new AbortController();
+      void load();
+    };
+    window.addEventListener("pagehide", abortRead);
+    window.addEventListener("pageshow", restoreRead);
     const reload=()=>{void load();};
     window.addEventListener("kreile-sync-orders", reload);
     const unsubscribe=subscribeServerReachability(reload);
@@ -291,6 +299,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
       active = false;
       abortRead();
       window.removeEventListener("pagehide", abortRead);
+      window.removeEventListener("pageshow", restoreRead);
       if(retryTimer)clearTimeout(retryTimer);
       window.removeEventListener("kreile-sync-orders", reload);
       unsubscribe();

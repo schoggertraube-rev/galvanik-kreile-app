@@ -68,7 +68,7 @@ it('batches actual Today facts once and keeps the same qualified full-card value
  expect(base.ok).toBe(true);
  if(!base.ok)throw Error('TEST_L1_BASE_READ_FAILED');
  const source=await getOperationalOrders(authorization.data,{purpose:'today'}, readBetriebsruheInTransaction);
- for(const id of ids)expect(base.data.find(row=>row.id===id)).toEqual(source.find(row=>row.id===id));
+ for(const id of ids)expect(base.data.find(row=>row.id===id)).toEqual(JSON.parse(JSON.stringify(source.find(row=>row.id===id))));
  expect(await readTodayOrderCards(authorization.data,[])).toEqual(new Map());
  expect(await withSession(full,()=>getTodayOrderReadAction({orderIds:[]}))).toEqual({code:'OK',data:{rows:[]}});
  const options=db.$client.options,previous=options.debug;let batchQueries=0,transactions=0;

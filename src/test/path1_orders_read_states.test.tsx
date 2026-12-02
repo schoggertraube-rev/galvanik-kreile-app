@@ -101,14 +101,20 @@ describe("W4 orders read states", () => {
     expect(screen.queryByText("Noch keine Aufträge.")).not.toBeInTheDocument();
   });
 
-  it("aborts the in-flight base request when leaving the orders page", async () => {
-    ports.getOrdersBaseDb.mockReturnValueOnce(new Promise(() => {}));
+  it("aborts the base request on pagehide and restarts it on bfcache restore", async () => {
+    ports.getOrdersBaseDb.mockReturnValue(new Promise(() => {}));
     const { unmount } = render(<OrdersPage />);
     await waitFor(() => expect(ports.getOrdersBaseDb).toHaveBeenCalledTimes(1));
     const signal = ports.getOrdersBaseDb.mock.calls[0][0] as AbortSignal;
     expect(signal.aborted).toBe(false);
-    unmount();
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
     expect(signal.aborted).toBe(true);
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await waitFor(() => expect(ports.getOrdersBaseDb).toHaveBeenCalledTimes(2));
+    const restoredSignal = ports.getOrdersBaseDb.mock.calls[1][0] as AbortSignal;
+    expect(restoredSignal.aborted).toBe(false);
+    unmount();
+    expect(restoredSignal.aborted).toBe(true);
     expect(ports.getOrdersDb).not.toHaveBeenCalled();
   });
 
