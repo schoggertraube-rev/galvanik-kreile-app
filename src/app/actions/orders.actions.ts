@@ -139,6 +139,7 @@ import {readLoggingSettings,readPageReadSettings,readCompanyLetterSettings,readB
 import {canTransportInvoiceDocument} from '@/lib/server/authorization';
 import {canReadOrderPaymentCredit} from '@/lib/server/paymentSummaryRead';
 import {readCacheLoginScope} from '@/lib/server/authBootstrap';
+import { resolveOperationalReadAuthorization, type OrderResponse } from '@/lib/server/ordersListRead';
 
 async function readAuthorizedCompanyLetter(auth:AuthorizationSnapshot){
  if(!canTransportInvoiceDocument(auth))return {code:'FORBIDDEN' as const};
@@ -232,7 +233,7 @@ import type {
 import type { EvidenceReadRecord } from "@/lib/server/evidenceRead";
 
 // DTO Typen (zur Vereinfachung)
-export type OrderResponse = OperationalOrder & { cardReadErrorCode?: string | null };
+export type { OrderResponse };
 export async function getOrderPickupNoticeAction(input:unknown){const {readOrderPickupNotice}=await import("@/lib/server/commands/orderContentCommand");return readOrderPickupNotice(input);}
 export async function changeOrderPickupNoticeAction(input:unknown){
  return observeAction('changeOrderPickupNoticeAction',subjectForAction('changeOrderPickupNoticeAction',input),async()=>{
@@ -821,44 +822,6 @@ export async function getExtraWorkRateReceiptAction(input: {
   return readExtraWorkRateReceipt(authorization.data, input);
 }
 
-async function resolveOperationalReadAuthorization(): Promise<ActionResult<AuthorizationSnapshot>> {
-  let authorization;
-  try {
-    authorization = await resolveAuthorization();
-  } catch {
-    return {
-      ok: false,
-      error: "DB_ERROR",
-      message: "Auftragsdaten sind derzeit nicht verfügbar.",
-    };
-  }
-
-  if (!authorization.ok) {
-    if (authorization.reason === "AUTHORIZATION_UNAVAILABLE") {
-      return {
-        ok: false,
-        error: "DB_ERROR",
-        message: "Auftragsdaten sind derzeit nicht verfügbar.",
-      };
-    }
-    return {
-      ok: false,
-      error: "UNAUTHORIZED",
-      message: "Sitzung oder Berechtigung ist nicht verfügbar.",
-    };
-  }
-
-  if (!authorization.data.permissions.includes("perm_view_leitstand")) {
-    return {
-      ok: false,
-      error: "FORBIDDEN",
-      message: "Auftragsansicht ist nicht erlaubt.",
-    };
-  }
-
-  return { ok: true, data: authorization.data };
-}
-
 export async function getFixedStationOrdersAction(station: "angenommen" | "galvanik"): Promise<WarendurchlaufActionResult<OperationalOrder[]>> {
   return observeAction<WarendurchlaufActionResult<OperationalOrder[]>>("getFixedStationOrdersAction", subjectForAction("getFixedStationOrdersAction", { station }), async () => {
     if (station !== "angenommen" && station !== "galvanik") {
@@ -947,23 +910,6 @@ export async function getOrdersDb(): Promise<ActionResult<OrderResponse[]> & {se
     };
   }
 
- },readLoggingSettings);
-}
-
-/** The first list paint uses the same tenant-bound source as the full card read. */
-export async function getOrdersBaseDb(): Promise<ActionResult<OrderResponse[]> & {serverReadAt?:string;cacheLoginScope?:string}> {
- return observeAction('getOrdersBaseDb',subjectForAction('getOrdersDb',undefined),async()=>{
-  noStore();
-  const authorization=await resolveOperationalReadAuthorization();
-  if(!authorization.ok)return authorization.error==='FORBIDDEN'||authorization.error==='UNAUTHORIZED'?{...authorization,serverReadAt:new Date().toISOString(),cacheLoginScope:await readCacheLoginScope()}:authorization;
-  try{
-   const {getOperationalOrders}=await import('@/lib/server/operationalOrders');
-   const data=await withPageReadPhase('orders.list.base',()=>getOperationalOrders(authorization.data,{purpose:'today'},readBetriebsruheInTransaction));
-   return {ok:true,data,serverReadAt:new Date().toISOString()};
-  }catch(error:unknown){
-   console.error('[ORDER_BASE_READ_ERROR]',{name:error instanceof Error?error.name:'UnknownError',code:'ORDER_BASE_READ_FAILED'});
-   return {ok:false,error:'DB_ERROR',message:'Auftragsdaten konnten nicht sicher geladen werden.'};
-  }
  },readLoggingSettings);
 }
 

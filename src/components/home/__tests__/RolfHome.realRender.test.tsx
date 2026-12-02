@@ -21,8 +21,8 @@ vi.mock('@/app/actions/today.actions',()=>({readTodayOwnNoteAction:ports.readNot
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: ports.requestCreate }));
 vi.mock('@/components/communication/CommunicationPanel',()=>({CommunicationPanel:({targetId,invoiceOriginal}:{targetId:string;invoiceOriginal?:{documentId:string}})=><div data-testid="TEST-canonical-composer" data-customer={targetId} data-original={invoiceOriginal?.documentId}/> }));
 vi.mock("@/app/actions/communications.actions", () => ({ listOutlookInboxAction: ports.listInbox,confirmInvoiceHandoverAction:ports.confirmHandover }));
+vi.mock("@/lib/offline/ordersListClient", () => ({ fetchOrdersBaseList: () => ports.readWeekOrders() }));
 vi.mock("@/app/actions/orders.actions", () => ({
-  getOrdersBaseDb: () => ports.readWeekOrders(),
   getOrdersDb: () => ports.readWeekOrders(),
 }));
 vi.mock("@/app/actions/eingang.actions",()=>({getIntakeDraftsAction:vi.fn(async()=>({code:"OK",drafts:[]})),discardIntakeDraftAction:vi.fn(async()=>({code:"OK",drafts:[]}))}));

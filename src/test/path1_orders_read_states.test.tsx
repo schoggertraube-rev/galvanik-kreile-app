@@ -9,7 +9,8 @@ const ports = vi.hoisted(() => ({
   openOrder: vi.fn(),
 }));
 
-vi.mock("@/app/actions/orders.actions", () => ({ getOrdersBaseDb: ports.getOrdersBaseDb,getOrdersDb: ports.getOrdersDb }));
+vi.mock("@/app/actions/orders.actions", () => ({ getOrdersDb: ports.getOrdersDb }));
+vi.mock("@/lib/offline/ordersListClient", () => ({ fetchOrdersBaseList: ports.getOrdersBaseDb }));
 vi.mock("@/components/layout/GlobalCreateFlow", () => ({ requestGlobalCreate: vi.fn() }));
 vi.mock("@/lib/auth/PermissionsContext", () => ({
   usePermissions: () => ({ hasPermission: () => false, loading: false }),
@@ -98,6 +99,23 @@ describe("W4 orders read states", () => {
     fireEvent.change(screen.getByPlaceholderText("Auftrag, Kunde, Teil oder Oberfläche"), { target: { value: "nicht-vorhanden" } });
     expect(await screen.findByText("Kein Auftrag für „nicht-vorhanden“.")).toBeInTheDocument();
     expect(screen.queryByText("Noch keine Aufträge.")).not.toBeInTheDocument();
+  });
+
+  it("aborts the base request on pagehide and restarts it on bfcache restore", async () => {
+    ports.getOrdersBaseDb.mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<OrdersPage />);
+    await waitFor(() => expect(ports.getOrdersBaseDb).toHaveBeenCalledTimes(1));
+    const signal = ports.getOrdersBaseDb.mock.calls[0][0] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(signal.aborted).toBe(true);
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await waitFor(() => expect(ports.getOrdersBaseDb).toHaveBeenCalledTimes(2));
+    const restoredSignal = ports.getOrdersBaseDb.mock.calls[1][0] as AbortSignal;
+    expect(restoredSignal.aborted).toBe(false);
+    unmount();
+    expect(restoredSignal.aborted).toBe(true);
+    expect(ports.getOrdersDb).not.toHaveBeenCalled();
   });
 
   it("opens the selected order with its ID", async () => {

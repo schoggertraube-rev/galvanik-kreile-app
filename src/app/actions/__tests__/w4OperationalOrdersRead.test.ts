@@ -406,39 +406,72 @@ describe("W4 operational order read actions", () => {
     );
   });
 
+  it("serves the tenant-bound base list with the same response fields", async () => {
+    const { GET } = await import("@/app/api/lesen/auftraege/route");
+    ports.resolveAuthorization.mockResolvedValue({ ok: true, data: snapshot() });
+    ports.getOperationalOrders.mockResolvedValue([]);
+    const stored = await GET(new Request("http://localhost/api/lesen/auftraege?stufe=basis"));
+    expect(stored.status).toBe(200);
+    expect(stored.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(stored.headers.get("Vary")).toBe("Cookie");
+    const body = await stored.text();
+    const { serverReadAt } = JSON.parse(body);
+    expect(serverReadAt).toEqual(expect.any(String));
+    expect(body).toBe(JSON.stringify({ ok: true, data: [], serverReadAt }));
+    expect(ports.getOperationalOrders).toHaveBeenCalledWith(snapshot(), { purpose: "today" }, expect.any(Function));
+  });
+
+  it("returns distinct GET statuses for session, permission and availability failures", async () => {
+    const { GET } = await import("@/app/api/lesen/auftraege/route");
+    const request = new Request("http://localhost/api/lesen/auftraege?stufe=basis");
+    ports.resolveAuthorization
+      .mockResolvedValueOnce({ ok: false, reason: "INVALID_SESSION" })
+      .mockResolvedValueOnce({ ok: true, data: { ...snapshot(), permissions: [] } })
+      .mockRejectedValueOnce(new Error("TEST database failure"));
+    for (const [status, error] of [[401, "UNAUTHORIZED"], [403, "FORBIDDEN"], [503, "DB_ERROR"]] as const) {
+      const response = await GET(request);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ ok: false, error });
+    }
+    expect(ports.getOperationalOrders).not.toHaveBeenCalled();
+  });
+
   it("source-locks post-guard dynamic loading, one uncached v1 reader, and no repository fallback", async () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-    const [actions, adapter, reader, repository] = await Promise.all([
+    const [actions, list, adapter, reader, repository] = await Promise.all([
       readFile(path.join(root, "app/actions/orders.actions.ts"), "utf8"),
+      readFile(path.join(root, "lib/server/ordersListRead.ts"), "utf8"),
       readFile(path.join(root, "lib/server/operationalOrders.ts"), "utf8"),
       readFile(path.join(root, "lib/server/orderStationRead.ts"), "utf8"),
       readFile(path.join(root, "lib/repositories/ordersRepository.ts"), "utf8"),
     ]);
 
     const actionSource = parseSource("orders.actions.ts", actions);
-    const staticOperationalImports = actionSource.statements
+    const listSource = parseSource("ordersListRead.ts", list);
+    const staticOperationalImports = [...actionSource.statements, ...listSource.statements]
       .filter(ts.isImportDeclaration)
       .filter((statement) => ts.isStringLiteral(statement.moduleSpecifier))
       .map((statement) => (statement.moduleSpecifier as ts.StringLiteral).text)
       .filter((moduleName) => moduleName === "@/lib/server/operationalOrders");
     expect(staticOperationalImports).toEqual([]);
 
-    for (const [functionName, readerName] of [
-      ["getOrdersDb", "getOperationalOrders"],
-      ["getOrderCountDb", "getOperationalOrderCount"],
+    for (const [source, functionName, readerName] of [
+      [actionSource, "getOrdersDb", "getOperationalOrders"],
+      [listSource, "getOrdersBaseDb", "getOperationalOrders"],
+      [actionSource, "getOrderCountDb", "getOperationalOrderCount"],
     ] as const) {
-      const fn = findFunction(actionSource, functionName);
+      const fn = findFunction(source, functionName);
       const guard = callPositions(
-        actionSource,
+        source,
         fn,
         "resolveOperationalReadAuthorization",
       );
-      const dynamicBinding = findDynamicImportBinding(actionSource, fn, readerName);
-      const readerCalls = callPositions(actionSource, fn, dynamicBinding.localName);
+      const dynamicBinding = findDynamicImportBinding(source, fn, readerName);
+      const readerCalls = callPositions(source, fn, dynamicBinding.localName);
       expect(guard).toHaveLength(1);
       expect(readerCalls).toHaveLength(1);
-      expect(guard[0]).toBeLessThan(dynamicBinding.importCall.getStart(actionSource));
-      expect(dynamicBinding.importCall.getStart(actionSource)).toBeLessThan(readerCalls[0]);
+      expect(guard[0]).toBeLessThan(dynamicBinding.importCall.getStart(source));
+      expect(dynamicBinding.importCall.getStart(source)).toBeLessThan(readerCalls[0]);
     }
     const actionStringLiterals: string[] = [];
     const visitAction = (node: ts.Node) => {
@@ -446,6 +479,7 @@ describe("W4 operational order read actions", () => {
       ts.forEachChild(node, visitAction);
     };
     visitAction(actionSource);
+    visitAction(listSource);
     expect(actionStringLiterals).not.toContain(KREILE_TENANT_SLUG);
 
     const adapterSource = parseSource("operationalOrders.ts", adapter);
