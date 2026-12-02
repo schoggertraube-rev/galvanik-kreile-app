@@ -126,7 +126,10 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     return () => document.removeEventListener("keydown", handleShortcut);
   }, [close, onOpenChange, open]);
 
-  useEffect(() => clearPending, [clearPending]);
+  useEffect(() => () => {
+    requestSequence.current += 1;
+    clearPending();
+  }, [clearPending, open]);
 
   const runSearch = useCallback(async (term: string) => {
     const sequence = ++requestSequence.current;
@@ -136,8 +139,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     setCheckedAt(null);
     setTruncated(false);
     setCheckedSources([]);
-    try {
-      const result = await search(term);
+    const showResult = (result: SearchTenantResult) => {
       if (sequence !== requestSequence.current) return;
       const next = stateForResult(result);
       setState(next.state);
@@ -146,6 +148,9 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
       setCheckedAt(next.checkedAt);
       setTruncated(next.truncated);
       setCheckedSources(next.checkedSources);
+    };
+    try {
+      showResult(await search(term, showResult));
     } catch {
       if (sequence !== requestSequence.current) return;
       setState("error");
@@ -158,11 +163,11 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
   }, [search]);
 
   const changeQuery = useCallback((value: string) => {
+    requestSequence.current += 1;
     setQuery(value);
     clearPending();
     const term = value.trim();
     if (term.length < SEARCH_MIN_QUERY_LENGTH) {
-      requestSequence.current += 1;
       setState("idle");
       setHits([]);
       setMessage("");
