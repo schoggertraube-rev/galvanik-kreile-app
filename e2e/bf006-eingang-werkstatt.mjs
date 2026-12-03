@@ -82,8 +82,8 @@ try {
   });
   const spec = name => page.locator(`[data-spec-id="${name}"]`);
   const orderCard = () => page.getByRole("dialog", { name: `Auftragskarte ${order.order_number}`, exact: true });
-  const originals = () => page.getByRole("dialog", { name: "Fotos & Dokumente", exact: true });
-  const openOriginal = originals().getByRole("listitem").filter({ hasText: fileName })
+  const openOriginal = () => orderCard().getByRole("region", { name: "Fotos und Dokumente", exact: true })
+    .getByRole("listitem").filter({ hasText: fileName })
     .getByRole("button", { name: "Öffnen", exact: true });
   const createIntake = page.getByRole("button", { name: /Wareneingang anlegen/ });
   await step("Geschützte Route vor der Anmeldung aufrufen", "Weiterleitung auf /start und keine Eingangsaktion", async () => {
@@ -192,14 +192,13 @@ try {
     await expect(orderCard()).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "02-werkstatt-nach-neuladen.png") });
   });
-  await step("Foto-Dialog am selben Auftrag öffnen", "Der Dialog zeigt das Original mit Schaltfläche Öffnen", async () => {
-    await orderCard().getByRole("button", { name: "Foto", exact: true }).click();
-    await expect(openOriginal).toBeEnabled();
+  await step("Eingangsoriginal am selben Auftrag finden", "Fotos & Dokumente zeigt die gebuchte Datei mit Schaltfläche Öffnen", async () => {
+    await expect(openOriginal()).toBeEnabled();
   });
   await step("Eingangsoriginal öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 20_000 }),
-      openOriginal.click(),
+      openOriginal().click(),
     ]);
     const source = new URL(download.url());
     expect(source.origin === storage && source.pathname.startsWith("/storage/v1/object/sign/scans/")).toBe(true);
