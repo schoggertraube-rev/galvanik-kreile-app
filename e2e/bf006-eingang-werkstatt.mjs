@@ -7,6 +7,7 @@ import postgres from "postgres";
 
 const app = "http://127.0.0.1:3100";
 const storage = "http://127.0.0.1:54321";
+const protectedRoute = "/warendurchlauf/wareneingang";
 const db = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const tenant = "galvanik-kreile";
 const actorId = "00000000-f0be-4006-a000-000000000001";
@@ -84,17 +85,32 @@ try {
   const originals = () => page.getByRole("dialog", { name: "Fotos & Dokumente", exact: true });
   const openOriginal = originals().getByRole("listitem").filter({ hasText: fileName })
     .getByRole("button", { name: "Öffnen", exact: true });
+  const createIntake = page.getByRole("button", { name: /Wareneingang anlegen/ });
+  await step("Geschützte Route vor der Anmeldung aufrufen", "Weiterleitung auf /start und keine Eingangsaktion", async () => {
+    await page.goto(protectedRoute);
+    await expect(page).toHaveURL(url => url.origin === app && url.pathname === "/start");
+    await expect(createIntake).toHaveCount(0);
+  });
   await step("TEST-Meister anmelden", "PIN-Eingabe und angemeldete Startseite", async () => {
-    await page.goto("/start");
     await page.locator('button[title="F0 Verify Writer"]').click();
     // Existing synthetic BF-006 fixture. No login data is published in the trace.
     await page.locator('input[type="password"]').fill("4711");
     await page.waitForURL(url => url.origin === app && url.pathname === "/");
-    expect((await context.cookies(app)).some(cookie => cookie.name === "kreile_app_session")).toBe(true);
+    // Playwright's URL filter hides Secure cookies on the HTTP loopback IP.
+    // Inspect the browser's stored cookie, scoped to this test server.
+    const hostname = new URL(app).hostname;
+    await expect.poll(async () => (await context.cookies()).some(cookie =>
+      cookie.name === "kreile_app_session" && cookie.domain === hostname && cookie.httpOnly && cookie.secure,
+    )).toBe(true);
+  });
+  await step("Geschützte Route nach der Anmeldung öffnen", "HTTP 200 und sichtbare Eingangsaktion ohne erneuten Login", async () => {
+    const response = await page.goto(protectedRoute);
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL(url => url.origin === app && url.pathname === protectedRoute);
+    await expect(createIntake).toBeVisible();
   });
   await step("Wareneingang anlegen", "Vorhandenes Formular mit Kundensuche", async () => {
-    await page.goto("/warendurchlauf/wareneingang");
-    await page.getByRole("button", { name: /Wareneingang anlegen/ }).click();
+    await createIntake.click();
     await expect(spec("eingang.kundensuche")).toBeVisible();
   });
   await step("TEST-Kunde wählen", "Kundentreffer wird in den Auftrag übernommen", async () => {
@@ -172,10 +188,17 @@ try {
     await orderCard().getByRole("button", { name: "Foto", exact: true }).click();
     await expect(openOriginal).toBeEnabled();
   });
-  await step("Original öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
+  const privateOriginal = page.getByRole("link", { name: "Privates Original jetzt öffnen", exact: true });
+  await step("Öffnen am Original anklicken", "Die Oberfläche bietet den Link Privates Original jetzt öffnen an", async () => {
+    await openOriginal.click();
+    if (!await privateOriginal.waitFor({ state: "visible", timeout: 12_000 }).then(() => true, () => false)) {
+      throw new Error("PRIVATE_ORIGINAL_LINK_MISSING");
+    }
+  });
+  await step("Privates Original jetzt öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 20_000 }),
-      openOriginal.click(),
+      privateOriginal.click(),
     ]);
     const source = new URL(download.url());
     expect(source.origin === storage && source.pathname.startsWith("/storage/v1/object/sign/scans/")).toBe(true);
@@ -187,7 +210,9 @@ try {
   await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(proof, null, 2) + "\n");
   console.log("BF006_EINGANG_WERKSTATT=PASS");
 } catch (error) {
-  const actual = error.name === "TimeoutError" || error.matcherResult
+  const actual = error.message === "PRIVATE_ORIGINAL_LINK_MISSING"
+    ? "Nach Öffnen erschien kein Link Privates Original jetzt öffnen."
+    : error.name === "TimeoutError" || error.matcherResult
     ? "Erwarteter Browser- oder Datenbankzustand wurde nicht erreicht."
     : "Aktion oder technische Prüfung fehlgeschlagen.";
   const failure = { result: "FAIL", firstFailure: current, actual, orderId: order?.id ?? null, checks };
