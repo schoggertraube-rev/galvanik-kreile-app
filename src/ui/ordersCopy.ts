@@ -21,6 +21,7 @@ export const ORDER_CARD_TEMPLATE_COPY={
  materialMissing:'Material nicht hinterlegt',extraWorkCount:(count:number)=>`${count} Mehrarbeit`,
  workTimeTotal:(total:string,planned:string|null)=>`gesamt ${total}${planned===null?'':` von ${planned} laut KV`}`,
  recordDocuments:'Unterlagen & Verweise',recordHistory:'Historie',recordEmpty:'Im Vorgang sind noch keine Ereignisse protokolliert.',
+ recordSourceMissing:(source:string)=>`${source} ist gerade nicht lesbar · die übrigen Unterlagen siehst du.`,
  toCase:'Zum Vorgang',close:'Schließen',loading:'Wird geladen.',unavailable:'Der aktuelle Stand konnte nicht geladen werden.',
 } as const;
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;

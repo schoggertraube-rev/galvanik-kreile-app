@@ -9,9 +9,23 @@
 .links button { padding-inline: var(--kr-arbeit-zeilenpolster); border-block-start: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
 .images button:disabled, .links button:disabled { opacity: var(--kr-arbeit-inaktiv); cursor: default; }
 .aside button:focus-visible { outline: var(--kr-arbeit-fokusring); outline-offset: var(--kr-arbeit-fokusabstand); }
+.record { display: grid; gap: var(--kr-arbeit-auftragsabstand); min-inline-size: 0; }
+.recordSummary { padding: var(--kr-arbeit-auftragshinweis); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); }
+.recordSummary p { margin-block-end: 0; color: var(--kr-arbeit-neben); }
+.recordColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--kr-arbeit-auftragsabstand); }
+.recordColumns > section { min-inline-size: 0; }
+.recordColumns h3 { margin-block-start: 0; }
+.recordList { display: grid; gap: var(--kr-arbeit-eng); }
+.recordList button { appearance: none; display: grid; grid-template-columns: auto minmax(0,1fr); gap: var(--kr-arbeit-abstand); align-items: center; min-block-size: var(--kr-arbeit-touch); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: start; cursor: pointer; }
+.recordList button span:last-child { display: grid; min-inline-size: 0; }
+.recordList small { color: var(--kr-arbeit-neben); overflow-wrap: anywhere; }
+.recordHistory { display: grid; gap: var(--kr-arbeit-abstand); margin: 0; padding: 0; list-style: none; }
+.recordHistory li { display: grid; gap: var(--kr-arbeit-eng); padding-block: var(--kr-arbeit-zeilenpolster); border-block-end: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
+.recordHistory time { color: var(--kr-arbeit-neben); font-size: var(--kr-arbeit-klein); }
 
 @media (max-width: 699px) {
   .aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .images, .links { grid-column: 1 / -1; }
   .metric b { font-size: var(--kr-arbeit-auftragstitel-klein); }
+  .recordColumns { grid-template-columns: minmax(0, 1fr); }
 }

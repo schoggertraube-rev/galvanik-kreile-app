@@ -3,7 +3,7 @@ import {captureDeviceReadFence,readDevicePortResponse,retainDevicePortResponse} 
 import {capturePendingItemFinished,type PendingDeviceRead} from '@/lib/offline/pendingStore';
 import {deviceOrderCardData} from '@/lib/offline/collectDeviceLists';
 import {readCacheScopeMarker} from '@/lib/offline/cacheScopeMarker';
-import { ORDER_CARD_NETWORK_COPY } from '@/ui/ordersCopy';
+import { ORDER_CARD_NETWORK_COPY, ORDER_CARD_TEMPLATE_COPY } from '@/ui/ordersCopy';
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {invoiceSettingsCorrection} from '@/lib/client/invoiceSourceCorrection';
 import {E_INVOICE_CORRECTION_COPY} from '@/ui/situationCatalog';
@@ -51,6 +51,7 @@ import {
 } from "@/app/actions/customers.actions";
 import {getOrderStationReceiptAction} from "@/app/warendurchlauf/actions";
 import {createOrderIntakeAction} from "@/app/actions/eingang.actions";
+import {leseVorgangsakteAction} from "@/app/actions/logging.actions";
 import {useGalvanikHandoffAttachmentPorts} from "@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter";
 import { DomainAttachmentPanel } from "@/components/attachments/DomainAttachmentPanel";
 import { CommunicationPanel } from "@/components/communication/CommunicationPanel";
@@ -80,6 +81,7 @@ import {
   type OrderCardModel,
   type OrderCardPaymentContext,
   type OrderCardState,
+  type OrderRecordRead,
   type OrderTemplateToolsModel,
   type PickupValues,
 } from "@/modules/orders/public";
@@ -1545,6 +1547,22 @@ export function OrderCardAppAdapter({
   ]);
   const close =
     onClose ?? (fallbackHref ? () => router.replace(fallbackHref) : storeClose);
+  const readRecord=useCallback<OrderRecordRead>(async()=>{
+    const result=await leseVorgangsakteAction({typ:'auftrag',id:orderId});
+    if(result.code!=='OK')return {code:'ERROR'};
+    return {code:'OK',data:{
+      heading:result.kopf.titel,
+      subtitle:result.kopf.untertitel,
+      number:result.kopf.nummer,
+      summary:result.kopf.satz,
+      references:result.unterlagen.map(reference=>({
+        id:reference.id,kind:reference.art,title:reference.titel,detail:reference.zusatz,
+        target:{type:reference.ziel.typ,id:reference.ziel.id},
+      })),
+      history:result.verlauf.map(entry=>({id:entry.id,at:entry.zeit,actor:entry.akteur,text:entry.text,reason:entry.grund})),
+      missingSources:result.quellenFehlen.map(source=>ORDER_CARD_TEMPLATE_COPY.recordSourceMissing(source)),
+    }};
+  },[orderId]);
   const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
     const lines=snapshot.card.items.flatMap(item=>item.extraWork);
     const amounts=lines.map(line=>line.amountCents);
@@ -1556,6 +1574,7 @@ export function OrderCardAppAdapter({
       : quote?.plannedHours!=null&&Number.isFinite(Number(quote.plannedHours))?Math.round(Number(quote.plannedHours)*60):null;
     const basis=quote?.totalNetCents??null,limits=snapshot.workshop?.grenzen;
     return {
+      identity:{customerName:snapshot.card.customerName,orderNumber:snapshot.card.orderNumber,title:snapshot.card.title},
       imageCount:state.kind==='data'?state.card.evidence.length:0,
       workTime:snapshot.workshop?.arbeitszeit?{todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes}:null,
       extraWork:{totalCents,hourlyRateCents:snapshot.master?.currentRate?.hourlyRateCents??null,stepMinutes:limits?.schrittMinuten??null,
@@ -1592,6 +1611,7 @@ export function OrderCardAppAdapter({
       state={state}
       actions={actions}
       templateTools={templateTools}
+      readRecord={showingDevice?undefined:readRecord}
       attachmentPanel={
         state.kind === "data" && attachmentVisible ? (
           <OrderStationAttachmentPanel

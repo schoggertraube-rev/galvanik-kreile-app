@@ -8,7 +8,7 @@ import {ACTOR_COPY,QUOTE_CANCELLED_ORDER_COPY as cancelledCopy,ORDER_HANDOVER_CO
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Auftragsreiter } from "@/ui/kr/design-final";
-import { OrderTemplateTools, type OrderTemplateToolsModel } from "./OrderTemplateTools";
+import { OrderTemplateTools, type OrderRecordRead, type OrderTemplateToolsModel } from "./OrderTemplateTools";
 import {
   goodsOutAgreementButtonText,
   type OrderCardActionPorts,
@@ -179,6 +179,7 @@ export function OrderCardView({
   standVom,
   deviceInvoiceId,
   templateTools,
+  readRecord,
   onOpenCustomer,
   onOpenInvoice,
   onClose,
@@ -197,6 +198,7 @@ export function OrderCardView({
   standVom?: string;
   deviceInvoiceId?: string;
   templateTools?: OrderTemplateToolsModel | null;
+  readRecord?: OrderRecordRead;
   onOpenCustomer: (id: string) => void;
   onOpenInvoice?: (id: string) => void;
   onClose: () => void;
@@ -430,7 +432,8 @@ export function OrderCardView({
   const rail = <><KartenBlock><OrderTemplateTools model={templateTools ?? null} onOpenCustomer={()=>onOpenCustomer(card.customerId)}
     onOpenPhotos={photoPanel?()=>setPhotosOpen(true):undefined}
     onOpenDocuments={actions.label.visible&&actions.label.enabled?()=>void actions.onPrintLabel():undefined}
-    onOpenQuote={templateTools?.quote?()=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'kv',arg:templateTools.quote!.id}})):undefined}/></KartenBlock>
+    onOpenQuote={templateTools?.quote?()=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'kv',arg:templateTools.quote!.id}})):undefined}
+    readRecord={readRecord}/></KartenBlock>
     {device === "desktop" && quickActions.length ? <KartenBlock><Schnellaktionen aktionen={quickActions} als="raster" /></KartenBlock> : null}<div id={tabTargets.history}><KartenBlock label={ORDER_CARD_TEMPLATE_COPY.tabs.history}><Verlauf eintraege={history} /></KartenBlock></div></>;
   const footer = device === "desktop" ? <footer className="kr-kartenfuss"><Button text="Schließen" onClick={onClose} />{next ? <Button art="primaer" icon={next.icon} text={next.text} aria-busy={commandBusy} disabled={serverBusy||!next.enabled} onClick={next.onClick} /> : null}</footer> : quickActions.length ? <Schnellaktionen aktionen={quickActions} als="dock" /> : undefined;
 

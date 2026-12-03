@@ -45,6 +45,7 @@ vi.mock("@/app/actions/payments.actions", () => ({
   confirmPaymentAction: ports.confirmPayment,
 }));
 vi.mock("@/app/actions/eingang.actions", () => ({ createOrderIntakeAction: ports.duplicate }));
+vi.mock("@/app/actions/logging.actions", () => ({ leseVorgangsakteAction: vi.fn() }));
 vi.mock("@/app/actions/invoices.actions", () => ({}));
 vi.mock("@/app/actions/goodsOut.actions", () => ({ recordGoodsOutAction: ports.recordGoodsOut }));
 vi.mock("@/app/actions/pdf.actions", () => ({ generateDeliveryNote: ports.deliveryNote }));

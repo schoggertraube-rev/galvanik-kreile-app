@@ -651,3 +651,15 @@ it('shows the approved pending completion without a success receipt or blocking 
  expect(screen.getByRole('button',{name:'Termin ändern'})).not.toBeDisabled();
  expect(screen.queryByText('Teil ist fertig.')).not.toBeInTheDocument();
 });
+
+it('loads the actual record only after opening the record sheet',async()=>{
+ const readRecord=vi.fn(async()=>({code:'OK' as const,data:{heading:'Vorgangsakte',subtitle:'TEST Kunde · TEST Teil',number:'TEST-A-42',summary:'TEST aktueller Grund',references:[{id:'TEST-ref',kind:'kv',title:'TEST Unterlage',detail:'TEST-KV-1',target:{type:'kv',id:'TEST-ref'}}],history:[{id:'TEST-event',at:'2026-12-03T08:00:00Z',actor:'TEST Ada',text:'TEST Ereignis',reason:null}],missingSources:['TEST Fotos sind gerade nicht lesbar']}}));
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()} readRecord={readRecord}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,extraWork:{totalCents:0,hourlyRateCents:null,stepMinutes:null,marginCents:null,stopCents:null},quote:null}}/>);
+ expect(readRecord).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Vorgangsakte'}));
+ expect(await screen.findByText('TEST Unterlage')).toBeInTheDocument();
+ expect(screen.getByText(/TEST Ereignis/)).toBeInTheDocument();
+ expect(screen.getByText('TEST Fotos sind gerade nicht lesbar')).toBeInTheDocument();
+ expect(readRecord).toHaveBeenCalledOnce();
+});
