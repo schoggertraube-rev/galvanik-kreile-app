@@ -532,14 +532,20 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const executable=choice?.haupt&&runCaptureProposal&&getCapture?choice.haupt:null;
   const proposalAction=executable?<div><p>{executable.satz}</p><Button art="primaer" text={executable.knopf} disabled={busy} onClick={()=>void runProposal(executable)}/></div>
     :choice?.frage&&runCaptureProposal&&getCapture?<div><p>{choice.frage.satz}</p>{choice.frage.kandidaten.map(option=><div key={option.vorschlagId}>
-       <Button text={option.kunde} disabled={busy} onClick={()=>void runProposal(option)}/><p>{option.grund}</p></div>)}</div>
+       <Button text={[option.kunde, option.ort].filter(Boolean).join(" · ")} disabled={busy} onClick={()=>void runProposal(option)}/><p>{option.grund}</p></div>)}
+       {!choice.frage.kandidaten.length?<Button art="primaer" text="Kunde suchen" disabled={busy} onClick={()=>void assign()}/>:null}
+     </div>
     :null;
   const showSituation=Boolean(!mode&&!receiving&&capture&&hasCapturedContent&&!showCamera&&!hidePreviousResult&&
     (choice?.haupt||capture.files.some(file=>file.secured===true)||
       situationRequested&&Boolean(capture.recognition?.text.trim())&&!["notiz","unklar"].includes(capture.recognition?.kind??"unklar")));
   const readSituation=async()=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);try{const saved=await saveNote();if(saved){setSituationRequested(true);setHidePreviousResult(false);}}catch(cause){console.error("[INTAKE_NOTE_SAVE_FAILED]",cause);setError("Speichern fehlgeschlagen · Text bleibt erhalten. Code: INTAKE_NOTE_SAVE_FAILED.");}finally{inFlight.current=false;setBusy(false);}};
+  const canPrepareQuote = ports.canCreateQuote && capture?.openConcerns?.includes("kv_anfrage")
+    && Boolean(capture.recognition?.text.trim()) && (capture.recognition?.text.length ?? 0) <= 6000;
   const resultMain = capture && hasCapturedContent && !mode && !receiving && !busy && !showCamera && !hidePreviousResult ? recognizedKind === "anfrage" ?
-    <Button data-spec-id="rein.erfassen-aus-eingang" art="primaer" text={CAPTURE_COPY.order} onClick={() => onOrder(capture.customerId ?? undefined, capture)} />
+    canPrepareQuote
+      ? <Button data-spec-id="rein.erfassen-aus-eingang" art="primaer" text="KV vorbereiten" onClick={() => openObject("kv-vorbereiten", capture.id)} />
+      : <Button data-spec-id="rein.erfassen-aus-eingang" art="primaer" text={CAPTURE_COPY.order} onClick={() => onOrder(capture.customerId ?? undefined, capture)} />
     : recognizedKind === "kontakt" ? <Button data-spec-id="rein.kontakt-anlegen" art="primaer" text={CAPTURE_COPY.customer} onClick={() => { const reason = onCustomer(capture); if (reason) setError(reason); }} />
     : recognizedKind === "rechnung" ? ports.canManageMoney ? <Button data-spec-id="rein.rechnung-pruefen" art="primaer" text={CAPTURE_COPY.invoice} onClick={() => openObject("rechnungein", capture.id)} />
       : <Button data-spec-id="rein.fuers-buero" art="primaer" text={CAPTURE_COPY.office} onClick={() => onClose("Gespeichert · Büro prüft")} />

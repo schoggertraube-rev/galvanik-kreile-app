@@ -49,6 +49,12 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
     if (hit.type === "ORDER") openOrder(hit.id);
     else if (hit.type === "CUSTOMER") openCustomer(hit.id);
     else if (hit.type === "INVOICE") openInvoice(hit.id);
+    else if (hit.type === "INTAKE") {
+      window.dispatchEvent(new CustomEvent("kreile:oeffne", {
+        detail: { ziel: "original", arg: hit.id },
+        cancelable: true,
+      }));
+    }
     else router.push(hit.href);
   };
 

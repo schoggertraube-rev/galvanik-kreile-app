@@ -8,6 +8,8 @@ export {
 } from './server/incomingInvoice';
 export type {InvoiceDependencies} from './server/incomingInvoice';
 export {readIntakeMessages,readIntakeMessagesForAuthorization,projectIntakeMessageSources} from './server/intakeMessages';
+export { readIntakeSearchRecords } from "./server/intakeSearch";
+export { readIntakeQuoteTextInTransaction } from "./server/intakeQuoteText";
 export {readIntakeAssignment,assignIntakeCustomer,canAssignIntakeCustomer,setIntakeNoBusiness,createCustomerForIntake} from './server/intakeAssignment';
 export {selectIntakeConcern,finishIntakeUse,reopenIntake} from './server/intakeLifecycle';
 export {recordIntakeTaskEffect} from './server/intakeTaskEffect';

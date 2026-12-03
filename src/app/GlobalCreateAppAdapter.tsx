@@ -124,11 +124,18 @@ export function GlobalCreateAppAdapter() {
   }),[]);
   const taskPorts=useMemo<TaskPorts>(()=>({read:getIntakeTaskAction,save:saveIntakeTaskAction,complete:completeIntakeTaskAction,canCompleteTaskArea:area=>isAppRole(role)&&canCompleteTaskArea({role,areas},area),referenceTargets:['kunde','auftrag'],openInvoice:id=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'rechnungein',arg:id+'#klaeren'}})),openReference:reference=>{if(reference.type==='kunde'&&reference.id)openCustomer(reference.id);if(reference.type==='auftrag'&&reference.id)openOrder(reference.id);}}),[openCustomer,openOrder,areas,role]);
   const assignmentPorts=useMemo<AssignmentPorts>(()=>({read:getIntakeAssignmentAction,assign:assignIntakeCustomerAction,noBusiness:setIntakeNoBusinessAction,
-    search:async query=>{const result=await searchOrderIntakeCustomersAction({query});return result.ok?{code:'OK',customers:result.data.customers.map(customer=>({id:customer.id,name:customer.name}))}:{code:'UNAVAILABLE',message:result.message};},
+    search:async query=>{const result=await searchOrderIntakeCustomersAction({query});return result.ok?{code:'OK',customers:result.data.customers.map(customer=>({id:customer.id,name:customer.name,city:customer.city}))}:{code:'UNAVAILABLE',message:result.message};},
     openCustomer,openConversation:id=>router.push('/nachrichten?gruppe='+encodeURIComponent(id)),
-    openCapture:view=>requestGlobalCreate({intent:'DIRECT_INTAKE',prefill:{sourceItemId:view.itemId,intakeKind:hasArea('preise')?'kv':'auftrag',customerId:view.customer?.id??(view.proposals.length===1?view.proposals[0].id:undefined)}}),
+    openCapture:view=>{
+      if(canAction('createQuote')&&(view.openConcerns??view.concerns).includes('kv_anfrage')){
+        requestGlobalCreate({intent:'QUOTE',prefill:{sourceItemId:view.itemId}});
+        return;
+      }
+      requestGlobalCreate({intent:'DIRECT_INTAKE',prefill:{sourceItemId:view.itemId,intakeKind:'auftrag',
+        customerId:view.customer?.id??(view.proposals.length===1?view.proposals[0].id:undefined)}});
+    },
     openNewCustomer:(view,supplier)=>requestGlobalCreate({intent:'CUSTOMER',prefill:{sourceItemId:view.itemId,sourceVersion:view.version,name:view.senderName??undefined,email:view.senderAddress??undefined,...(supplier?{customerMode:'lieferant'}:{})}}),
-  }),[openCustomer,router,hasArea]);
+  }),[openCustomer,router,canAction]);
   const [resumeQuoteId, setResumeQuoteId] = useState<string | null>(null);
   const [resumeQuoteConversionId, setResumeQuoteConversionId] = useState<string | null>(null);
   const canCreateCustomer = canAction("createCustomer");
