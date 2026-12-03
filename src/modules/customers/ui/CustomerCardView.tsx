@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CustomerAgreementCommandResult,
   CustomerAgreementRecord,
@@ -18,15 +18,16 @@ import type { CustomerCardModel } from "../server/types";
 import { CustomerAgreementDialog } from "./CustomerAgreementDialog";
 import type { CustomerAddressInput, CustomerAddressResult } from "../customerAddress";
 import { GERAET_ZUERST_COPY } from "@/ui/offlineCopy";
+import {CUSTOMER_CARD_TEMPLATE_COPY} from '@/ui/customersCopy';
 import {
   Auftragszeile,
   Button,
   Chip,
   Fakten,
   Hinweis,
+  Icon,
   Karte,
   KartenBlock,
-  Kartenkopf,
   NaechsteAktion,
   Notiz,
   Schnellaktionen,
@@ -37,6 +38,7 @@ import {
   type Geraet,
   type SchnellAktion,
 } from "@/ui/kr";
+import styles from './customers.module.css';
 
 function due(value: string | null) {
   if (!value) return "Kein Termin";
@@ -105,12 +107,6 @@ function subscribeDevice(onChange: () => void) {
 
 const readServerDevice = (): Geraet => "desktop";
 
-function customerType(type: string) {
-  if (type === "business" || type === "Geschäftskunde") return "Gewerbekunde";
-  if (type === "private" || type === "privat" || type === "Privatkunde") return "Privatkunde";
-  return type || "Kundentyp nicht hinterlegt";
-}
-
 function isClosedStation(station: string) {
   return ["abgeholt", "versendet", "raus"].includes(station);
 }
@@ -162,6 +158,8 @@ export function CustomerCardView({
   const [editOpen, setEditOpen] = useState(initialEdit);
   const [saveMessage, setSaveMessage] = useState("");
   const [agreementDialog, setAgreementDialog] = useState<AgreementDialogState | null>(null);
+  const [tab,setTab]=useState<'overview'|'payments'|'agreements'|'history'>('overview');
+  const documentsRef=useRef<HTMLDivElement>(null);
 
   if (state.kind !== "data") {
     const text = state.kind === "loading" ? "Kundenkarte wird geladen." : state.message;
@@ -176,6 +174,7 @@ export function CustomerCardView({
   }
 
   const card = state.card;
+  const displayName=card.companyName ?? card.name;
   const serverBusy = standVom !== undefined;
   const readiness=kundeVollstaendigkeit({customerType:card.type==="privat"||card.type==="lieferant"?card.type:"business",companyName:card.companyName,firstName:card.firstName,lastName:card.lastName,phone:card.phone,email:card.email,street:card.address,houseNumber:card.houseNumber,zipCode:card.zipCode,city:card.city,country:card.country,paymentPreference:card.paymentPreference,invoiceTermsEnabled:card.invoiceTermsEnabled},{geld:canManageMoney});
   const missingForOrder=readiness.fehlt;
@@ -198,7 +197,7 @@ export function CustomerCardView({
   const openPhone = () => { if (card.phone) window.location.assign(`tel:${card.phone}`); };
   const openMail = () => { if (card.email) window.location.assign(`mailto:${card.email}`); };
   const quickActions: SchnellAktion[] = [
-    ...(onNewOrder ? [{ key: "order", dataSpecId: "kunde.neuer-auftrag", text: "Neuer Auftrag", icon: "plus" as const, primaer: true, busy: serverBusy, onClick: onNewOrder }] : []),
+    ...(onNewOrder ? [{ key: "order", dataSpecId: "kunde.neuer-auftrag", text: `Warenauftrag für ${displayName} anlegen`, icon: "plus" as const, primaer: true, busy: serverBusy, onClick: onNewOrder }] : []),
     ...(onSaveCustomer ? [{ key: "edit", dataSpecId: "kunde.bearbeiten", text: "Bearbeiten", icon: "edit" as const, busy: serverBusy, onClick: () => setEditOpen(true) }] : []),
     ...(card.phone ? [{ key: "phone", text: "Anrufen", icon: "phone" as const, onClick: openPhone }] : []),
     ...(card.email ? [{ key: "mail", text: "E-Mail", icon: "mail" as const, onClick: openMail }] : []),
@@ -214,29 +213,33 @@ export function CustomerCardView({
     }
     : null;
 
-  const head = <Kartenkopf
-    nummer={card.customerNumber ?? "Ohne Kundennummer"}
-    titel={card.companyName ?? card.name}
-    sub={`${customerType(card.type)} · Kunde seit ${new Date(card.createdAt).toLocaleDateString("de-DE")}`}
-    meta={<>
-      {card.city ? <Chip text={card.city} icon="box" /> : null}
-      {card.contactPerson ? <Chip text={card.contactPerson} icon="user" ton="info" /> : null}
-      {card.phone ? <Button art="leise" icon="phone" text={card.phone} onClick={openPhone} /> : null}
-      {card.email ? <Button art="leise" icon="mail" text={card.email} onClick={openMail} /> : null}
-      {canManageMoney && card.paymentPreference==="rechnung" ? <Chip text="Rechnung auf Ziel" ton="ok" icon="receipt" /> : null}
-    </>}
-    onSchliessen={onClose}
-  />;
+  const head = <>
+    <header className={styles.templateHead}>
+      <div><h2>{CUSTOMER_CARD_TEMPLATE_COPY.title(displayName)}</h2><p>{[CUSTOMER_CARD_TEMPLATE_COPY.customer(displayName),card.contactRole,card.contactPerson,card.phone].filter(Boolean).join(' · ')}</p>
+        <nav aria-label={CUSTOMER_CARD_TEMPLATE_COPY.title(displayName)}><button type="button" onClick={()=>setTab('overview')}>{displayName}</button>{next?<button type="button" onClick={()=>onOpenOrder(next.id)}>{next.orderNumber}</button>:null}<button type="button" onClick={()=>{setTab('history');queueMicrotask(()=>documentsRef.current?.scrollIntoView({block:'start'}));}}>{CUSTOMER_CARD_TEMPLATE_COPY.caseFile}</button></nav>
+      </div><button type="button" className={styles.templateClose} aria-label={CUSTOMER_CARD_TEMPLATE_COPY.close} onClick={onClose}><Icon name="x"/></button>
+    </header>
+    <div className={styles.templateMetrics} aria-label={CUSTOMER_CARD_TEMPLATE_COPY.summary}>
+      <button type="button" onClick={()=>setTab('overview')}><b>{active.length}</b><small>{CUSTOMER_CARD_TEMPLATE_COPY.ordersInHouse(active.length)}</small></button>
+      {canManageMoney&&typeof card.invoiceOpenCents==='number'?<button type="button" data-alert={card.invoiceOpenCents>0||undefined} onClick={()=>setTab('payments')}><b>{card.invoiceOpenCents>0?'–':0}</b><small>{card.invoiceOpenCents>0?CUSTOMER_CARD_TEMPLATE_COPY.invoiceOpen:CUSTOMER_CARD_TEMPLATE_COPY.noInvoiceOpen}</small></button>:null}
+      <button type="button" onClick={()=>setTab('agreements')}><b>{customerAgreements.filter(agreement=>agreement.revokedAt===null).length}</b><small>{CUSTOMER_CARD_TEMPLATE_COPY.agreements}</small></button>
+      <button type="button" onClick={()=>setTab('agreements')}><b>{missingForOrder.length?'–':'✓'}</b><small>{missingForOrder.length?CUSTOMER_CARD_TEMPLATE_COPY.detailsMissing:CUSTOMER_CARD_TEMPLATE_COPY.detailsComplete}</small></button>
+    </div>
+    <nav className={styles.templateTabs} aria-label={CUSTOMER_CARD_TEMPLATE_COPY.register}>{([
+      ['overview',CUSTOMER_CARD_TEMPLATE_COPY.overview],['payments',CUSTOMER_CARD_TEMPLATE_COPY.payments],['agreements',CUSTOMER_CARD_TEMPLATE_COPY.masterData],['history',CUSTOMER_CARD_TEMPLATE_COPY.history],
+    ] as const).map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+  </>;
 
   const main = <>
-    {card.hints?.length?<KartenBlock><div className="kr-stapel" aria-label="Kundenhinweise">{card.hints.map((hint,index)=><Hinweis key={hint.kind+':'+index} ton="warn"><span style={hint.urgent?{color:'var(--ral)'}:undefined}>{hint.text}</span></Hinweis>)}</div></KartenBlock>:null}
-    {complaintsPanel}
-    {missingForOrder.length ? <KartenBlock><Hinweis ton="warn">{readiness.text}</Hinweis></KartenBlock> : null}
-    {next ? <KartenBlock><NaechsteAktion
+    {tab==='overview'&&card.email?<Button text={`Antwortentwurf an ${displayName} öffnen`} onClick={openMail}/>:null}
+    {tab==='overview'&&card.hints?.length?<KartenBlock><div className="kr-stapel" aria-label="Kundenhinweise">{card.hints.map((hint,index)=><Hinweis key={hint.kind+':'+index} ton="warn"><span style={hint.urgent?{color:'var(--ral)'}:undefined}>{hint.text}</span></Hinweis>)}</div></KartenBlock>:null}
+    {tab==='overview'?complaintsPanel:null}
+    {tab==='overview'&&missingForOrder.length ? <KartenBlock><Hinweis ton="warn">{readiness.text}</Hinweis></KartenBlock> : null}
+    {tab==='overview'&&next ? <KartenBlock><NaechsteAktion
       titel={`${next.orderNumber} · ${next.title} · Termin ${due(next.dueAt)}`}
       aktionen={<Button art="primaer" icon="open" text="Auftragskarte öffnen" onClick={() => onOpenOrder(next.id)} />}
     /></KartenBlock> : null}
-    <KartenBlock label="Aktive Aufträge">
+    {tab==='overview'?<KartenBlock label="Aufträge im Haus">
       {active.length ? <div className="kr-stapel" style={{ gap: 8 }}>{active.map((order) => <Auftragszeile
         key={order.id}
         id={order.orderNumber}
@@ -248,17 +251,17 @@ export function CustomerCardView({
         karte
         onOeffnen={() => onOpenOrder(order.id)}
       />)}</div> : <Zustand art="leer" text="Keine aktiven Aufträge." />}
-    </KartenBlock>
-    <KartenBlock label="Notizen & Telefonnotizen">
+    </KartenBlock>:null}
+    {tab==='history'?<KartenBlock label="Notizen & Telefonnotizen">
       {card.notes ? <Notiz text={card.notes} bezug={<Chip text="Kundennotiz" ton="teil" icon="phone" />} autor={`aktualisiert ${moment(card.updatedAt)}`} /> : <Zustand art="leer" text="Keine interne Kundennotiz hinterlegt." />}
       {card.tags.length ? <div className="kr-docs" style={{ marginTop: 8 }}>{card.tags.map((tag) => <Chip key={tag} text={tag} />)}</div> : null}
-    </KartenBlock>
-    {agreementNotices.length ? <KartenBlock label="Absprachen & Eigenheiten">
+    </KartenBlock>:null}
+    {tab==='agreements'&&agreementNotices.length ? <KartenBlock label="Absprachen & Eigenheiten">
       <div className="kr-stapel">
         {agreementNotices.map((agreement) => <div key={agreement.id} data-spec-id="kunde.absprache-hinweis"><Hinweis ton="warn">{agreement.label}: {agreement.value ?? "fehlt"}</Hinweis></div>)}
       </div>
     </KartenBlock> : null}
-    {canManageMoney ? <KartenBlock label="Zahlungsabsprache">
+    {tab==='payments'&&canManageMoney ? <KartenBlock label="Zahlung">
       {activeAgreement ? <div data-spec-id="kunde.absprache-zeile" className="kr-stapel">
         <strong>Zahlungsabsprache · {activeAgreement.label} · gilt für ganzer Kunde {card.companyName ?? card.name} · bis {activeAgreement.validUntil ? day(activeAgreement.validUntil) : "auf Widerruf"}</strong>
         <span>Grund {activeAgreement.reason} · angelegt {moment(activeAgreement.createdAt)} von {activeAgreement.createdBy ?? "Login fehlt"}</span>
@@ -279,7 +282,7 @@ export function CustomerCardView({
         </div>
       </details> : null}
     </KartenBlock> : null}
-    <KartenBlock label="Stammdaten">
+    {tab==='agreements'?<KartenBlock label="Stammdaten">
       <Fakten zeilen={[
         { k: "Ansprechpartner", v: card.contactPerson ?? "Nicht hinterlegt" },
         { k: "Telefon", v: card.phone ?? "Nicht hinterlegt" },
@@ -288,9 +291,9 @@ export function CustomerCardView({
         ...(canManageMoney?[{ k: "Zahlungsbedingung", v: customerPaymentLabel(card.paymentPreference,{invoiceTermDays:card.invoiceTermDays}) }]:[]),
         { k: "USt-ID", v: card.vatId ?? "Nicht hinterlegt" },
       ]} />
-    </KartenBlock>
-    <KartenBlock label="Fotos & Dokumente">{documentsPanel ?? <Zustand art="leer" text="Noch keine Dokumente vorhanden." />}</KartenBlock>
-    {history.length ? <KartenBlock label="Abgeschlossene Aufträge"><div className="kr-stapel" style={{ gap: 8 }}>{history.map((order) => <Auftragszeile
+    </KartenBlock>:null}
+    {tab==='history'?<div ref={documentsRef}><KartenBlock label="Fotos & Dokumente">{documentsPanel ?? <Zustand art="leer" text="Noch keine Dokumente vorhanden." />}</KartenBlock></div>:null}
+    {tab==='history'&&history.length ? <KartenBlock label="Abgeschlossene Aufträge"><div className="kr-stapel" style={{ gap: 8 }}>{history.map((order) => <Auftragszeile
       key={order.id}
       id={order.orderNumber}
       kundeKurz=""
@@ -320,7 +323,7 @@ export function CustomerCardView({
     : agreementAction || quickActions.length ? <Schnellaktionen aktionen={agreementAction ? [agreementAction, ...quickActions] : quickActions} als="dock" /> : undefined;
 
   return <>
-    <Seitenblatt dataSpecId="kunde" titel={`Kundenkarte ${card.customerNumber ?? card.name}`} onSchliessen={onClose}>
+    <Seitenblatt dataSpecId="kunde" titel={CUSTOMER_CARD_TEMPLATE_COPY.title(displayName)} onSchliessen={onClose}>
       {standVom ? <p role="status">{GERAET_ZUERST_COPY.stand(new Date(standVom).toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}))}</p> : null}
       <Karte kopf={head} haupt={main} rail={rail} fuss={footer} />
     </Seitenblatt>

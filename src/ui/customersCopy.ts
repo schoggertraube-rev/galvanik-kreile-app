@@ -12,6 +12,15 @@ export const CUSTOMER_TEMPLATE_COPY={
   payment:(value:string|null|undefined)=>value==='vorkasse'?'Vorkasse per Überweisung':value==='rechnung'?'Rechnung auf Ziel':value==='bar'?'bar bei Abholung':null,
   inHouse:(count:number)=>count===1?'1 im Haus':`${count} im Haus`,
 } as const;
+export const CUSTOMER_CARD_TEMPLATE_COPY={
+  title:(name:string)=>`Kundenkarte ${name}`,
+  customer:(name:string)=>`Kunde ${name}`,
+  caseFile:'Vorgangsakte',close:'Schließen',summary:'Kundenstand',
+  ordersInHouse:(count:number)=>count===1?'Auftrag im Haus':'Aufträge im Haus',
+  invoiceOpen:'Rechnung offen',noInvoiceOpen:'Keine Rechnung offen',
+  agreements:'gültige Absprachen',detailsMissing:'Angaben fehlen',detailsComplete:'Angaben vollständig',
+  register:'Kundenregister',overview:'Überblick',payments:'Zahlung & Rechnungen',masterData:'Absprachen & Stammdaten',history:'Verlauf',
+} as const;
 export const CUSTOMER_EDIT_COPY = {
   "customer.agreements_conflict": "Die Absprachen wurden inzwischen geändert. Wenn du den aktuellen Stand lädst, ersetzt er deine Änderungen an den Absprachen.",
   kundeUnsicher: "Ich weiß nicht sicher, ob gespeichert wurde – tipp noch einmal auf Speichern; doppelt wird nichts gespeichert.",
