@@ -186,9 +186,9 @@ try {
   await step("Werkstatt neu laden und Auftrag öffnen", "Dieselbe Auftrags-ID erscheint nach Reload in Galvanik", async () => {
     await page.goto("/warendurchlauf/galvanik");
     await page.reload();
-    await expect(orderInQueue()).toContainText(order.order_number);
-    await expect(orderInQueue()).toContainText(/galvanik/i);
-    await orderInQueue().click();
+    const galvanikOrder = page.getByTestId("galvanik-galvanik-orders").locator(`button[data-order-id="${order.id}"]`);
+    await expect(galvanikOrder).toContainText(order.order_number);
+    await galvanikOrder.click();
     await expect(orderCard()).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "02-werkstatt-nach-neuladen.png") });
   });
