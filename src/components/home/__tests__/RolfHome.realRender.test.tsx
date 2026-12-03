@@ -234,7 +234,9 @@ it('öffnet belegte Termine und kehrt aus dem Kalenderblatt zum gewählten Tages
     {orderId:'plan-today',version:2,read:read('A-2026-3031')},{orderId:'plan-next',version:3,read:read('A-2026-3032')},
    ]},
   }}} ports={actionPorts}/>);
- expect(screen.getByRole('heading',{name:'Tagesplan'})).toBeVisible();
+  expect(screen.getByRole('heading',{name:'Tagesplan'})).toBeVisible();
+  expect(screen.getByLabelText('Zeit am Band ansehen')).toHaveTextContent('Jetzt 16:00');
+  expect(screen.getByRole('group',{name:'Nächster Termin und Zahlungsrisiko'})).toBeInTheDocument();
  expect(screen.getByText(TODAY_PLAN_COPY.partial)).toBeVisible();
  expect(screen.getByText('Jetzt 16:00')).toBeVisible();
  const pickupWithoutTime=screen.getByRole('button',{name:/Heute · Uhrzeit offen A-2026-3031/});
@@ -384,6 +386,11 @@ describe("Rolf 'Der Tag' in V1.1 mit echter Projektion", () => {
     const card = screen.getByRole("article",{name:"Jetzt wichtig"});
     expect(within(card).getByText("Jetzt wichtig")).toBeVisible();
     expect(within(card).getByRole("heading",{name:"Muster GmbH · Auftrag"})).toBeVisible();
+    expect(screen.getByRole('group',{name:'Deine Lage'})).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button',{name:'In der Werkstatt ansehen'}));
+    expect(ports.openOrder).toHaveBeenLastCalledWith(item.orderId);
+    fireEvent.click(within(card).getByRole('button',{name:'Akte'}));
+    expect(ports.openOrder).toHaveBeenLastCalledWith(item.orderId,'photos');
     fireEvent.click(within(card).getByRole("button",{name:"Ware raus"}));
     expect(ports.openOrder).toHaveBeenCalledWith(item.orderId);
     const due=within(screen.getByRole('article',{name:'Heute fällig'}));

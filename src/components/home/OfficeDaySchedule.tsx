@@ -2,7 +2,7 @@
 
 import {useEffect,useState,type ReactNode} from 'react';
 import type {projectOrderSchedule,readTodayCalendar,TodayOrderScheduleRow} from '@/lib/today/todayDashboardPolicy';
-import {PAGE_READ_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
+import {APP_SHELL_COPY,PAGE_READ_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
 import {Button,Hinweis} from '@/ui/kr';
 import {Tagesband,type TagesbandTermin} from '@/ui/kr/design-final/Tagesband';
 
@@ -67,6 +67,7 @@ export function OfficeDaySchedule({calendar,schedule,orders,period,onPeriod,onOp
  });
  const incomplete=schedule.code!=='OK'||terms.length!==dates.length;
  return <Tagesband titel={TODAY_PLAN_COPY.title} zeitraumName={TODAY_PLAN_COPY.period} zeitraeume={periods}
+  zeitBandLabel={APP_SHELL_COPY.timeBand}
   kontext={next && typeof nextNumber==='string' && instant!==null
    ? TODAY_PLAN_COPY.nextPickup(Math.ceil((Date.parse(next.startsAt!)-instant)/60_000),nextNumber) : undefined}
   markenBedienbar={period==='today' && timed.length===1}

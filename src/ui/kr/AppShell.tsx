@@ -12,7 +12,7 @@ import styles from './AppShell.module.css';
 import {sichtbareNavigation,type Bereich} from '../navigation/register';
 import {ORDER_WEEK_NAVIGATION} from '../navigation/orders';
 import { Glasnavigation, GlasNavigationsSymbol, type Glaseintrag } from './design-final/Glasnavigation';
-import { KREILE_KOPF_KUERZEL } from '@/ui/allgemeinCopy';
+import { APP_SHELL_COPY, KREILE_KOPF_KUERZEL } from '@/ui/allgemeinCopy';
 export type {Bereich} from '../navigation/register';
 export interface NavEintrag { id: Bereich; text: string; icon: IconName; badge?: { n: number; rot?: boolean }; }
 export interface AppShellProps {
@@ -49,7 +49,7 @@ export function AppShell(p: AppShellProps) {
       {p.suche}
       {p.datum && p.geraet === 'desktop' && <span className={cx('kr-datum',p.tageskopf&&styles.tagDatum)} aria-hidden={p.tageskopf||undefined}>{p.datum}</span>}
       {!klein && p.plus}
-      {(!klein || p.tageskopf) && <button type="button" className="kr-avatar" aria-label="Konto" disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}
+      {(!klein || p.tageskopf) && <button type="button" className="kr-avatar" aria-label={APP_SHELL_COPY.accountOpen} disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}
     </header>
   );
   const aus = p.ausgeblendet ?? [];
@@ -100,17 +100,17 @@ export function AppShell(p: AppShellProps) {
     ...(p.onWareRaus ? [{text: 'Ware raus', icon: <Icon name="truck" />, ausloesen: p.onWareRaus}] : []),
   ];
   const nav = leiste
-    ? <Glasnavigation art="leiste" klasse={styles.leiste} kompakt={p.geraet === 'tablet'} label="Hauptnavigation"
+    ? <Glasnavigation art="leiste" klasse={styles.leiste} kompakt={p.geraet === 'tablet'} label={APP_SHELL_COPY.mainMenu}
         aktiv={aktiv} eintraege={sichtbareZiele} deaktiviert={!interactive} offen={menuOffen}
         marke={{text: 'Galvanik Kreile', icon: <Image src="/design/bild-cb9d2615.png" alt="" width={36} height={36} unoptimized />}}
         werkzeuge={werkzeuge} werkzeugeLabel="Werkzeuge"
-        oeffnen={{text: 'Menü öffnen', icon: <Icon name="grid" />, ausloesen: () => setMenuOffen(true)}}
-        schliessen={{text: 'Menü schließen', icon: <Icon name="x" />, ausloesen: () => setMenuOffen(false)}} />
-    : <Glasnavigation art="dock" kompakt={handy} label="Hauptnavigation" aktiv={aktiv}
+        oeffnen={{text: APP_SHELL_COPY.openMainMenu, icon: <Icon name="grid" />, ausloesen: () => setMenuOffen(true)}}
+        schliessen={{text: APP_SHELL_COPY.closeMainMenu, icon: <Icon name="x" />, ausloesen: () => setMenuOffen(false)}} />
+    : <Glasnavigation art="dock" kompakt={handy} label={APP_SHELL_COPY.mainMenu} aktiv={aktiv}
         eintraege={dockEintraege} deaktiviert={!interactive} erfassung={erfassung}
-        weitere={{text: 'Mehr', icon: <GlasNavigationsSymbol bereich="mehr" />, eintraege: weitereZiele, aufrufen: oeffner => p.onNav('mehr', oeffner)}} />;
-  return <><div className="kr-streifen" /><div className={cx('kr-tshell', styles.rahmen, leiste ? styles.mitLeiste : styles.mitDock)}>
-    {kopf}{p.zustand}<main className="kr-inhalt"><TageskopfZiel.Provider value={tageskopfZiel}>{p.children}</TageskopfZiel.Provider></main>
+        weitere={{text: 'Mehr', bezeichnung: APP_SHELL_COPY.moreAreas, icon: <GlasNavigationsSymbol bereich="mehr" />, eintraege: weitereZiele, aufrufen: oeffner => p.onNav('mehr', oeffner)}} />;
+  return <><a className={styles.skip} href="#main">{APP_SHELL_COPY.skipToContent}</a><div className="kr-streifen" /><div className={cx('kr-tshell', styles.rahmen, leiste ? styles.mitLeiste : styles.mitDock)}>
+    {kopf}{p.zustand}<main id="main" className="kr-inhalt"><TageskopfZiel.Provider value={tageskopfZiel}>{p.children}</TageskopfZiel.Provider></main>
     {werkstattLeiste.length > 0 ? <>
       <nav className={styles.werkstattAktionen} aria-label="Werkstatt-Aktionen">
         {werkstattLeiste.map(werkstattKnopf)}

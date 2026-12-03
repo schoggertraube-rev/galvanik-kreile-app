@@ -48,6 +48,7 @@ type Dock = {
   kompakt?: boolean;
   erfassung?: Symbolaktion;
   weitere?: Pick<Symbolaktion, 'icon' | 'text'> & {
+    bezeichnung?: string;
     zielbezeichnung?: string;
     eintraege: readonly Glaseintrag[];
     aufrufen?: (oeffner: HTMLButtonElement) => void;
@@ -225,13 +226,14 @@ export function Glasnavigation(p: GlasnavigationProps) {
         {p.weitere && <button ref={mehrSchalter} type="button" className={styles.eintrag} popoverTarget={p.weitere.aufrufen ? undefined : mehrId}
           data-dock-spalte="5" onClick={p.weitere.aufrufen && (event => p.weitere?.aufrufen?.(event.currentTarget))}
           disabled={p.deaktiviert} aria-haspopup={p.weitere.aufrufen ? 'dialog' : undefined}
+          aria-label={p.weitere.bezeichnung}
           data-nav-active={weiteresAktiv || undefined} aria-describedby={weiteresAktiv && p.weitere.zielbezeichnung ? mehrBeschreibungId : undefined}>
           <span className={styles.icon} aria-hidden="true">{p.weitere.icon}</span>
           <span className={styles.text}>{p.weitere.text}</span>
           {weiteresAktiv && p.weitere.zielbezeichnung && <span id={mehrBeschreibungId} hidden>{p.weitere.zielbezeichnung}</span>}
         </button>}
       </div>
-      {p.weitere && !p.weitere.aufrufen && <div id={mehrId} popover="auto" ref={mehr} role="group" aria-label={p.weitere.text} className={styles.mehr}>
+      {p.weitere && !p.weitere.aufrufen && <div id={mehrId} popover="auto" ref={mehr} role="group" aria-label={p.weitere.bezeichnung ?? p.weitere.text} className={styles.mehr}>
         {p.weitere.eintraege.map((eintrag) => <GlasnavigationEintrag key={eintrag.id} eintrag={eintrag} panel aktiv={aktiv === eintrag.id}
           aufrufen={() => {
             mehr.current?.hidePopover();

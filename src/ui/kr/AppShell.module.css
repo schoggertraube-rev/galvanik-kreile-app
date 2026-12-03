@@ -2,6 +2,12 @@
   background: var(--surface) url('/design/css-app-background-6c07b6b40cb0.svg') center / cover no-repeat;
   font-family: var(--kr-app-schrift);
 }
+.skip { position: absolute; left: -999px; }
+.skip:focus {
+  left: 16px; top: 16px; z-index: 99;
+  padding: 10px 14px; border-radius: 12px;
+  color: var(--pigment-21); background: var(--ink);
+}
 .rahmen.mitLeiste {
   margin-inline-start: calc(var(--gb-leiste-breite) + 2 * var(--gb-leiste-aussen));
 }

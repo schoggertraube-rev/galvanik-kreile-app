@@ -25,6 +25,7 @@ import {DeviceStandStatus} from '@/lib/offline/DeviceStandStatus';
 import {OrderScannerButton,OrderScannerDialog} from './OrderScannerDialog';
 import {NAVIGATION,sichtbareNavigation} from '@/ui/navigation/register';
 import {ORDER_WEEK_NAVIGATION, ORDER_WEEK_ROUTE} from '@/ui/navigation/orders';
+import {APP_SHELL_COPY} from '@/ui/allgemeinCopy';
 
 function readDevice(): Geraet {
   return sessionLayoutDevice(window.innerWidth);
@@ -179,7 +180,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           kuerzel={permissions.initials || "K"}
           datum={aktuellesBetriebsdatum}
           ausgeblendet={hidden}
-          suche={canUseShell ? <SuchKopf platzhalter="Suchen" label="Name, Teil oder Nummer suchen" onOeffnen={() => setSearchOpen(true)} /> : <span />}
+          suche={canUseShell ? <SuchKopf platzhalter="Suchen" label={APP_SHELL_COPY.searchOpen} onOeffnen={() => setSearchOpen(true)} /> : <span />}
           neuigkeiten={canUseShell ? <><OrderScannerButton onClick={setScannerOpener}/>{news}</> : null}
           plus={canUseShell && canCreate ? (
             <GlobalesPlus

@@ -115,6 +115,12 @@ export const ORDER_SCANNER_COPY={
  field:'Auftragsnummer oder QR-Link',reading:'Wird gelesen …',open:'Öffnen',invalid:'Der QR-Code enthält keinen Auftrag.',numberMissing:'Auftragsnummer fehlt.',
  multiple:'Mehrere Aufträge passen. Bitte auswählen.',empty:'Kein Auftrag passt zu diesem Code.',readFailed:'Der Auftrag konnte nicht sicher gelesen werden.',frameFailed:'Das Kamerabild konnte nicht gelesen werden · Code unten eingeben.',
 } as const;
+/** Statische Beschriftungen der abgenommenen Tag-/Menü-Vorlage. */
+export const APP_SHELL_COPY={
+ skipToContent:'Zum Inhalt',mainMenu:'Hauptmenü',openMainMenu:'Hauptmenü öffnen',closeMainMenu:'Hauptmenü schließen',
+ searchOpen:'Suche öffnen',accountOpen:'Konto öffnen',situation:'Deine Lage',moreAreas:'Weitere Bereiche',
+ mobileSituation:'Nächster Termin und Zahlungsrisiko',timeBand:'Zeit am Band ansehen',viewWorkshop:'In der Werkstatt ansehen',
+} as const;
 /** PLAN_LADEZEIT E3: only stale model facts use these refresh messages. */
 export const TODAY_MODEL_COPY={
   message:'Nachricht', viewMessage:'Nachricht ansehen', noRequests:'Keine offenen Anliegen.',

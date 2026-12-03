@@ -2,7 +2,7 @@
 import dynamic from 'next/dynamic';
 import {createPortal} from 'react-dom';
 import {useTageskopfZiel} from '@/ui/kr/AppShell';
-import {GERAET_ZUERST_COPY,V45_TEXT,INVOICE_DELIVERY_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY,ORDER_STATION_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
+import {APP_SHELL_COPY,GERAET_ZUERST_COPY,V45_TEXT,INVOICE_DELIVERY_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY,ORDER_STATION_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
 import {MAIL_IMPORT_COPY,INTAKE_MAIL_ADDRESS_MISSING_COPY} from "@/ui/situationCatalog";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
@@ -368,7 +368,8 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
       ? <Button art="primaer" text={primaryLabel(lead)} disabled={deviceStand && !opensOriginal(lead)} onClick={()=>primary(lead)}/>
       : order ? <Button art="primaer" text={order.orderNumber} onClick={()=>openOrder(order.id)}/>
       : <Button art="primaer" icon="open" text={quoteTitle!} onClick={()=>openQuote(priorityQuote!.quoteId)}/>}
-    verweise={order && lead && <Button art="leise" icon="open" text={TODAY_MODEL_COPY.file} onClick={()=>openOrder(order.id)}/>}
+    verweise={order && lead && <><Button art="leise" text={APP_SHELL_COPY.viewWorkshop} onClick={()=>openOrder(order.id)}/>
+      <Button art="leise" icon="open" text={TODAY_MODEL_COPY.file} onClick={()=>openOrder(order.id,'photos')}/></>}
   /> : null;
   const empty = !waitingForDetails && !dashboardHasVisibleContent && !source && !model.dashboard.datenluecken?.length && !outlookMessage && model.kind!=="partial" &&
     <div role="status"><Prioritaetskarte kategorie={TODAY_MODEL_COPY.priority} pigment="ruhig"
@@ -413,8 +414,8 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
       <Button text={TODAY_MODEL_COPY.anordnenAbbrechen} art="leise" disabled={anordnung.speichert} onClick={anordnung.abbrechen} />
     </div>}
     {headingTarget && createPortal(heading,headingTarget)}
-    <Tagescockpit kopf={<>{!headingTarget && heading}<div ref={setMobileSummary} className={dayStyles.mobileSummary}/></>} prioritaet={mainCard || empty || priorityStand}
-      kalender={daySchedule} kennzahlen={metrics}
+    <Tagescockpit kopf={<>{!headingTarget && heading}<div ref={setMobileSummary} className={dayStyles.mobileSummary} role="group" aria-label={APP_SHELL_COPY.mobileSituation}/></>} prioritaet={mainCard || empty || priorityStand}
+      kalender={daySchedule} kennzahlen={metrics} kennzahlenLabel={APP_SHELL_COPY.situation}
       notizen={!deviceStand && <OfficeOwnNotes key={model.cacheLoginScope} loginScope={model.cacheLoginScope}/>}
       ergebnis={<>
         {model.dashboard.personalCompletions && <><Button art="leise" icon="check" text={TODAY_MODEL_COPY.completedForYou(model.dashboard.personalCompletions.length)}

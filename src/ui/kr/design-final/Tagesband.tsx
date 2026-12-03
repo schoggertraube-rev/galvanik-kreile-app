@@ -29,6 +29,7 @@ export interface TagesbandProps {
   leermeldung?: ReactNode;
   belegung?: ReactNode;
   zeigeZeitachse?: boolean;
+  zeitBandLabel: string;
 }
 
 function position(value: number): CSSProperties {
@@ -36,7 +37,7 @@ function position(value: number): CSSProperties {
 }
 
 export function Tagesband({ titel, kontext, zeitraumName, aktuellerZeitraum, zeitraeume, onZeitraum,
-  bearbeitung, termine, skala, jetzt, markenBedienbar, leermeldung, belegung, zeigeZeitachse=true }: TagesbandProps) {
+  bearbeitung, termine, skala, jetzt, markenBedienbar, leermeldung, belegung, zeigeZeitachse=true, zeitBandLabel }: TagesbandProps) {
   const terminKnopf = (item:TagesbandTermin) => <button key={item.id} type="button" onClick={item.onOpen} data-compact-only={zeigeZeitachse && markenBedienbar && item.position !== undefined || undefined} data-pigment={item.pigment || 'planung'}>
     <strong>{item.uhrzeit}</strong> {item.titel}
   </button>;
@@ -62,7 +63,7 @@ export function Tagesband({ titel, kontext, zeitraumName, aktuellerZeitraum, zei
         {termine.map(item => !item.vorZeitachse && item.position !== undefined && <span key={item.id} className={styles.marker} data-pigment={item.pigment || 'planung'} style={position(item.position)}>
           {markenBedienbar && <button type="button" onClick={item.onOpen} className={styles.markerButton}>{item.uhrzeit} {item.titel}</button>}
         </span>)}
-        {jetzt && <span className={styles.now} style={position(jetzt.position)}>{jetzt.label}</span>}
+        {jetzt && <span id="rbDrop" className={styles.now} style={position(jetzt.position)} aria-label={zeitBandLabel}>{jetzt.label}</span>}
       </div>
     </div>}
     <div className={styles.agenda}>

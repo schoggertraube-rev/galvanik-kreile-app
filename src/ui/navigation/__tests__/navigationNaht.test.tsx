@@ -53,7 +53,7 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
   render(<AppShell geraet="handy" variante="buero" aktiv="tag" kuerzel="GK"
     suche={null} plus={null} onNav={onNav} onStart={()=>{}} onKonto={()=>{}}
     onNeuerEingang={onNeuerEingang} onPlanung={onPlanung}><section>TEST Inhalt</section></AppShell>);
-  const nav=within(screen.getByRole('navigation',{name:'Hauptnavigation'}));
+  const nav=within(screen.getByRole('navigation',{name:'Hauptmenü'}));
   const targets=nav.getAllByRole('button');
   expect(targets).toHaveLength(5);
   expect(targets[2]).toHaveAccessibleName('Planung');
@@ -61,7 +61,7 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
   expect(nav.getByRole('button',{name:'Dein Tag'})).toHaveAttribute('aria-current','page');
   fireEvent.click(targets[3]);
   fireEvent.click(nav.getByRole('button',{name:'Planung'}));
-  const mehr=nav.getByRole('button',{name:'Mehr'});
+  const mehr=nav.getByRole('button',{name:'Weitere Bereiche'});
   fireEvent.click(mehr);
   expect(onNeuerEingang).toHaveBeenCalledOnce();
   expect(onPlanung).toHaveBeenCalledOnce();
@@ -72,8 +72,8 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
   render(<AppShell geraet="desktop" variante="buero" aktiv="tag" kuerzel="GK"
    suche={null} plus={null} onNav={()=>{}} onStart={()=>{}} onKonto={()=>{}} onPlanung={onPlanung} planungAktiv
   ><section>TEST Inhalt</section></AppShell>);
-  const nav=within(screen.getByRole('navigation',{name:'Hauptnavigation'}));
-  fireEvent.click(nav.getByRole('button',{name:'Menü öffnen'}));
+  const nav=within(screen.getByRole('navigation',{name:'Hauptmenü'}));
+  fireEvent.click(nav.getByRole('button',{name:'Hauptmenü öffnen'}));
   expect(nav.getByRole('button',{name:'Planung'})).toHaveAttribute('aria-current','page');
   fireEvent.click(nav.getByRole('button',{name:'Planung'}));
   expect(onPlanung).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type:'click'}));
@@ -85,12 +85,12 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
    onNeuerEingang={onNeuerEingang} onAuftragOeffnen={onAuftragOeffnen} onFertigMelden={onFertigMelden}
    ebene={werkzeuge=><div role="group" aria-label="Weitere Werkstatt-Aktionen">{werkzeuge}</div>}
   ><section>TEST Werkstatt</section></AppShell>);
-  const navigation=within(screen.getByRole('navigation',{name:'Hauptnavigation'}));
+  const navigation=within(screen.getByRole('navigation',{name:'Hauptmenü'}));
   const leiste=within(screen.getByRole('navigation',{name:'Werkstatt-Aktionen'}));
   expect(leiste.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(leiste.getByRole('button',{name:'Auftrag öffnen / scannen'}));
   fireEvent.click(navigation.getByRole('button',{name:'Eingang'}));
-  const mehr=navigation.getByRole('button',{name:'Mehr'});
+  const mehr=navigation.getByRole('button',{name:'Weitere Bereiche'});
   fireEvent.click(mehr);
   const weitere=within(screen.getByRole('group',{name:'Weitere Werkstatt-Aktionen'}));
   expect(weitere.queryByRole('button',{name:'Mehrarbeit'})).toBeNull();

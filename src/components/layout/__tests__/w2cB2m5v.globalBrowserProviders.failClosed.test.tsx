@@ -153,6 +153,16 @@ afterEach(() => {
 });
 
 describe("Navigation vorladen", () => {
+  it("bindet die statischen Beschriftungen der Owner-Vorlage an die vorhandenen Shell-Bedienelemente", () => {
+    renderShell("/");
+    expect(screen.getByRole("link", { name: "Zum Inhalt" })).toHaveAttribute("href", "#main");
+    expect(document.getElementById("main")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Hauptmenü" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hauptmenü öffnen" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Suche öffnen" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Konto öffnen" })).toBeInTheDocument();
+  });
+
   it("lädt sichtbare Ziele erst im Leerlauf und je Ziel einmal vor", () => {
     setPermissionSnapshot("buero", ["perm_view_leitstand", "perm_sys_users"]);
     boundary.permissions.hasArea = area => area === "mails";
@@ -275,7 +285,7 @@ describe("W2C-B2M5V global browser provider containment", () => {
     renderShell("/warendurchlauf", "synthetic-workshop-nav");
 
     expect(screen.queryByRole("button", { name: /^Was ist neu/ })).toBeNull();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Hauptnavigation" })).getByRole("button", { name: "Mehr" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Hauptmenü" })).getByRole("button", { name: "Weitere Bereiche" }));
 
     const menu = within(screen.getByTestId("more-menu-marker"));
     expect(menu.getByRole("button", { name: "Fertig melden" })).toBeEnabled();

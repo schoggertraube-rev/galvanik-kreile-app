@@ -78,17 +78,18 @@ export interface TagescockpitProps {
   prioritaet: ReactNode;
   kalender: ReactNode;
   kennzahlen: ReactNode;
+  kennzahlenLabel: string;
   notizen: ReactNode;
   ergebnis?: ReactNode;
   warteschlange?: ReactNode;
 }
 
-export function Tagescockpit({ kopf, prioritaet, kalender, kennzahlen, notizen, ergebnis, warteschlange }: TagescockpitProps) {
+export function Tagescockpit({ kopf, prioritaet, kalender, kennzahlen, kennzahlenLabel, notizen, ergebnis, warteschlange }: TagescockpitProps) {
   return <div className={styles.cockpit}>
     {kopf && <div className={styles.top}>{kopf}</div>}
     <div className={styles.lead}>{prioritaet}</div>
     <div className={styles.planning}>{kalender}</div>
-    <div className={styles.metrics}>{kennzahlen}</div>
+    <div className={styles.metrics} role="group" aria-label={kennzahlenLabel}>{kennzahlen}</div>
     <div className={styles.notes}>{notizen}</div>
     {ergebnis && <div className={styles.result}>{ergebnis}</div>}
     {warteschlange && <div className={styles.queue}>{warteschlange}</div>}
