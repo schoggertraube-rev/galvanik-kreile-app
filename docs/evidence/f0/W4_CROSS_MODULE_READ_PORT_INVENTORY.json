@@ -223,6 +223,9 @@
     "src/modules/eingang/server/intakeMessages.ts": [
       "private.v_intake_message_contexts_v1"
     ],
+    "src/modules/eingang/server/intakeSearch.ts": [
+      "private.v_intake_message_contexts_v1"
+    ],
     "src/modules/orders/server/mehrarbeitBuchungen.ts": [
       "private.v_extra_work_rate_receipts_v1",
       "private.v_order_extra_work_live_v1",
