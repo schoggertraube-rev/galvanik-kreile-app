@@ -21,7 +21,7 @@ import {
   Zustand,
   Button,
 } from "@/ui/kr";
-import {Arbeitsliste,type FallzeileModel,type Arbeitston} from '@/ui/kr/design-final';
+import {Arbeitsliste,Glasknopf,type FallzeileModel,type Arbeitston} from '@/ui/kr/design-final';
 
 const KEY = "path1.orders.filter";
 type ViewMode = "liste" | "woche" | "monat";
@@ -337,7 +337,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
     wert={view}
     onWert={setView}
   />;
-  const pageHeading = initialView ? null : <SeitenKopf titel={ORDER_TEMPLATE_COPY.legacyListTitle} werkzeug={viewPicker} />;
+  const pageHeading = <SeitenKopf titel={view==='liste'?ORDER_TEMPLATE_COPY.legacyListTitle:ORDER_TEMPLATE_COPY.planningTitle} werkzeug={viewPicker} />;
 
   if (state.kind === "loading") return <section data-testid="orders-v11">
     {pageHeading}
@@ -356,7 +356,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
 
   const now = berlinDate(state.loadedAt);
   const monday = startOfWeek(now);
-  const weekDays = Array.from({ length: 6 }, (_, index) => {
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(monday);
     date.setUTCDate(monday.getUTCDate() + index);
     const dayOrders = dueOrdersFor(state.orders, date);
@@ -399,7 +399,7 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
       </div>
       {orders.length ? <div className="kr-stapel" style={{ gap: 16 }}>{[...orders.reduce((groups,order)=>{const group=groups.get(order.customerId)??[];group.push(order);groups.set(order.customerId,group);return groups;},new Map<string,OrderListRow[]>())].map(([customerId,group])=><section key={customerId} className="kr-stapel"><h2 className="kr-sr">{group[0].customerName??'Kundenname fehlt'}</h2><Arbeitsliste layout="register" label={ORDER_TEMPLATE_COPY.ordersFor(group[0].customerName??'Kundenname fehlt')} eintraege={group.map(order=>orderModel(order,state.qualification,openOrder,hasPermission('perm_view_customers')?()=>openCustomer(order.customerId):undefined,hasPermission('perm_op_photos')?()=>openOrder(order.id,'photos'):undefined))}/></section>)}</div> : <Zustand art="leer" text={query ? `Kein Auftrag für „${query}“.` : "Keine Aufträge in dieser Auswahl."} aktion={canCreateOrder ? { text: "Neu erfassen", icon: "inbox", onClick: () => requestGlobalCreate("DIRECT_INTAKE") } : undefined} />}
     </div> : null}
-    {view === "woche" ? <div className="kr-stapel"><Terminuebersicht ansicht="woche" tage={weekDays} /></div> : null}
+    {view === "woche" ? <div className="kr-stapel"><section aria-label={ORDER_TEMPLATE_COPY.planningSuggestions}><h2>{ORDER_TEMPLATE_COPY.planningSuggestions}</h2>{[...state.orders.reduce((groups,order)=>{const key=order.surfaceRequested?.trim();if(!key)return groups;const group=groups.get(key)??[];group.push(order);groups.set(key,group);return groups;},new Map<string,OrderListRow[]>())].filter(([,group])=>group.length>1).map(([surface,group])=><Glasknopf key={surface} volleBreite ton="erfassung" text={ORDER_TEMPLATE_COPY.bundle(surface,group.length)} onClick={()=>{setFilter('galvanik');setQuery(surface);setView('liste');}}/>)}{state.orders.filter(order=>order.surfaceRequested).length<2?<p>{ORDER_TEMPLATE_COPY.emptySuggestion}</p>:null}</section><Terminuebersicht ansicht="woche" tage={weekDays} /></div> : null}
     {view === "monat" ? <div className="kr-stapel">
       <h2 style={{ margin: 0, fontSize: 13 }}>{new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" }).format(monthStart)}</h2>
       <Terminuebersicht ansicht="monat" tage={monthDays} versatz={(monthStart.getUTCDay() + 6) % 7} onTag={() => setView("woche")} />
