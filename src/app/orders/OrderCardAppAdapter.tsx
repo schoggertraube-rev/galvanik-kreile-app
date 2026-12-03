@@ -6,6 +6,7 @@ import {readCacheScopeMarker} from '@/lib/offline/cacheScopeMarker';
 import { ORDER_CARD_NETWORK_COPY, ORDER_CARD_TEMPLATE_COPY } from '@/ui/ordersCopy';
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {invoiceSettingsCorrection} from '@/lib/client/invoiceSourceCorrection';
+import {berlinCalendarDay} from '@/lib/domain/workingDays';
 import {E_INVOICE_CORRECTION_COPY} from '@/ui/situationCatalog';
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
 import type {InvoiceElectronicSourceLocation} from '@/lib/domain/invoiceElectronicFields';
@@ -27,6 +28,7 @@ import { getActiveCatalogAction } from "@/app/actions/catalog.actions";
 import {
   setOrderPickupAppointmentAction,
   assignOrderTaskAction,
+  bookWorkTimeAction,
   changeOrderContentAction,
   changeOrderPromisedDueDateAction,
   freezeOrderAction,
@@ -83,6 +85,7 @@ import {
   type OrderCardState,
   type OrderRecordRead,
   type OrderTemplateToolsModel,
+  type OrderWorkTimeBook,
   type PickupValues,
 } from "@/modules/orders/public";
 
@@ -496,7 +499,7 @@ export function OrderCardAppAdapter({
             getActiveCatalogAction,
             onLateRead,
           ),
-          getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id) }),
+          getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id), station: card.station }),
         ]);
         if(!active())return null;
         if (sync?.showingDevice && paymentResult.code === "UNAVAILABLE") return null;
@@ -1563,6 +1566,16 @@ export function OrderCardAppAdapter({
       missingSources:result.quellenFehlen.map(source=>ORDER_CARD_TEMPLATE_COPY.recordSourceMissing(source)),
     }};
   },[orderId]);
+  const bookTemplateWorkTime=useCallback<OrderWorkTimeBook>(async minutes=>{
+    if(!snapshot)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.workTimeError};
+    const result=await bookWorkTimeAction({
+      auftragId:orderId,itemId:null,station:snapshot.card.station,minuten:minutes,
+      tag:berlinCalendarDay(),korrigiertId:null,grund:null,clientEventId:crypto.randomUUID(),
+    });
+    if(result.code!=="OK")return {ok:false,message:result.message??ORDER_CARD_TEMPLATE_COPY.workTimeError};
+    await load(true);
+    return {ok:true};
+  },[load,orderId,snapshot]);
   const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
     const lines=snapshot.card.items.flatMap(item=>item.extraWork);
     const amounts=lines.map(line=>line.amountCents);
@@ -1576,7 +1589,11 @@ export function OrderCardAppAdapter({
     return {
       identity:{customerName:snapshot.card.customerName,orderNumber:snapshot.card.orderNumber,title:snapshot.card.title},
       imageCount:state.kind==='data'?state.card.evidence.length:0,
-      workTime:snapshot.workshop?.arbeitszeit?{todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes}:null,
+      workTime:snapshot.workshop?.arbeitszeit&&snapshot.workshop.zeitwahl?{
+        todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes,
+        stepMinutes:snapshot.workshop.zeitwahl.rasterMinuten,quickMinutes:snapshot.workshop.zeitwahl.schnellwahlMinuten,
+        maxMinutes:snapshot.workshop.zeitwahl.maximalMinuten,
+      }:null,
       extraWork:{totalCents,hourlyRateCents:snapshot.master?.currentRate?.hourlyRateCents??null,stepMinutes:limits?.schrittMinuten??null,
         marginCents:basis!==null&&limits?Math.floor(basis*limits.spielraumBasispunkte/10_000):null,
         stopCents:basis!==null&&limits?Math.floor(basis*limits.stoppBasispunkte/10_000):null},
@@ -1612,6 +1629,7 @@ export function OrderCardAppAdapter({
       actions={actions}
       templateTools={templateTools}
       readRecord={showingDevice?undefined:readRecord}
+      onBookWorkTime={showingDevice?undefined:bookTemplateWorkTime}
       attachmentPanel={
         state.kind === "data" && attachmentVisible ? (
           <OrderStationAttachmentPanel

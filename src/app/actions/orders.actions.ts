@@ -747,26 +747,28 @@ export async function getExtraWorkMasterDataAction(): Promise<OrderCardActionRes
   }
 }
 
-export async function getOrderWorkshopToolsAction(input: { orderId: string; itemIds: string[] }) {
+export async function getOrderWorkshopToolsAction(input: { orderId: string; itemIds: string[]; station: string }) {
   noStore();
   const authorization = await resolveOrderCardAuthorization();
   if (!authorization.ok) return authorization.result;
-  if (!input || typeof input.orderId !== "string" || !input.orderId.trim()
+  if (!input || typeof input.orderId !== "string" || !input.orderId.trim() || typeof input.station !== "string" || !input.station.trim()
     || !Array.isArray(input.itemIds) || input.itemIds.some(id => typeof id !== "string" || !id.trim())) {
     return { code: "VALIDATION_ERROR" as const, message: "Auftrag oder Positionen sind ungültig." };
   }
   try {
-    const [{ leseArbeitszeitZumAuftrag }, { readWerkstattMehrarbeitInTransaction }, { withPrivilegedTenantTransaction }] = await Promise.all([
+    const [{ leseArbeitszeitZumAuftrag }, { readWerkstattMehrarbeitInTransaction, readWerkstattZeitstationInTransaction }, { withPrivilegedTenantTransaction }] = await Promise.all([
       import("@/modules/werkstatt/server-public"),
       import("@/modules/fundament/server-public"),
       import("@/lib/server/privilegedDb"),
     ]);
-    const [arbeitszeit, grenzen] = await Promise.all([
+    const [arbeitszeit, werkstatt] = await Promise.all([
       leseArbeitszeitZumAuftrag(authorization.data, input.orderId, input.itemIds),
-      withPrivilegedTenantTransaction(authorization.data, tx =>
-        readWerkstattMehrarbeitInTransaction(tx, authorization.data.tenantId)),
+      withPrivilegedTenantTransaction(authorization.data, async tx => ({
+        grenzen: await readWerkstattMehrarbeitInTransaction(tx, authorization.data.tenantId),
+        zeitwahl: await readWerkstattZeitstationInTransaction(tx, authorization.data.tenantId, input.station),
+      })),
     ]);
-    return { code: "OK" as const, data: { arbeitszeit, grenzen } };
+    return { code: "OK" as const, data: { arbeitszeit, ...werkstatt } };
   } catch {
     return { code: "UNAVAILABLE" as const, message: "Werkstattdaten sind derzeit nicht verfügbar." };
   }

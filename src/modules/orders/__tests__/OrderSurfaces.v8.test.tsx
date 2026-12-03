@@ -663,3 +663,17 @@ it('loads the actual record only after opening the record sheet',async()=>{
  expect(screen.getByText('TEST Fotos sind gerade nicht lesbar')).toBeInTheDocument();
  expect(readRecord).toHaveBeenCalledOnce();
 });
+
+it('books work time with the actual station quick choices',async()=>{
+ const book=vi.fn(async()=>({ok:true as const}));
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()} onBookWorkTime={book}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,
+     workTime:{todayMinutes:15,totalMinutes:75,plannedMinutes:120,stepMinutes:15,quickMinutes:[30,60,120],maxMinutes:480},
+     extraWork:{totalCents:0,hourlyRateCents:null,stepMinutes:null,marginCents:null,stopCents:null},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Arbeitszeit heute/}));
+ expect(screen.getByRole('dialog',{name:'Arbeitszeit für heute eintragen'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'2 Std.'}));
+ fireEvent.click(screen.getByRole('button',{name:'Arbeitszeit sofort buchen'}));
+ await waitFor(()=>expect(book).toHaveBeenCalledExactlyOnceWith(120));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Arbeitszeit für heute eintragen'})).not.toBeInTheDocument());
+});

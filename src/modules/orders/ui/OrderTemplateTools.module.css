@@ -22,6 +22,14 @@
 .recordHistory { display: grid; gap: var(--kr-arbeit-abstand); margin: 0; padding: 0; list-style: none; }
 .recordHistory li { display: grid; gap: var(--kr-arbeit-eng); padding-block: var(--kr-arbeit-zeilenpolster); border-block-end: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
 .recordHistory time { color: var(--kr-arbeit-neben); font-size: var(--kr-arbeit-klein); }
+.timeDialog { display: grid; gap: var(--kr-arbeit-auftragsabstand); }
+.timeDialog > p { margin: 0; color: var(--kr-arbeit-neben); }
+.timePresets { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--kr-arbeit-touch), 1fr)); gap: var(--kr-arbeit-abstand); }
+.timePresets button { min-block-size: var(--kr-arbeit-touch); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; font-weight: 700; cursor: pointer; }
+.timePresets button[aria-pressed="true"] { border-color: var(--kr-arbeit-blau); background: var(--kr-arbeit-statusgrund); color: var(--kr-arbeit-blau); }
+.timeExact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--kr-arbeit-touch), 7rem) auto; align-items: center; gap: var(--kr-arbeit-abstand); }
+.timeExact input { min-block-size: var(--kr-arbeit-touch); inline-size: 100%; border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: end; }
+.timeRange { inline-size: 100%; accent-color: var(--kr-arbeit-blau); }
 
 @media (max-width: 699px) {
   .aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
