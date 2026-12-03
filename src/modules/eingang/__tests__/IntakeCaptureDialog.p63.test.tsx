@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GlobalCreatePorts } from "../GlobalCreateFlow";
 import { IntakeCaptureDialog } from "../ui/IntakeCaptureDialog";
 import type { IntakeCapture } from "../captureContract";
@@ -12,6 +12,76 @@ vi.mock("../pendingOriginals", () => ({
 }));
 
 afterEach(() => { cleanup();vi.mocked(readPendingOriginals).mockResolvedValue([]);vi.clearAllMocks();vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("B2 Notizerkennung", () => {
+  beforeEach(() => { vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })); });
+  const data = { recognition: { fields: [], positions: [] }, concerns: [] };
+  const basePorts = {
+    getCaptureScope: async () => ({ code: "OK", scope: "TEST-B2" }),
+    searchIntakeCustomers: async () => ({ code: "OK", customers: [] }),
+  };
+
+  it("zeigt den gelesenen Vorschlag auch bei ausstehender Kundensuche", async () => {
+    const searchIntakeCustomers = vi.fn(() => new Promise(() => {}));
+    const readCaptureNote = vi.fn().mockResolvedValue({ code: "OK", data: {
+      ...data, recognition: { fields: [{ field: "city", value: "TEST-Ort", source: "Notiz" }], positions: [] },
+    } });
+    render(<IntakeCaptureDialog ports={{ ...basePorts, searchIntakeCustomers, readCaptureNote } as unknown as GlobalCreatePorts}
+      onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()}/>);
+    fireEvent.change(screen.getByRole("textbox", {name: "Dein Anliegen"}), {target: {value: "TEST Musterfirma"}});
+    expect(await screen.findByText("TEST-Ort")).toBeVisible();
+    expect(searchIntakeCustomers).toHaveBeenCalled();
+    expect(screen.queryByText("Wird gelesen …")).toBeNull();
+  });
+
+  it("beendet eine ausstehende Lesung und ignoriert ihre verspätete Antwort nach dem Wiederholen", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const reader = vi.fn().mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ code: "FORBIDDEN", message: "Veraltete Antwort" });
+      })).mockResolvedValue({ code: "OK", data });
+      const dialog = () => <IntakeCaptureDialog ports={{ ...basePorts, readCaptureNote: reader,
+        searchIntakeCustomers: async () => ({ code: "OK", customers: [] }) } as unknown as GlobalCreatePorts}
+        onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()}/>;
+      const {rerender} = render(dialog());
+      const note = screen.getByRole("textbox", { name: "Dein Anliegen" });
+      fireEvent.change(note, { target: { value: "TEST unbekannt" } });
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(screen.getByText("Wird gelesen …")).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      const error = screen.getByText(/Der Lesedienst antwortet nicht/).closest('[role="alert"]') as HTMLElement;
+      expect(within(error).getAllByRole("button")).toHaveLength(1);
+      expect(note).toHaveValue("TEST unbekannt");
+      rerender(dialog());
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(reader).toHaveBeenCalledTimes(1);
+      expect(error).toBeVisible();
+      fireEvent.click(within(error).getByRole("button", { name: "Erneut lesen" }));
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      await act(async () => finish());
+      expect(screen.getByText("Von wem ist das?")).toBeVisible();
+      expect(screen.queryByText("Veraltete Antwort")).toBeNull();
+      expect(screen.queryByText("Wird gelesen …")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("öffnet bei fehlendem Lesedienst die manuelle Zuordnung der gespeicherten Notiz", async () => {
+    const id = crypto.randomUUID();
+    const capture = { id, version: 1, text: "TEST Notiz", files: [], concerns: [] };
+    const openCaptureObject = vi.fn().mockReturnValue(true);
+    const saveCaptureNote = vi.fn().mockResolvedValue({ code: "OK", capture });
+    render(<IntakeCaptureDialog ports={{ ...basePorts, openCaptureObject, saveCaptureNote } as unknown as GlobalCreatePorts}
+      onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()}/>);
+    fireEvent.change(screen.getByRole("textbox", { name: "Dein Anliegen" }), { target: { value: capture.text } });
+    const message = await screen.findByText(/Der Lesedienst ist nicht eingerichtet/);
+    const alert = within(message.closest('[role="alert"]') as HTMLElement);
+    expect(alert.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(alert.getByRole("button", { name: "Manuell zuordnen" }));
+    await waitFor(() => expect(openCaptureObject).toHaveBeenCalledWith("mailein", id + "#rein"));
+    expect(saveCaptureNote.mock.calls[0][0].text).toBe(capture.text);
+  });
+});
 
 it('resumes the selected offline original and binds its actual capture command to the original login scope',async()=>{
  vi.stubGlobal('matchMedia',vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()})));vi.spyOn(navigator,'onLine','get').mockReturnValue(false);

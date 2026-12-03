@@ -6,8 +6,13 @@ export const INTAKE_FILE_CONTEXT_COPY={contextMismatch:'Eingang gehört nicht zu
  photoDetails:(mime:string,bytes:number,at:string)=>`${mime} · ${bytes.toLocaleString('de-DE')} Byte · ${at}`,
  pending:'Die Datei bleibt auf diesem Gerät und wartet auf die Übertragung.'} as const;
 export const INTAKE_CAPTURE_VIEW_COPY={
+  reading:'Wird gelesen …',proposal:'Vorschlag der App',readAgain:'Erneut lesen',assignManually:'Manuell zuordnen',
+  readerMissing:'Der Lesedienst ist nicht eingerichtet. Deine Notiz bleibt erhalten.',
+  readerUnavailable:'Der Lesedienst antwortet nicht. Deine Notiz bleibt erhalten.',
+  customerSearchUnavailable:'Die Kundensuche ist nicht erreichbar. Deine Notiz bleibt erhalten.',
+  proposalUnavailable:'Der Zuordnungsdienst antwortet nicht. Der Eingang ist gespeichert.',reloadProposal:'Vorschlag erneut laden',
   title:'Eingang',dialogLabel:'Dein Eingang',close:'Eingang schließen',brand:'K',environment:'TEST',dictate:'Diktat',dictateStop:'Stopp',dictateTitle:'Diktat starten oder beenden',dictateUnavailable:'Diktat wird von diesem Browser nicht unterstützt',
-  saving:'Wird gesichert …',photo:'Foto',photoTitle:'Foto aufnehmen',note:'Notiz',noteAria:'Dein Anliegen',notePlaceholder:'Was ist eingegangen?',dropFile:'Dateien hier ablegen',chooseFile:'Datei ins Notizfeld einfügen',
+  saving:'Wird gesichert …',photo:'Foto',photoTitle:'Foto aufnehmen',note:'Notiz',noteAria:'Dein Anliegen',notePlaceholder:'Was ist eingegangen?',dropFile:'Dateien hier ablegen',clipHint:'Datei über die Büroklammer einfügen',chooseFile:'Datei ins Notizfeld einfügen',
 } as const;
 export const ORIGINAL_VIEW_COPY={targets:'Zum Vorgang',customer:'Kunde',order:'Auftrag',record:'Vorgangsakte',details:'Erkennung und Dateiangaben'} as const;
 export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',confirmIban:'IBAN telefonisch bestätigt',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.',originalAccessMissing:'Dafür fehlt dir das Recht Original'} as const;
