@@ -12,6 +12,8 @@ export type Arbeitston = 'neutral' | 'offen' | 'fertig' | 'frist' | 'sperre';
 
 export interface FallzeileModel {
   id: string;
+  /** Stable selector for acceptance tests without changing the visible card. */
+  testId?: string;
   titel: string;
   meta?: ReactNode;
   detail?: ReactNode;
@@ -23,6 +25,7 @@ export interface FallzeileModel {
   hinweis?: { text: string; ton: Arbeitston };
   aktiv?: boolean;
   onOeffnen?: () => void;
+  oeffnenLabel?: string;
   menue?: { label: string; symbol: ReactNode; onOeffnen: () => void };
   hauptaktion?: ReactNode;
   nebenaktion?: ReactNode;
@@ -93,9 +96,10 @@ export function Fallzeile({ modell }: { modell: FallzeileModel }) {
     {detail && <span className={styles.detail}>{detail}</span>}
   </>;
 
-  return <li className={styles.zeile} data-aktiv={aktiv || undefined} data-ton={status?.ton}>
+  return <li className={styles.zeile} data-testid={modell.testId} data-aktiv={aktiv || undefined} data-ton={status?.ton}>
     <div className={styles.kopf}>
       {onOeffnen ? <button type="button" className={styles.oeffnen} aria-current={aktiv ? 'true' : undefined}
+        aria-label={modell.oeffnenLabel}
         data-gesten={modell.onWischLinks || modell.onWischRechts || menue ? 'an' : undefined}
         onPointerDown={zeilengesten.beiDruck} onPointerMove={zeilengesten.beiBewegung}
         onPointerUp={zeilengesten.beiLoslassen} onPointerCancel={zeilengesten.stop}
