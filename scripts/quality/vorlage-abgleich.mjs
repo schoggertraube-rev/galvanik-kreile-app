@@ -27,7 +27,7 @@ const alle = [...new Set(Object.values(texte)
   .filter((t) => t.length > 3 && t.length < 60 && !/\d/.test(t)))].sort();
 // Beispielkundennamen/-marker der Vorlage: solche Zeilen sind dynamische Inhalte.
 // Sie werden als Muster mit echter Datenquelle gebaut - NIE wortgleich hartcodieren.
-const istDynamisch = (t) => /\b(Nord|Süd|Ost|West|Berg|Mitte|Beispiel\w*)\b/.test(t);
+const istDynamisch = (t) => /\b(Nord|Süd|Ost|West|Berg|Mitte|Beispiel\w*|Verchromen|Vernickeln|Verzinken)\b/.test(t);
 const soll = alle.filter((t) => !istDynamisch(t));
 const dyn = alle.filter(istDynamisch);
 const fehlt = soll.filter((t) => !src.includes(t));

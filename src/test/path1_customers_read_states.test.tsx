@@ -10,6 +10,7 @@ const ports = vi.hoisted(() => ({
   getCustomerSummary: vi.fn(),
   listOpenQuotes:vi.fn(),
   openCustomer: vi.fn(),
+  openQuote: vi.fn(),
   requestGlobalCreate: vi.fn(),
   hasArea: vi.fn(),
   canAction: vi.fn(),offline24h:false,offlineScope:null as string|null,readDevice:vi.fn(),retainDevice:vi.fn(),
@@ -35,8 +36,8 @@ vi.mock("@/lib/auth/PermissionsContext", () => ({
 }));
 vi.mock('@/lib/offline/devicePortRead',()=>({captureDeviceReadFence:vi.fn().mockResolvedValue(null),readDevicePortResponse:ports.readDevice,retainDevicePortResponse:ports.retainDevice}));
 vi.mock("@/lib/overlayStore", () => ({
-  useOverlayStore: (selector: (state: { openCustomer: typeof ports.openCustomer }) => unknown) =>
-    selector({ openCustomer: ports.openCustomer }),
+  useOverlayStore: (selector: (state: { openCustomer: typeof ports.openCustomer;openQuote:typeof ports.openQuote }) => unknown) =>
+    selector({ openCustomer: ports.openCustomer,openQuote:ports.openQuote }),
 }));
 
 const customer = (overrides: Partial<Customer> = {}): Customer => ({
@@ -136,15 +137,27 @@ describe("CustomerCardAppAdapter",()=>{
 describe("CustomersAppAdapter", () => {
   it('bildet Register, Beschriftungen und echten KV-Wechsel der Vorlage ab',async()=>{
     ports.getCustomersDb.mockResolvedValue({ok:true,data:[{...customer(),activeOrderCount:2,activeQuoteCount:1,paymentPreference:'vorkasse'}]});
-    ports.listOpenQuotes.mockResolvedValue({code:'OK',quotes:[{quoteId:'quote-1',quoteNumber:'K-TEST-1',customerDisplayName:'TEST Kunde',positions:[{id:'p-1',position:1,quantity:2,name:'TEST Teile',surfaceRequested:'TEST Oberfläche',lineTotalCents:1000}],totalNetCents:1000,lifecycle:{stage:'versendet'}}]});
+    ports.listOpenQuotes.mockResolvedValue({code:'OK',quotes:[
+      {quoteId:'quote-1',quoteNumber:'K-TEST-1',customerDisplayName:'TEST Kunde',positions:[{id:'p-1',position:1,quantity:2,name:'TEST Teile',surfaceRequested:'TEST Oberfläche',lineTotalCents:1000}],totalNetCents:1000,validUntil:'2026-12-20',termStatus:null,lifecycle:{stage:'versendet'}},
+      {quoteId:'quote-2',quoteNumber:'K-TEST-2',customerDisplayName:'TEST Annahme',positions:[{id:'p-2',position:1,quantity:1,name:'TEST Halter',surfaceRequested:'TEST Glanz',lineTotalCents:2000}],totalNetCents:2000,validUntil:null,termStatus:null,lifecycle:{stage:'zugesagt'}},
+      {quoteId:'quote-3',quoteNumber:'K-TEST-3',customerDisplayName:'TEST Zusage',positions:[{id:'p-3',position:1,quantity:3,name:'TEST Ringe',surfaceRequested:'TEST Matt',lineTotalCents:3000}],totalNetCents:3000,validUntil:null,termStatus:'bestaetigt',lifecycle:{stage:'entwurf'}},
+    ]});
     render(<CustomersAppAdapter/>);
     expect(await screen.findByRole('heading',{name:'Aufträge und Kunden'})).toBeInTheDocument();
     expect(screen.getByRole('group',{name:'Register'})).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'Aufträge · 2'})).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'Kunden · 1'})).toHaveAttribute('aria-pressed','true');
     expect(screen.getByText('Vorkasse per Überweisung')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button',{name:'KVs · 1'}));
+    fireEvent.click(screen.getByRole('button',{name:'KVs · 3'}));
     expect(await screen.findByText('TEST Kunde · 2 TEST Teile')).toBeInTheDocument();
+    expect(screen.getByRole('group',{name:'KV-Zustand'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Versendet · 1'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Angenommen · 1'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Zugesagt · 1'})).toBeInTheDocument();
+    expect(screen.getByText('Wartet auf Antwort · gültig bis 20.12.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Angenommen · 1'}));
+    fireEvent.click(screen.getByRole('button',{name:'K-TEST-2'}));
+    expect(ports.openQuote).toHaveBeenCalledWith('quote-2');
   });
   it('finds the same customer online by folded name and marks only the spelling alternative',async()=>{
     ports.getCustomersDb.mockResolvedValue({ok:true,data:[{...customer({name:'TEST Müller'}),activeOrderCount:1}]});

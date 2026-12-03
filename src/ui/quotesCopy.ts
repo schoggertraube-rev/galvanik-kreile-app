@@ -1,3 +1,14 @@
+export const QUOTE_LIST_TEMPLATE_COPY={
+ filter:'KV-Zustand',
+ all:(count:number)=>`Alle · ${count}`,
+ sent:(count:number)=>`Versendet · ${count}`,
+ accepted:(count:number)=>`Angenommen · ${count}`,
+ promised:(count:number)=>`Zugesagt · ${count}`,
+ waiting:'Wartet auf Antwort',
+ acceptance:'Zusage liegt vor',
+ validUntil:(value:string)=>`gültig bis ${value}`,
+ status:{draft:'Entwurf',sent:'versendet',accepted:'angenommen',promised:'zugesagt',changed:'geändert',converted:'umgewandelt',declined:'abgesagt',expired:'abgelaufen'},
+} as const;
 export function quoteCardSentence(f:{number:string;customer:string;linkedOrder:boolean;declined:boolean;location?:string|null;accepted:boolean;acceptedDate?:string|null;sent:boolean;sentDate?:string|null}){
  return f.linkedOrder?'Aus '+f.number+' ist der Auftrag geworden.':f.declined?f.customer+' hat abgesagt. Es gibt keinen Auftrag.':f.location&&!f.accepted?'Die Ware liegt in '+f.location+' – es fehlt nur die Zusage von '+f.customer+'.':f.accepted?f.customer+' hat '+(f.acceptedDate?'am '+f.acceptedDate+' ':'')+'zugesagt.':f.sent?'Liegt seit '+f.sentDate+' bei '+f.customer+'.':'Du bereitest den KV vor.';
 }
