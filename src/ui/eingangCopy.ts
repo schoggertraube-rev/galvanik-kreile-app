@@ -5,6 +5,11 @@ export const INTAKE_FILE_CONTEXT_COPY={contextMismatch:'Eingang gehört nicht zu
  releaseOriginal:'Original freigeben',
  photoDetails:(mime:string,bytes:number,at:string)=>`${mime} · ${bytes.toLocaleString('de-DE')} Byte · ${at}`,
  pending:'Die Datei bleibt auf diesem Gerät und wartet auf die Übertragung.'} as const;
+export const INTAKE_CAPTURE_VIEW_COPY={
+  title:'Eingang',dialogLabel:'Dein Eingang',close:'Eingang schließen',brand:'K',environment:'TEST',dictate:'Diktat',dictateStop:'Stopp',dictateTitle:'Diktat starten oder beenden',dictateUnavailable:'Diktat wird von diesem Browser nicht unterstützt',
+  saving:'Wird gesichert …',photo:'Foto',photoTitle:'Foto aufnehmen',note:'Notiz',noteAria:'Dein Anliegen',notePlaceholder:'Was ist eingegangen?',dropFile:'Dateien hier ablegen',chooseFile:'Datei ins Notizfeld einfügen',
+} as const;
+export const ORIGINAL_VIEW_COPY={targets:'Zum Vorgang',customer:'Kunde',order:'Auftrag',record:'Vorgangsakte',details:'Erkennung und Dateiangaben'} as const;
 export const INCOMING_INVOICE_COPY={addSupplier:'Lieferant ergänzen',confirmIban:'IBAN telefonisch bestätigt',taxRateMismatch:'Steuersätze passen nicht zur Gesamt-USt · prüf die Rechnung',supplierSearchUnavailable:'Lieferantensuche nicht verfügbar · Fehlercode: INVOICE_SUPPLIER_SEARCH_FAILED.',originalAccessMissing:'Dafür fehlt dir das Recht Original'} as const;
 // TODO_PL: Fehlermeldungen zur Paketablage finalisieren.
 export const WARE_OHNE_BEZUG_COPY={

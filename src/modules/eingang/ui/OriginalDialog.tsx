@@ -1,10 +1,12 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
-import {Button,Dialog,Fakten,Hinweis,Kachel} from '@/ui/kr';
+import {Button,Dialog,Fakten,Hinweis} from '@/ui/kr';
 import type {IntakeCapture,IntakeCaptureResult} from '../captureContract';
 import type {OriginalReadResult,OriginalConfirmResult} from '../originalContract';
 import {INTAKE_CHANGED_EVENT} from '../messageContract';
+import {ORIGINAL_VIEW_COPY} from '@/ui/eingangCopy';
+import styles from './OriginalDialog.module.css';
 
 type OriginalRequest={fileId:string;clientEventId:string;invoiceId?:string};
 export type OriginalPorts={open:(input:OriginalRequest)=>Promise<OriginalReadResult>;confirm:(input:OriginalRequest)=>Promise<OriginalConfirmResult>;capture:(itemId:string)=>Promise<IntakeCaptureResult>;retry:(input:{fileId:string;clientEventId:string})=>Promise<IntakeCaptureResult>};
@@ -49,22 +51,32 @@ export function OriginalDialog({fileId,invoiceId,ports,onClose,onAssign,onMessag
  const note=capture?.text??null;
  const needsCheck=suggestions.some(s=>s.confidence==='unsicher'&&!s.verifiedAt);
  const assigned=Boolean(data?.customerId||data?.orderId);
- return <Dialog titel="Original" icon="file" groesse="breit" schliessenSpecId="original.schliessen" onSchliessen={onClose} fuss={<>
+ const openReference=(ziel:'kunde'|'auftrag',id:string)=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel,arg:id}}));
+ const title=data?`Original · ${data.name}`:'Original';
+ return <div className={styles.scope}><Dialog titel={title} unterzeile="Originaldokument" groesse="schmal" dataSpecId="original" schliessenSpecId="original.schliessen" onSchliessen={onClose} fuss={<div className={styles.footer}>
   <Button text="Schließen" onClick={onClose}/>
   {data?.downloadUrl&&!failure?.blocked?<a className="kr-btn" data-spec-id="original.herunterladen" href={data.downloadUrl} download={data.name} target="_blank" rel="noreferrer">Herunterladen</a>:null}
   {data&&!data.restricted&&!data.invoiceOnly&&!failure?.blocked?<Button data-spec-id="original.erneut-lesen" icon="refresh" text="Erneut lesen" disabled={busy} onClick={()=>void retry()}/>:null}
+  {needsCheck&&data&&!data.restricted?<Button data-spec-id="original.am-original-geprueft" text="Am Original geprüft" icon="check" art="erledigen" disabled={busy} onClick={()=>void confirm()}/>:null}
   {data&&!data.restricted&&!data.invoiceOnly&&!failure?.blocked?<Button data-spec-id={assigned?'original.umhaengen':'original.wem-gehoert'} art={assigned?'sekundaer':'erledigen'} text={assigned?'Umhängen':'Wem gehört das?'} onClick={()=>setMessage(onAssign(data.itemId,assigned))}/>:null}
- </>}>
- <div data-spec-id="original" className="kr-stapel">
+ </div>}>
+ <div className={styles.content}>
   {loading?<p role="status">Original wird geladen …</p>:null}
   {failure?<div data-spec-id={failure.blocked?'original.zustand.gesperrt':'original.zustand.fehler'}><Hinweis ton="warn">{failure.blocked?'Nicht geöffnet':'Original nicht ladbar'} · {failure.message}</Hinweis>{!failure.blocked?<Button text="Erneut" data-spec-id="original.erneut" onClick={()=>void load()}/>:null}</div>:null}
-  {data?<><div className="kr-form"><Kachel titel="Datei" icon="photo"><strong>{data.name}</strong><p>unverändert · {new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(data.bytes/1024)} KB</p>
-    {data.restricted?<Hinweis>Mail · Inhalt nur fürs Büro</Hinweis>:data.url&&data.previewable?data.mime.startsWith('image/')?<Image src={data.url} alt={data.name} width={1200} height={900} unoptimized style={{maxWidth:'100%',height:'auto',objectFit:'contain'}}/>:<iframe title={data.name} src={data.url} style={{width:'100%',height:'45vh',border:0}}/>:null}
-    {!data.restricted&&note&&(!recognizedText||!recognizedText.startsWith(note))?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{note}</pre>:null}
-    {!data.restricted&&recognizedText?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{recognizedText}</pre>:null}
-   </Kachel><Kachel titel="Erkannt" icon="scan">{suggestions.length?suggestions.map(s=><div key={s.id}><b>{s.field}: {typeof s.value==='string'?s.value:JSON.stringify(s.value)}</b><p>{s.verifiedAt?'geprüft':s.confidence==='unsicher'?'bitte prüfen':s.confidence==='sicher'?'sicher':'Vorschlag'} · {s.source?JSON.stringify(s.source):'Fundstelle fehlt'}</p></div>):<p>{data.restricted?'Mail · Inhalt nur fürs Büro':'Keine Vorschläge'}</p>}
-    {needsCheck&&!data.restricted?<Button data-spec-id="original.am-original-geprueft" text="Am Original geprüft" icon="check" art="erledigen" disabled={busy} onClick={()=>void confirm()}/>:null}
-   </Kachel></div><Fakten zeilen={[{k:'Herkunft',v:data.name},{k:'Prüfsumme',v:'SHA-256 '+data.sha256},{k:'Zuordnung',v:data.orderId?'Auftrag '+data.orderId:data.invoiceId?'Rechnung '+data.invoiceId:data.customerId?'Kunde '+data.customerId:'nicht zugeordnet'}]}/></>:null}
+  {data?<><nav className={styles.links} aria-label={ORIGINAL_VIEW_COPY.targets}>
+    {data.customerId?<button type="button" onClick={()=>openReference('kunde',data.customerId!)}>{ORIGINAL_VIEW_COPY.customer}</button>:null}
+    {data.orderId?<button type="button" onClick={()=>openReference('auftrag',data.orderId!)}>{ORIGINAL_VIEW_COPY.order}</button>:null}
+    <button type="button" onClick={()=>setMessage(onAssign(data.itemId,assigned))}>{ORIGINAL_VIEW_COPY.record}</button>
+   </nav><article className={styles.document}><header><strong>{data.name}</strong><span>unverändert · {new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(data.bytes/1024)} KB</span></header>
+    <div className={styles.page}>{data.restricted?<Hinweis>Mail · Inhalt nur fürs Büro</Hinweis>:data.url&&data.previewable?data.mime.startsWith('image/')?<Image src={data.url} alt={data.name} width={1200} height={900} unoptimized/>:<iframe title={data.name} src={data.url}/>:null}
+     {!data.restricted&&note&&(!recognizedText||!recognizedText.startsWith(note))?<pre>{note}</pre>:null}
+     {!data.restricted&&recognizedText?<pre>{recognizedText}</pre>:null}
+    </div></article>
+    <details className={styles.details}><summary>{ORIGINAL_VIEW_COPY.details}</summary><div className={styles.detailBody}>
+     <section>{suggestions.length?suggestions.map(s=><div key={s.id}><b>{s.field}: {typeof s.value==='string'?s.value:JSON.stringify(s.value)}</b><p>{s.verifiedAt?'geprüft':s.confidence==='unsicher'?'bitte prüfen':s.confidence==='sicher'?'sicher':'Vorschlag'} · {s.source?JSON.stringify(s.source):'Fundstelle fehlt'}</p></div>):<p>{data.restricted?'Mail · Inhalt nur fürs Büro':'Keine Vorschläge'}</p>}
+      </section>
+     <Fakten zeilen={[{k:'Herkunft',v:data.name},{k:'Prüfsumme',v:'SHA-256 '+data.sha256},{k:'Zuordnung',v:data.orderId?'Auftrag '+data.orderId:data.invoiceId?'Rechnung '+data.invoiceId:data.customerId?'Kunde '+data.customerId:'nicht zugeordnet'}]}/>
+    </div></details></>:null}
   {message?<div role="status"><Hinweis>{message}</Hinweis></div>:null}
- </div></Dialog>;
+ </div></Dialog></div>;
 }

@@ -75,7 +75,7 @@ describe("P63: the camera action is reachable in the fixed footer", () => {
     const ports = { getCaptureScope: vi.fn(async () => ({ code: "OK", scope: "synthetic-p63-only" })) } as unknown as GlobalCreatePorts;
     render(<IntakeCaptureDialog ports={ports} onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()} />);
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
-    const shutter = screen.getByRole("button", { name: /^Foto$/u });
+    const shutter = screen.getByRole("button", { name: "Foto aufnehmen" });
     expect(shutter).toBeDisabled();
     const video = screen.getByLabelText("Rückkamera");
     Object.defineProperties(video, { readyState: { value: 2 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });

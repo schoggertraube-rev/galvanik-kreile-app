@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "@/ui/kr";
 import {
   SEARCH_MIN_QUERY_LENGTH,
   type SearchDialogProps,
@@ -9,13 +10,8 @@ import {
   type SearchHit,
   type SearchTenantResult,
 } from "../server/types";
-import {
-  Befehlspalette,
-  type DatenZustand,
-  type Geraet,
-  type PalettenAktion,
-  type SuchTreffer,
-} from "@/ui/kr";
+import styles from "./SearchDialog.module.css";
+import {SEARCH_DIALOG_COPY} from '@/ui/sucheCopy';
 
 type PresentedResult = {
   state: SearchDialogState;
@@ -43,46 +39,10 @@ function stateForResult(result: SearchTenantResult): PresentedResult {
   }
 }
 
-function readDevice(): Geraet {
-  if (window.innerWidth <= 699) return "handy";
-  if (window.innerWidth <= 1399 && window.matchMedia?.("(pointer: coarse)").matches) return "tablet";
-  return "desktop";
-}
-
-function subscribeDevice(onChange: () => void) {
-  const coarse = window.matchMedia?.("(pointer: coarse)");
-  window.addEventListener("resize", onChange);
-  coarse?.addEventListener("change", onChange);
-  return () => {
-    window.removeEventListener("resize", onChange);
-    coarse?.removeEventListener("change", onChange);
-  };
-}
-
-const readServerDevice = (): Geraet => "desktop";
-
-function sourceFor(hit: SearchHit): SuchTreffer["quelle"] {
-  if (hit.type === "ORDER") return "Auftrag";
-  if (hit.type === "CUSTOMER") return "Kunde";
-  if (hit.type === "QUOTE") return "KV";
-  if (hit.type === "INVOICE") return "Rechnung";
-  if (hit.type === "INTAKE") return "Dokument";
-  if (hit.matchField === "note") return "Notiz";
-  return "Dokument";
-}
-
-function stateForPalette(state: SearchDialogState): DatenZustand {
-  if (state === "loading") return "laedt";
-  if (state === "empty") return "leer";
-  if (state === "denial") return "gesperrt";
-  if (state === "error" || state === "conflict") return "fehler";
-  return "daten";
-}
-
 export function SearchDialog({ open, onOpenChange, search, onSelect, commands, debounceMs = 220 }: SearchDialogProps) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSequence = useRef(0);
-  const device = useSyncExternalStore(subscribeDevice, readDevice, readServerDevice);
+  const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [state, setState] = useState<SearchDialogState>("idle");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -90,6 +50,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [checkedSources, setCheckedSources] = useState<string[]>([]);
+  const [active, setActive] = useState(-1);
 
   const clearPending = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -106,6 +67,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     setCheckedAt(null);
     setTruncated(false);
     setCheckedSources([]);
+    setActive(-1);
   }, [clearPending]);
 
   const close = useCallback(() => { reset(); onOpenChange(false); }, [onOpenChange, reset]);
@@ -127,9 +89,12 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     return () => document.removeEventListener("keydown", handleShortcut);
   }, [close, onOpenChange, open]);
 
-  useEffect(() => () => {
-    requestSequence.current += 1;
-    clearPending();
+  useEffect(() => {
+    if (open) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    return () => {
+      requestSequence.current += 1;
+      clearPending();
+    };
   }, [clearPending, open]);
 
   const runSearch = useCallback(async (term: string) => {
@@ -143,6 +108,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
       setCheckedAt(next.checkedAt);
       setTruncated(next.truncated);
       setCheckedSources(next.checkedSources);
+      setActive(next.hits.length ? 0 : -1);
     };
     try {
       showResult(await search(term, showResult));
@@ -154,6 +120,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
       setCheckedAt(null);
       setTruncated(false);
       setCheckedSources([]);
+      setActive(-1);
     }
   }, [search]);
 
@@ -169,6 +136,7 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
     setCheckedAt(null);
     setTruncated(false);
     setCheckedSources([]);
+    setActive(-1);
     if (!ready) return;
     debounceRef.current = setTimeout(() => void runSearch(term), debounceMs);
   }, [clearPending, debounceMs, runSearch]);
@@ -179,37 +147,42 @@ export function SearchDialog({ open, onOpenChange, search, onSelect, commands, d
   const checked = checkedSources.length
     ? `Durchsucht: ${checkedSources.join(", ")}${checkedAt ? ` · ${new Date(checkedAt).toLocaleString("de-DE")}` : ""}`
     : "";
-  const presentedHits: SuchTreffer[] = hits.map((hit) => ({
-    key: `${hit.type}-${hit.id}`,
-    titel: hit.title,
-    grund: <>{`Treffer über ${hit.matchLabel}: „${hit.matchValue}“ · ${hit.context}${truncated ? " · Weitere Treffer möglich" : ""}${checked ? ` · ${checked}` : ""}`}</>,
-    quelle: sourceFor(hit),
-    dringend: /überfällig|kritisch|gesperrt/i.test(hit.status),
-    onOeffnen: () => select(hit),
-  }));
-  const command = (id: PalettenAktion["id"], text: string, icon: PalettenAktion["icon"], onTun: (() => void) | undefined, kbd?: string): PalettenAktion[] => onTun ? [{ id, text, icon, kbd, onTun: () => { close(); onTun(); } }] : [];
-  const actions: PalettenAktion[] = [
-    ...command("eingang", "Neu erfassen", "inbox", commands?.onNewIntake, "N"),
-    ...command("raus", "Ware raus", "truck", commands?.onGoodsOut),
-    ...command("fertig", "Fertig melden", "check", commands?.onFinish),
-    ...command("mehrarbeit", "Mehrarbeit", "layers", commands?.onExtraWork),
-    ...command("woche", "Woche ansehen", "calendar", commands?.onWeek),
-  ];
-  const paletteState = stateForPalette(state);
+  const commandQuery=query.trim().replace(/^>/,'').trim().toLocaleLowerCase('de-DE');
+  const actions=[
+    {id:'intake',label:SEARCH_DIALOG_COPY.actions.intake,run:commands?.onNewIntake},
+    {id:'goods-out',label:SEARCH_DIALOG_COPY.actions.goodsOut,run:commands?.onGoodsOut},
+    {id:'finish',label:SEARCH_DIALOG_COPY.actions.finish,run:commands?.onFinish},
+    {id:'extra-work',label:SEARCH_DIALOG_COPY.actions.extraWork,run:commands?.onExtraWork},
+    {id:'week',label:SEARCH_DIALOG_COPY.actions.week,run:commands?.onWeek},
+  ].filter(action=>action.run&&commandQuery&&action.label.toLocaleLowerCase('de-DE').includes(commandQuery));
+  const showPanel = state !== "idle" || hits.length > 0 || actions.length>0;
 
-  return createPortal(<Befehlspalette
-    wert={query}
-    onWert={changeQuery}
-    treffer={presentedHits}
-    aktionen={actions}
-    zustand={paletteState}
-    texte={{
-      laedtText: "Interne Bestände werden durchsucht …",
-      leerText: message || `Kein Treffer für „${query}“.`,
-      fehlerText: message || "Suche nicht möglich.",
-      gesperrtText: message || "Suche ist für diese Sitzung nicht freigegeben.",
-    }}
-    geraet={device}
-    onSchliessen={close}
-  />, document.body);
+  return createPortal(<div className={styles.backdrop} onPointerDown={event => {
+    if (event.target === event.currentTarget) close();
+  }}>
+    <div className={styles.dialog} role="dialog" aria-modal="true" aria-label={SEARCH_DIALOG_COPY.aria}>
+      <button type="button" className={styles.back} aria-label={SEARCH_DIALOG_COPY.close} onClick={close}><Icon name="back" /></button>
+      <label className={styles.inputWrap}>
+        <Icon name="search" />
+        <input ref={input} className={styles.input} type="search" value={query} aria-label={SEARCH_DIALOG_COPY.inputAria} onChange={event => changeQuery(event.target.value)}
+          placeholder={SEARCH_DIALOG_COPY.placeholder} autoComplete="off" autoFocus onKeyDown={event => {
+            if (event.key === "ArrowDown" && hits.length) { event.preventDefault(); setActive(value => (value + 1 + hits.length) % hits.length); }
+            if (event.key === "ArrowUp" && hits.length) { event.preventDefault(); setActive(value => (value - 1 + hits.length) % hits.length); }
+            if (event.key === "Enter" && active >= 0 && hits[active]) { event.preventDefault(); select(hits[active]); }
+          }} />
+      </label>
+      {showPanel ? <section className={styles.resultsPanel} aria-live="polite">
+        {state === "loading" ? <p className={styles.state}>{SEARCH_DIALOG_COPY.loading}</p> : null}
+        {message ? <p className={`${styles.state} ${state === "denial" || state === "conflict" ? styles.denial : state === "error" ? styles.error : ""}`}>{message}</p> : null}
+        {hits.length ? <ul className={styles.results}>{hits.map((hit, index) => <li key={`${hit.type}-${hit.id}`}>
+          <button type="button" className={styles.resultButton} data-active={index === active || undefined}
+            onPointerMove={() => setActive(index)} onFocus={() => setActive(index)} onClick={() => select(hit)}>
+            <span><strong className={styles.resultTitle}>{hit.title}</strong><span className={styles.resultSubtitle}>{hit.subtitle}</span>
+              <span className={styles.resultEvidence}>{`Treffer über ${hit.matchLabel}: „${hit.matchValue}“ · ${hit.context}${truncated ? " · Weitere Treffer möglich" : ""}${checked ? ` · ${checked}` : ""}`}</span></span>
+            <span className={styles.type}>{hit.type === "ORDER" ? SEARCH_DIALOG_COPY.hitType.order : hit.type === "CUSTOMER" ? SEARCH_DIALOG_COPY.hitType.customer : hit.type === "QUOTE" ? SEARCH_DIALOG_COPY.hitType.quote : hit.type === "INVOICE" ? SEARCH_DIALOG_COPY.hitType.invoice : SEARCH_DIALOG_COPY.hitType.document}</span>
+          </button>
+        </li>)}{actions.map(action=><li key={action.id}><button type="button" className={styles.resultButton} onClick={()=>{close();action.run?.();}}><span><strong className={styles.resultTitle}>{action.label}</strong></span><span className={styles.type}>{SEARCH_DIALOG_COPY.actionType}</span></button></li>)}</ul> : actions.length?<ul className={styles.results}>{actions.map(action=><li key={action.id}><button type="button" className={styles.resultButton} onClick={()=>{close();action.run?.();}}><span><strong className={styles.resultTitle}>{action.label}</strong></span><span className={styles.type}>{SEARCH_DIALOG_COPY.actionType}</span></button></li>)}</ul>:null}
+      </section> : null}
+    </div>
+  </div>, document.body);
 }

@@ -109,6 +109,12 @@ export const SURFACE_ASSIGNMENT_COPY={
 } as const;
 /** PL20.11 L1: operating limits in the existing company settings. */
 export const DIALOG_LOAD_COPY={unavailable:'Der Dialog hat sich nicht geladen – lade die Seite neu.',mailUnavailable:'Die Mailansicht hat sich nicht geladen – lade die Seite neu.',reload:'Neu laden'} as const;
+export const ORDER_SCANNER_COPY={
+ title:'Durchlaufpapier scannen',description:'Halte den QR-Code vom Durchlaufpapier in den Rahmen. Die Position öffnet sich von selbst.',close:'Schließen',cameraLabel:'Kamerabild',
+ loading:'Kamera wird vorbereitet …',denied:'Kamera nicht freigegeben · Code unten eingeben.',unavailable:'QR-Erkennung ist hier nicht verfügbar · Code unten eingeben.',
+ field:'Auftragsnummer oder QR-Link',reading:'Wird gelesen …',open:'Öffnen',invalid:'Der QR-Code enthält keinen Auftrag.',numberMissing:'Auftragsnummer fehlt.',
+ multiple:'Mehrere Aufträge passen. Bitte auswählen.',empty:'Kein Auftrag passt zu diesem Code.',readFailed:'Der Auftrag konnte nicht sicher gelesen werden.',frameFailed:'Das Kamerabild konnte nicht gelesen werden · Code unten eingeben.',
+} as const;
 /** PLAN_LADEZEIT E3: only stale model facts use these refresh messages. */
 export const TODAY_MODEL_COPY={
   message:'Nachricht', viewMessage:'Nachricht ansehen', noRequests:'Keine offenen Anliegen.',
@@ -128,6 +134,7 @@ export const TODAY_MODEL_COPY={
   anordnenBehalten:'Diese Anordnung behalten', anordnenAbbrechen:'Abbrechen', anordnenGespeichert:'Deine Anordnung ist gespeichert.',
   anordnenNetz:'Deine Anordnung braucht Netz zum Speichern – sie bleibt hier, bis du es noch einmal versuchst.',
   anordnenRechte:'Deine Kacheln haben sich geändert – ich habe die aktuelle Anordnung geladen.',
+  photoView:{targets:'Zum Vorgang',order:'Auftrag',record:'Vorgangsakte',add:'Foto hinzufügen',workshop:'Werkstattfoto',intake:'Eingangsfoto',originalSize:'Originalgröße',originalSizeTitle:'Originalgröße anzeigen',imageLabel:'Teilebild'},
 } as const;
 export const TODAY_PLAN_COPY={nextPickup:(minutes:number,number:string)=>`In ${minutes} Min. · Abholung ${number}`,title:'Tagesplan',now:(time:string)=>'Jetzt '+time,asOf:(time:string)=>'Stand '+time,period:'Zeitraum',today:'Heute',pickupTimeOpen:'Heute · Uhrzeit offen',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen',
  empty:'Keine Auftrags- oder Abholtermine in diesem Zeitraum.',loading:'Termine werden geladen …',partial:'Ein Teil der Termine konnte nicht geladen werden.',unavailable:'Termine konnten nicht geladen werden.'} as const;

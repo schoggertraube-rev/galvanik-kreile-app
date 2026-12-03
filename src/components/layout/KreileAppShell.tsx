@@ -22,6 +22,7 @@ import { requestGlobalCreate } from "./GlobalCreateFlow";
 import styles from "./TargetShell.module.css";
 import {WasIstNeu} from './WasIstNeu';
 import {DeviceStandStatus} from '@/lib/offline/DeviceStandStatus';
+import {OrderScannerButton,OrderScannerDialog} from './OrderScannerDialog';
 import {NAVIGATION,sichtbareNavigation} from '@/ui/navigation/register';
 import {ORDER_WEEK_NAVIGATION, ORDER_WEEK_ROUTE} from '@/ui/navigation/orders';
 
@@ -66,6 +67,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const navigationRail = useSyncExternalStore(subscribeDevice, readNavigationRail, readServerNavigationRail);
   const aktuellesBetriebsdatum = useSyncExternalStore(subscribeBetriebsdatum, formatiereBetriebsdatum, () => betriebsdatum);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [scannerOpener, setScannerOpener] = useState<HTMLButtonElement | null>(null);
   const [moreMenu, setMoreMenu] = useState<{oeffner?: HTMLButtonElement} | null>(null);
   const loginOnly = pathname === "/start" || pathname === "/login";
   const canUseShell = permissions.status === "authenticated";
@@ -158,6 +160,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
       <MoreMenu open={moreMenu !== null} oeffner={moreMenu?.oeffner} onClose={() => setMoreMenu(null)} ziele={menuTargets} amDock={device === 'handy'}
         werkzeuge={device === 'handy' ? <>{workshop && werkstattWerkzeuge}{news}</> : null} />
       <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
+      <OrderScannerDialog open={scannerOpener !== null} opener={scannerOpener} onOpenChange={open=>{if(!open)setScannerOpener(null);}} />
     </>
   );
 
@@ -176,8 +179,8 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           kuerzel={permissions.initials || "K"}
           datum={aktuellesBetriebsdatum}
           ausgeblendet={hidden}
-          suche={canUseShell ? <SuchKopf onOeffnen={() => setSearchOpen(true)} /> : <span />}
-          neuigkeiten={news}
+          suche={canUseShell ? <SuchKopf platzhalter="Suchen" label="Name, Teil oder Nummer suchen" onOeffnen={() => setSearchOpen(true)} /> : <span />}
+          neuigkeiten={canUseShell ? <><OrderScannerButton onClick={setScannerOpener}/>{news}</> : null}
           plus={canUseShell && canCreate ? (
             <GlobalesPlus
               onOeffnen={() => requestGlobalCreate()}

@@ -63,6 +63,7 @@ export type {GoodsReceiptInput,GoodsReceiptPhotoKind,GoodsReceiptOrderRead,Goods
 export const IntakeObjectDialogs=Object.assign(dynamic(()=>import('./ui/IntakeObjectDialogs').then(module=>module.IntakeObjectDialogs)),{load:()=>import('./ui/IntakeObjectDialogs').then(module=>module.IntakeObjectDialogs)});
 export type {IntakeObjectPorts} from "./ui/IntakeObjectDialogs";
 export type {OriginalReadResult,OriginalConfirmResult} from "./originalContract";
+export type {IntakeSearchRecord} from './searchContract';
 export type { IntakeDraft, IntakeDraftPorts, IntakeDraftResult } from "./draftContract";
 export type {IntakeProspectInput,IntakeProspectResult} from './prospectContract';
 export {invoiceCents,invoiceDate,invoiceFieldErrors,invoiceWarnings,EMPTY_INVOICE_FIELDS} from './invoiceContract';

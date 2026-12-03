@@ -45,8 +45,8 @@ export function AppShell(p: AppShellProps) {
     <header className={cx('kr-kopf', klein && styles.handyKopf, p.tageskopf && styles.tagKopf)}>
       {p.tageskopf ? <div ref={setTageskopfZiel} className={styles.tagTitel}/> :
         <button type="button" className="kr-marke" aria-label="Startseite" disabled={!interactive} onClick={p.onStart}><span className="kr-logo">{KREILE_KOPF_KUERZEL}</span><span className="kr-marke-name">KREILE</span></button>}
-      {p.suche}
       {!klein && p.neuigkeiten}
+      {p.suche}
       {p.datum && p.geraet === 'desktop' && <span className={cx('kr-datum',p.tageskopf&&styles.tagDatum)} aria-hidden={p.tageskopf||undefined}>{p.datum}</span>}
       {!klein && p.plus}
       {(!klein || p.tageskopf) && <button type="button" className="kr-avatar" aria-label="Konto" disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}

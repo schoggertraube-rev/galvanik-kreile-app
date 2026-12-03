@@ -3,10 +3,10 @@ import { Icon } from './Icon';
 import { Chip, Punkt } from './Chip';
 import { MitZustand } from './Zustand';
 import type { DatenZustand, ZustandTexte } from './typen';
-export interface SuchKopfProps { platzhalter?: string; kbd?: string; onOeffnen: () => void; }
+export interface SuchKopfProps { platzhalter?: string; label?:string; kbd?: string; onOeffnen: () => void; }
 /** Suchfeld in der Kopfleiste – öffnet den Suchdialog (Strg K) */
-export function SuchKopf({ platzhalter = 'Auftrag, Kunde oder Nummer suchen', kbd = 'Strg K', onOeffnen }: SuchKopfProps) {
-  return <button type="button" className="kr-suche" onClick={onOeffnen}><Icon name="search" /><span className="kr-suche-ph">{platzhalter}</span><span className="kr-suche-kbd">{kbd}</span></button>;
+export function SuchKopf({ platzhalter = 'Auftrag, Kunde oder Nummer suchen',label=platzhalter, kbd = 'Strg K', onOeffnen }: SuchKopfProps) {
+  return <button type="button" className="kr-suche" aria-label={label} onClick={onOeffnen}><Icon name="search" /><span className="kr-suche-ph">{platzhalter}</span><span className="kr-suche-kbd">{kbd}</span></button>;
 }
 export interface SuchFeldProps { wert: string; onWert: (v: string) => void; platzhalter?: string; autoFocus?: boolean; }
 export function SuchFeld({ wert, onWert, platzhalter = 'Auftrag, Kunde, Teil, Notiz oder Dokument', autoFocus }: SuchFeldProps) {

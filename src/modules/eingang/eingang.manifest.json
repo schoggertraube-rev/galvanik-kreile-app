@@ -6,6 +6,7 @@
     "@/modules/eingang/public#Zustand",
     "@/modules/eingang/server-public#tagQuellen",
     "@/modules/eingang/server-public#readIntakeSearchRecords",
+    "@/modules/eingang/public#IntakeSearchRecord",
     "@/modules/eingang/server-public#readIntakeQuoteTextInTransaction",
     "@/modules/eingang/server-public#leseLieferantenbelegFuerLagerInTransaction",
     "@/modules/eingang/server-public#leseLieferantenbelegeFuerLagerInTransaction",

@@ -1,0 +1,28 @@
+.scope :global(dialog[data-spec-id="original"]) { width: min(346px, calc(100vw - 24px)); max-height: min(660px, calc(100dvh - 28px)); border-color: rgb(205 219 225 / 84%); background: rgb(248 252 252 / 93%); }
+.scope :global(dialog[data-spec-id="original"] > header) { align-items: flex-start; padding: 18px 17px 13px; }
+.scope :global(dialog[data-spec-id="original"] h2) { color: #213843; font: 600 17px/1.25 var(--sans, Inter, sans-serif); }
+.scope :global(dialog[data-spec-id="original"] header div > div) { margin-top: 3px; color: #70808a; font-size: 11px; }
+.scope :global(dialog[data-spec-id="original"] [data-overlay-body]) { padding: 12px 14px 16px; }
+.scope :global(dialog[data-spec-id="original"] > footer) { padding: 10px 14px 13px; border-top: 1px solid #d9e4e7; }
+.content { display: grid; gap: 10px; }
+.links { display: flex; gap: 13px; padding: 0 2px; }
+.links button { border: 0; background: none; color: #2d6c55; padding: 0; font: 650 11px/1.2 var(--sans, Inter, sans-serif); }
+.document { overflow: hidden; border: 1px solid #d5e0e3; border-radius: 13px; background: white; box-shadow: 0 7px 24px rgb(27 56 67 / 8%); }
+.document > header { display: grid; gap: 2px; padding: 10px 12px; border-bottom: 1px solid #e0e7e9; }
+.document strong { overflow-wrap: anywhere; color: #2b404a; font-size: 12px; }
+.document header span { color: #78868d; font-size: 10px; }
+.page { display: grid; min-height: 290px; max-height: 395px; overflow: auto; padding: 12px; background: #f3f5f2; }
+.page img { align-self: start; width: 100%; height: auto; object-fit: contain; }
+.page iframe { width: 100%; min-height: 360px; border: 0; background: white; }
+.page pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #263b44; font: 12px/1.5 var(--sans, Inter, sans-serif); }
+.details { border-top: 1px solid #dce5e7; color: #5f7079; font-size: 11px; }
+.details summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; }
+.detailBody { display: grid; gap: 12px; padding-bottom: 8px; }
+.detailBody p { margin: 3px 0 8px; }
+.footer { display: flex; width: 100%; gap: 6px; overflow-x: auto; }
+.footer :global(.kr-btn) { min-height: 40px; padding-inline: 11px; }
+@media (max-width: 699px) {
+ .scope :global(dialog[data-spec-id="original"]) { width: calc(100vw - 20px); margin: auto 10px 10px; border-radius: 23px; }
+ .page { min-height: 320px; }
+}
+@media (prefers-reduced-transparency: reduce) { .scope :global(dialog[data-spec-id="original"]) { background: white; } }

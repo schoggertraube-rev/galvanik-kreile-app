@@ -5,17 +5,7 @@ import { hasAuthorizationArea, type AuthorizationSnapshot } from "@/lib/server/a
 import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { foldedSqlContains } from "@/lib/server/searchTextSql";
 import { priceTaskReceipt } from "./intakePriceTaskReceipt";
-
-type IntakeSearchRecord = {
-  fileId: string;
-  fileName: string;
-  subject: string | null;
-  sender: string | null;
-  customerName: string | null;
-  orderNumber: string | null;
-  status: string;
-  match: "file" | "subject" | "sender" | "customer" | "order" | "content";
-};
+import type {IntakeSearchRecord} from '../searchContract';
 
 export async function readIntakeSearchRecords(auth: AuthorizationSnapshot, query: string, limit: number) {
   if (!hasAuthorizationArea(auth, "eingang")) throw new Error("INTAKE_SEARCH_FORBIDDEN");

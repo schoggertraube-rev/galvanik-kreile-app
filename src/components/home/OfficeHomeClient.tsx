@@ -354,7 +354,8 @@ export function OfficeHomeClient({ model:initialModel, ports, weekControl, stand
   const heroOrder=model.dashboard.orderActions?.rows.find(row=>row.orderId===order?.id &&
     row.version===(lead?.orderVersion ?? source?.version));
   const mainCard = lead || order || priorityMessage || (priorityQuote && quoteTitle) ? <OfficePriorityCard key={[model.cacheLoginScope,source?.key,lead?.key,order?.id,heroOrder?.version,heroOrder?.photo?.receiptId].join('/')}
-    original={deviceStand?undefined:heroOrder?.photo} orderNumber={order?.orderNumber} kategorie={TODAY_MODEL_COPY.priority}
+    original={deviceStand?undefined:heroOrder?.photo} orderId={order?.id} orderNumber={order?.orderNumber} customerName={order?.customerName}
+    onOpenOrder={id=>openOrder(id)} onAddPhoto={id=>openOrder(id,'photos')} kategorie={TODAY_MODEL_COPY.priority}
     symbol={<Icon name="alert"/>}
     titel={order ? [order.customerName, order.title].filter(Boolean).join(' · ') : lead?.title ?? quoteTitle ?? priorityMessage?.subject ?? TODAY_MODEL_COPY.message}
     begruendung={reasons[0] || lead?.meta || order?.detail || order?.statusText || ''}

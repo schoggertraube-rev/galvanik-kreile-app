@@ -5,13 +5,13 @@ import {hasAuthorizationArea} from "@/lib/auth/authorizationContract";
 import type {AuthorizationSnapshot} from "@/lib/server/authorization";
 import type { ImmutableInvoiceSummary, ReadInvoiceSummariesResult } from "@/lib/server/invoiceRead";
 import type { ListOpenQuotesResult, QuoteReadback } from "@/modules/quotes/public";
-import type { readIntakeSearchRecords } from "@/modules/eingang/server-public";
+import type { IntakeSearchRecord } from "@/modules/eingang/public";
 import { SEARCH_MAX_HITS_PER_TYPE } from "@/modules/suche/public";
 import type { SearchHit, SearchMatchField, SearchProvider } from "@/modules/suche/public";
 import type { AuxiliarySearchRecords } from "@/lib/server/searchAuxiliaryRead";
 
 type SearchProviderReads = {
-  readIntake?: (query: string) => ReturnType<typeof readIntakeSearchRecords>;
+  readIntake?: (query: string) => Promise<readonly IntakeSearchRecord[]>;
   readQuotes: () => Promise<ListOpenQuotesResult>;
   readInvoices: () => Promise<ReadInvoiceSummariesResult>;
   readAuxiliary: () => Promise<AuxiliarySearchRecords>;
@@ -19,7 +19,7 @@ type SearchProviderReads = {
 
 const contains = foldedIncludes;
 
-function intakeHit(row: Awaited<ReturnType<typeof readIntakeSearchRecords>>[number], query: string): SearchHit {
+function intakeHit(row: IntakeSearchRecord, query: string): SearchHit {
   const matches = {
     file: { field: "title", label: "Dateiname", value: row.fileName },
     subject: { field: "title", label: "Betreff", value: row.subject },
