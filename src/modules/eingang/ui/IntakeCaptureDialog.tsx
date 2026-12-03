@@ -13,10 +13,11 @@ import {EINGANG_VORSCHLAG_COPY,INTAKE_CAPTURE_VIEW_COPY} from '@/ui/eingangCopy'
 import { retainPendingOriginal, readPendingOriginals, acknowledgePendingOriginal } from "../pendingOriginals";
 import { findRecognizedCustomers } from "../customerRecognition";
 import { uploadIntakeOriginal } from "../intakeOriginalUpload";
+import { Mic } from "lucide-react";
 import QRCode from "qrcode";
 import Image from "next/image";
 import { getIntakeDeviceId, type IntakeDeviceRequest } from "../deviceContract";
-import {intakeStartTitle,CAPTURE_COPY,type IntakeQuoteCandidate} from '@/ui/situationCatalog';
+import {CAPTURE_COPY,type IntakeQuoteCandidate} from '@/ui/situationCatalog';
 import {IntakeSituation} from "./IntakeSituation";
 import styles from './IntakeCaptureDialog.module.css';
 
@@ -86,7 +87,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const photoRequestId = photoRequest?.id;
   const blockedReceiver = receiving && photoRequest === null;
   const cameraAvailable = useSyncExternalStore(subscribeDevice, deviceSnapshot, serverDeviceSnapshot);
-  const [cameraRequested, setCameraRequested] = useState(true);
+  const [cameraRequested, setCameraRequested] = useState(Boolean(mode || handoverToken));
   const photoInFlight = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -614,14 +615,15 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     if (capture && !busy) onAdopt?.(capture, mode === "eingangsfoto" ? "Eingangsfoto übernommen" : failedFile ? "Als Dokument übernommen · ohne Vorschläge" : "Übernommen · erkannt markiert");
   };
   const photoAction=()=>{if(showCamera)takePhoto();else if(cameraAvailable)setCameraRequested(true);else if(deviceRequest)void requestPhotos();else input.current?.click();};
+  const resting = !mode && !receiving && !hasContent && !cameraRequested && !contextError && !createContext && !error && !liveError;
   const dictationAvailable=typeof window!=='undefined'&&Boolean((window as typeof window&{SpeechRecognition?:SpeechRecognitionConstructor;webkitSpeechRecognition?:SpeechRecognitionConstructor}).SpeechRecognition??(window as typeof window&{webkitSpeechRecognition?:SpeechRecognitionConstructor}).webkitSpeechRecognition);
-  return <div className={styles.scope}><Dialog titel={INTAKE_CAPTURE_VIEW_COPY.title} unterzeile={modeTitle} kopfSymbol={<span className={styles.brand}>{INTAKE_CAPTURE_VIEW_COPY.brand}</span>}
+  return <div className={styles.scope} data-intake-resting={resting || undefined}><Dialog titel={INTAKE_CAPTURE_VIEW_COPY.title} unterzeile={modeTitle} kopfSymbol={<span className={styles.brand}>{INTAKE_CAPTURE_VIEW_COPY.brand}</span>}
     kopfAktionen={process.env.NODE_ENV!=='production'&&!mode?<span className={styles.environment}>{INTAKE_CAPTURE_VIEW_COPY.environment}</span>:null}
     groesse="breit" dataSpecId="eingang" schliessenText={INTAKE_CAPTURE_VIEW_COPY.close} schliessenSpecId="rein.schliessen" onSchliessen={() => void close()} vorSchliessen={() => { void close(); return false; }}
     fuss={<div className={styles.footer}>
       {!showSituation?<div className={styles.captureActions}>
-        <button type="button" data-spec-id="rein.diktat" aria-pressed={dictating} disabled={!dictationAvailable||busy} onClick={toggleDictation} title={dictationAvailable?INTAKE_CAPTURE_VIEW_COPY.dictateTitle:INTAKE_CAPTURE_VIEW_COPY.dictateUnavailable}><Icon name="msg"/><span>{dictating?INTAKE_CAPTURE_VIEW_COPY.dictateStop:INTAKE_CAPTURE_VIEW_COPY.dictate}</span></button>
-        <button type="button" className={styles.photoAction} data-spec-id={showCamera?'rein.ausloesen':'rein.foto'} aria-label={INTAKE_CAPTURE_VIEW_COPY.photoTitle} title={INTAKE_CAPTURE_VIEW_COPY.photoTitle} disabled={busy||blockedReceiver||deviceWorking||showCamera&&!cameraReady} onClick={photoAction}><Icon name="camera"/><span>{busy?INTAKE_CAPTURE_VIEW_COPY.saving:INTAKE_CAPTURE_VIEW_COPY.photo}</span></button>
+        <button type="button" data-spec-id="rein.diktat" aria-pressed={dictating} disabled={!dictationAvailable||busy} onClick={toggleDictation} title={dictationAvailable?INTAKE_CAPTURE_VIEW_COPY.dictateTitle:INTAKE_CAPTURE_VIEW_COPY.dictateUnavailable}><span className={styles.dockKey}><Mic aria-hidden="true"/></span><span>{dictating?INTAKE_CAPTURE_VIEW_COPY.dictateStop:INTAKE_CAPTURE_VIEW_COPY.dictate}</span></button>
+        <button type="button" className={styles.photoAction} data-spec-id={showCamera?'rein.ausloesen':'rein.foto'} aria-label={INTAKE_CAPTURE_VIEW_COPY.photoTitle} title={INTAKE_CAPTURE_VIEW_COPY.photoTitle} disabled={busy||blockedReceiver||deviceWorking||showCamera&&!cameraReady} onClick={photoAction}><span className={styles.dockKey}><Icon name="camera"/></span><span>{busy?INTAKE_CAPTURE_VIEW_COPY.saving:INTAKE_CAPTURE_VIEW_COPY.photo}</span></button>
       </div>:null}
       <div className={styles.secondaryActions}>
       {!showSituation?<>
@@ -649,7 +651,6 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
       {showSituation&&capture&&recognizedKind==='ware'&&!capture.customerId&&ports.receiveOnsiteQuote&&ports.canCreateQuote&&ports.canCreateCustomer&&capture.packageContext?.status==='OK'&&capture.packageContext.candidates.length===0?<Button text={PACKAGE_ONSITE_COPY.open} onClick={()=>setOnsite(true)} disabled={busy}/>:null}
       {showSituation&&capture?<IntakeSituation readOriginal={ports.readCaptureOriginal} capture={capture} kind={recognizedKind} busy={busy} quotes={quoteCandidates} onCustomerCandidate={id=>void choosePackageCustomer(id)} onQuote={id=>openObject("kvware",id+"#"+capture.id)} primary={resultMain} proposal={proposalAction} onAssign={()=>void assign()} onOriginal={file=>openObject("original",capture.id+"#"+file)} onOrder={order=>openObject("ware",order+"#"+capture.id)} onMore={()=>cameraAvailable?anotherPage():input.current?.click()} onEdit={()=>{setSituationRequested(false);setHidePreviousResult(true);}} onTask={()=>openIntakeTask(capture.id)}/>:null}
       <div className={`${styles.notePane} ev-rein-feld`} hidden={showSituation} style={showSituation?{display:"none"}:undefined}>
-        {!mode&&ports.actorDisplayName?.trim()?<h2>{intakeStartTitle(ports.actorDisplayName)}</h2>:null}
         {contextLoading ? <p role="status">Kontext wird gelesen …</p> : null}
         {createContext ? <div data-spec-id="rein.kontext" className="ev-rein-kontext">
           <strong>für {createContext.label}</strong>
@@ -662,28 +663,42 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         {closeRequested ? <p role="status">Aufnahmen werden gesichert · das Fenster schließt nach der Bestätigung.</p> : null}
         {cameraAvailable && !receiving && pendingRequests.map(request => <Button key={request.id} text={CAPTURE_COPY.acceptDevice} onClick={() => void acceptRequest(request.id)} disabled={deviceWorking} />)}
         {receiving && photoRequest ? <p role="status">{photoRequest.photoCount} an den PC gesendet</p> : null}
-        <div className={styles.topline}><label htmlFor="intake-note">{INTAKE_CAPTURE_VIEW_COPY.note}</label>
-          {text.trim() && noteRead?.status !== "failed" ? <Button data-spec-id="rein.notiz-lesen" text="Lesen" disabled={busy || !scope} onClick={()=>void readSituation()}/> : null}
-        </div>
         <div className={styles.editor}>
-          <Textfeld id="intake-note" data-spec-id="rein.notiz" aria-label={INTAKE_CAPTURE_VIEW_COPY.noteAria} enterKeyHint="done" rows={3} maxLength={20_000} placeholder={INTAKE_CAPTURE_VIEW_COPY.notePlaceholder} value={text}
-            onChange={event => changeText(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(text.trim()&&scope&&!busy&&noteRead?.status!=="failed")void readSituation();}}} />
+          <div className={styles.noteBox}>
+            <div className={styles.topline}>
+              <label htmlFor="intake-note">{INTAKE_CAPTURE_VIEW_COPY.note}</label>
+              {text.trim() && noteRead?.status !== "failed" ? <Button data-spec-id="rein.notiz-lesen" text="Lesen" disabled={busy || !scope} onClick={() => void readSituation()}/> : null}
+            </div>
+            <Textfeld id="intake-note" data-spec-id="rein.notiz" aria-label={INTAKE_CAPTURE_VIEW_COPY.noteAria} enterKeyHint="done" rows={3} maxLength={20_000} placeholder={INTAKE_CAPTURE_VIEW_COPY.notePlaceholder} value={text}
+              onChange={event => changeText(event.target.value)} onKeyDown={event => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (text.trim() && scope && !busy && noteRead?.status !== "failed") void readSituation();
+              }}/>
+          </div>
           {cameraRequested && cameraAvailable ? <div className={styles.camera}>
             {cameraError ? <div data-spec-id={cameraError === "permission" ? "rein.zustand.teilweise" : "rein.zustand.leer"} className="kr-stapel">
-          <Hinweis ton="warn">{cameraError === "permission" ? "Kamera nicht freigegeben · im Browser erlauben oder Datei wählen" : "Keine Kamera gefunden · Datei wählen oder Notiz schreiben"}</Hinweis>
-          <Button text={CAPTURE_COPY.file} onClick={() => input.current?.click()} />
-          <Button text={CAPTURE_COPY.retry} onClick={() => setCameraAttempt(attempt => attempt + 1)} />
-        </div> : <div className="ev-rein-kamera">
-          <div className="ev-sucher"><video ref={node => { video.current = node; if (node && cameraStream.current && node.srcObject !== cameraStream.current) node.srcObject = cameraStream.current; }} aria-label="Rückkamera" tabIndex={0} autoPlay playsInline muted
-            onLoadedData={event => { const node = event.currentTarget; setCameraReady(node.readyState >= 2 && node.videoWidth > 0 && node.videoHeight > 0); }} onEmptied={() => setCameraReady(false)} /></div>
-          {!cameraReady ? <p role="status">Kamera wird vorbereitet …</p> : null}
-        </div>}
+              <Hinweis ton="warn">{cameraError === "permission" ? "Kamera nicht freigegeben · im Browser erlauben oder Datei wählen" : "Keine Kamera gefunden · Datei wählen oder Notiz schreiben"}</Hinweis>
+              <Button text={CAPTURE_COPY.file} onClick={() => input.current?.click()} />
+              <Button text={CAPTURE_COPY.retry} onClick={() => setCameraAttempt(attempt => attempt + 1)} />
+            </div> : <div className="ev-rein-kamera">
+              <div className="ev-sucher"><video ref={node => { video.current = node; if (node && cameraStream.current && node.srcObject !== cameraStream.current) node.srcObject = cameraStream.current; }} aria-label="Rückkamera" tabIndex={0} autoPlay playsInline muted
+                onLoadedData={event => { const node = event.currentTarget; setCameraReady(node.readyState >= 2 && node.videoWidth > 0 && node.videoHeight > 0); }} onEmptied={() => setCameraReady(false)} /></div>
+              {!cameraReady ? <p role="status">Kamera wird vorbereitet …</p> : null}
+            </div>}
           </div> : null}
           {!showCamera && !hasCapturedContent && !pending.length && !text.trim() ? <div className={styles.dropHint} aria-hidden="true">
             <span className={styles.frameEdge}><i/><i/><i/><i/><span className={styles.lens}/></span>
             <b className={styles.desktopHint}>{INTAKE_CAPTURE_VIEW_COPY.dropFile}</b>
             <b className={styles.mobileHint}>{INTAKE_CAPTURE_VIEW_COPY.clipHint}</b>
           </div> : null}
+          {!mode ? <details className={styles.manual}>
+            <summary>{INTAKE_CAPTURE_VIEW_COPY.manual}</summary>
+            <div>
+              <Button art="leise" icon="inbox" title="Taste A" text={CAPTURE_COPY.order} disabled={contextLoading || Boolean(contextError)} data-spec-id="rein.auftrag-erfassen" onClick={() => onOrder(createContext?.customerId)} />
+              <Button art="leise" icon="user" title="Taste K" text={CAPTURE_COPY.customer} data-spec-id="rein.kunde-anlegen" onClick={() => onCustomer()} />
+            </div>
+          </details> : null}
           <button type="button" className={styles.attach} data-spec-id="rein.datei" aria-label={INTAKE_CAPTURE_VIEW_COPY.chooseFile} title={INTAKE_CAPTURE_VIEW_COPY.chooseFile} onClick={() => input.current?.click()} disabled={busy || blockedReceiver}><Icon name="clip" /></button>
         </div>
         {text.trim() && noteRead?.status === "reading" ? <p role="status">{INTAKE_CAPTURE_VIEW_COPY.reading}</p> : null}
@@ -712,10 +727,6 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
           <Button data-spec-id="rein.uebergabe-abbrechen" text={CAPTURE_COPY.cancel} onClick={() => void finishPhotos("abgebrochen")} disabled={deviceWorking} />
         </div> : null}
         <input ref={input} type="file" multiple hidden disabled={blockedReceiver||busy} onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} />
-        {!mode ? <section aria-label="Ohne Vorlage" className="ev-rein-ohne"><span>Ohne Vorlage</span>
-          <Button art="leise" icon="inbox" title="Taste A" text={CAPTURE_COPY.order} disabled={contextLoading || Boolean(contextError)} data-spec-id="rein.auftrag-erfassen" onClick={() => onOrder(createContext?.customerId)} />
-          <Button art="leise" icon="user" title="Taste K" text={CAPTURE_COPY.customer} data-spec-id="rein.kunde-anlegen" onClick={() => onCustomer()} />
-        </section> : null}
         {busy && progress.total > 0 ? <p role="status">{`${progress.done} von ${progress.total} hochgeladen · wird übertragen und geprüft …`}</p> : null}
         {capture&&hasCapturedContent&&!hidePreviousResult ? <div data-spec-id={capture.files.some(file => file.status === "fehler") ? "rein.zustand.fehler" : capture.files.some(file => ["wartet", "laeuft"].includes(file.status)) ? "rein.zustand.laden" : "rein.zustand.erkannt"}>
           <strong>{capture.files.some(file => file.status === "fehler") ? capture.files.every(file => file.secured === true) ? "Nicht lesbar · Original gesichert" : "Original noch nicht gesichert" : capture.files.some(file => ["wartet", "laeuft"].includes(file.status)) ? "Wird gelesen · Original gesichert" : mode === "eingangsfoto" ? "Eingangsfoto gesichert" : (capture.recognition?.source === "hand" ? "Gewählt · " : "Erkannt · ") + kindNames[recognizedKind]}</strong>

@@ -6,7 +6,7 @@ export const INTAKE_FILE_CONTEXT_COPY={contextMismatch:'Eingang gehört nicht zu
  photoDetails:(mime:string,bytes:number,at:string)=>`${mime} · ${bytes.toLocaleString('de-DE')} Byte · ${at}`,
  pending:'Die Datei bleibt auf diesem Gerät und wartet auf die Übertragung.'} as const;
 export const INTAKE_CAPTURE_VIEW_COPY={
-  reading:'Wird gelesen …',proposal:'Vorschlag der App',readAgain:'Erneut lesen',assignManually:'Manuell zuordnen',
+  manual:'Ohne Vorlage',reading:'Wird gelesen …',proposal:'Vorschlag der App',readAgain:'Erneut lesen',assignManually:'Manuell zuordnen',
   readerMissing:'Der Lesedienst ist nicht eingerichtet. Deine Notiz bleibt erhalten.',
   readerUnavailable:'Der Lesedienst antwortet nicht. Deine Notiz bleibt erhalten.',
   customerSearchUnavailable:'Die Kundensuche ist nicht erreichbar. Deine Notiz bleibt erhalten.',

@@ -425,7 +425,12 @@ describe("PATH1 V5 globaler Kunde-KV-Auftrag-Fluss", () => {
 
     fireEvent.keyDown(window, { key: "n" });
     const entry = await screen.findByRole("dialog", { name: "Eingang" });
-    expect(within(within(entry).getByRole("region", { name: "Ohne Vorlage" })).getAllByRole("button")).toHaveLength(2);
+    const disclosure = within(entry).getByText("Ohne Vorlage", { selector: "summary" });
+    const manual = disclosure.closest("details")!;
+    expect(manual).not.toHaveAttribute("open");
+    fireEvent.click(disclosure);
+    expect(manual).toHaveAttribute("open");
+    expect(within(manual).getAllByRole("button")).toHaveLength(2);
     expect(within(entry).getByRole("button", { name: /Auftrag oder KV erfassen/ })).toHaveAttribute("title", "Taste A");
     expect(within(entry).getByRole("button", { name: /Kunde anlegen/ })).toHaveAttribute("title", "Taste K");
     expect(screen.queryByText("Offene KVs bearbeiten")).not.toBeInTheDocument();
