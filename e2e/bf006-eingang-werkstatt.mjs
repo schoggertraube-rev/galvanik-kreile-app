@@ -172,7 +172,10 @@ try {
     await expect(orderCard()).toBeVisible();
   });
   await step("In Galvanik übergeben", "Oberfläche bestätigt die Übergabe und dieselbe Auftrags-ID ist in Galvanik gespeichert", async () => {
-    await orderCard().getByRole("button", { name: "In Galvanik", exact: true }).click();
+    const handoff = orderCard().locator(".kr-naechste")
+      .filter({ has: page.getByText("Übergabe an die Galvanik", { exact: true }) })
+      .getByRole("button", { name: "In Galvanik", exact: true });
+    await handoff.click();
     await expect(page.getByText("Übergabe an die Galvanik bestätigt.", { exact: true }).last())
       .toBeVisible({ timeout: 30_000 });
     await expect.poll(async () => {
@@ -193,17 +196,10 @@ try {
     await orderCard().getByRole("button", { name: "Foto", exact: true }).click();
     await expect(openOriginal).toBeEnabled();
   });
-  const privateOriginal = page.getByRole("link", { name: "Privates Original jetzt öffnen", exact: true });
-  await step("Öffnen am Original anklicken", "Die Oberfläche bietet den Link Privates Original jetzt öffnen an", async () => {
-    await openOriginal.click();
-    if (!await privateOriginal.waitFor({ state: "visible", timeout: 12_000 }).then(() => true, () => false)) {
-      throw new Error("PRIVATE_ORIGINAL_LINK_MISSING");
-    }
-  });
-  await step("Privates Original jetzt öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
+  await step("Eingangsoriginal öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 20_000 }),
-      privateOriginal.click(),
+      openOriginal.click(),
     ]);
     const source = new URL(download.url());
     expect(source.origin === storage && source.pathname.startsWith("/storage/v1/object/sign/scans/")).toBe(true);
@@ -215,9 +211,7 @@ try {
   await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(proof, null, 2) + "\n");
   console.log("BF006_EINGANG_WERKSTATT=PASS");
 } catch (error) {
-  const actual = error.message === "PRIVATE_ORIGINAL_LINK_MISSING"
-    ? "Nach Öffnen erschien kein Link Privates Original jetzt öffnen."
-    : error.name === "TimeoutError" || error.matcherResult
+  const actual = error.name === "TimeoutError" || error.matcherResult
     ? "Erwarteter Browser- oder Datenbankzustand wurde nicht erreicht."
     : "Aktion oder technische Prüfung fehlgeschlagen.";
   const failure = { result: "FAIL", firstFailure: current, actual, orderId: order?.id ?? null, checks };
