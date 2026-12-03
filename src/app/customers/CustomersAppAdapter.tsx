@@ -11,27 +11,32 @@ import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import { useOverlayStore } from "@/lib/overlayStore";
 import type { CustomerListItem, CustomersViewState } from "@/modules/customers/public";
-import { Button, Kundenzeile, SeitenKopf, SuchFeld, Zustand,Hinweis } from "@/ui/kr";
+import type {QuoteReadback} from '@/modules/quotes/public';
+import {listOpenQuotesAction} from '@/app/actions/quotes.actions';
+import {CUSTOMER_TEMPLATE_COPY} from '@/ui/customersCopy';
+import { Button, SeitenKopf, Segment, SuchFeld, Zustand } from "@/ui/kr";
+import {Arbeitsliste,type FallzeileModel} from '@/ui/kr/design-final';
 
 function matchesFilter(customer: CustomerListItem, query: string) {
   return foldedIncludes([customer.customerNumber, customer.name, customer.type, customer.city ?? "",customer.contactPerson??'',customer.email??'',...(customer.hints?.map(hint=>hint.text)??[])].join(" "),query);
-}
-
-function customerNumberLabel(customerNumber: string) {
-  const value = customerNumber.trim();
-  return /^(?:[0-9a-f]{8}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value) ? null : value || null;
-}
-
-function initials(name: string) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? `${words[0][0]}${words.at(-1)?.[0] ?? ""}` : words[0]?.slice(0, 2) ?? "K").toLocaleUpperCase("de-DE");
 }
 
 export function CustomersAppAdapter() {
   const openCustomer = useOverlayStore((state) => state.openCustomer);
   const { canAction, loading: permissionsLoading,offlineScope,offline24h } = usePermissions();
   const [state, setState] = useState<CustomersViewState>({ kind: "loading" });
+  const [quotes,setQuotes]=useState<{kind:'loading'|'error'|'data';rows:QuoteReadback[]}>({kind:'loading',rows:[]});
+  const [view,setView]=useState<'customers'|'quotes'>('customers');
   const [query, setQuery] = useState("");
+
+  useEffect(()=>{
+    let active=true;
+    void listOpenQuotesAction().then(result=>{
+      if(!active)return;
+      setQuotes(result.code==='OK'?{kind:'data',rows:result.quotes}:{kind:'error',rows:[]});
+    }).catch(()=>{if(active)setQuotes({kind:'error',rows:[]});});
+    return()=>{active=false;};
+  },[]);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +63,8 @@ export function CustomersAppAdapter() {
               type: customer.type,
               city: customer.city ?? null,
               activeOrderCount: customer.activeOrderCount,
-              activeQuoteCount:customer.activeQuoteCount,contactPerson:customer.contactPerson,email:customer.email,hints:customer.hints,complete:customer.complete,
+              activeQuoteCount:customer.activeQuoteCount,contactPerson:customer.contactPerson,email:customer.email,
+              paymentPreference:customer.paymentPreference,invoiceTermDays:customer.invoiceTermDays,hints:customer.hints,complete:customer.complete,
             })),
           });
         };
@@ -106,36 +112,66 @@ export function CustomersAppAdapter() {
     ? state.customers.filter((customer) => matchesFilter(customer, query)||nameSearchAlternative(customer.name,query)!==null)
     : [], [query, state]);
   const createAction = canCreate ? { text: "Kunde anlegen", icon: "plus" as const, onClick: () => requestGlobalCreate("CUSTOMER") } : undefined;
+  const orderCount=state.kind==='data'?state.customers.reduce((sum,customer)=>sum+customer.activeOrderCount,0):0;
+  const customerCount=state.kind==='data'?state.customers.length:0;
+  const quoteCount=quotes.kind==='data'?quotes.rows.length:state.kind==='data'?state.customers.reduce((sum,customer)=>sum+(customer.activeQuoteCount??0),0):0;
+  const register=<Segment<'orders'|'customers'|'quotes'> label={CUSTOMER_TEMPLATE_COPY.register} optionen={[
+    {wert:'orders',text:CUSTOMER_TEMPLATE_COPY.orders(orderCount)},
+    {wert:'customers',text:CUSTOMER_TEMPLATE_COPY.customers(customerCount)},
+    {wert:'quotes',text:CUSTOMER_TEMPLATE_COPY.quotes(quoteCount)},
+  ]} wert={view} onWert={next=>{if(next==='orders'){window.location.assign('/orders');return;}setView(next);setQuery('');}}/>;
+  const heading=<><SeitenKopf titel={CUSTOMER_TEMPLATE_COPY.title}/>{register}</>;
 
   if (state.kind === "loading") return <section data-testid="customers-v11">
-    <SeitenKopf titel="Kunden & Kontakt" />
+    {heading}
     <Zustand art="laedt" text="Kunden werden geladen." />
   </section>;
 
   if (state.kind !== "data") return <section data-testid="customers-v11">
-    <SeitenKopf titel="Kunden & Kontakt" />
+    {heading}
     <Zustand art={state.kind === "error" ? "fehler" : "gesperrt"} text={state.message} />
   </section>;
 
-  if (state.customers.length === 0) return <section data-testid="customers-v11">
-    <SeitenKopf titel="Kunden & Kontakt" />
+  if (state.customers.length === 0 && view==='customers') return <section data-testid="customers-v11">
+    {heading}
     <Zustand art="leer" text="Noch keine Kunden." aktion={createAction} />
   </section>;
 
+  const customerRows:FallzeileModel[]=customers.map(customer=>{
+    const alternative=!matchesFilter(customer,query)?nameSearchAlternative(customer.name,query):null;
+    return {
+    id:customer.id,
+    groupLabel:customer.name,
+    oeffnenLabel:customer.name,
+    titel:customer.name,
+    meta:<>{CUSTOMER_TEMPLATE_COPY.payment(customer.paymentPreference)??customer.city??undefined}</>,
+    detail:[alternative?SEARCH_NAME_MATCH_COPY[alternative]:null,customer.hints?.map(hint=>hint.text).join(' · '),customer.city].filter(Boolean).join(' · ')||undefined,
+    status:{text:CUSTOMER_TEMPLATE_COPY.inHouse(customer.activeOrderCount),ton:customer.hints?.some(hint=>hint.urgent)?'sperre':customer.activeOrderCount?'frist':'neutral'},
+    onOeffnen:()=>openCustomer(customer.id),
+    menue:{label:CUSTOMER_TEMPLATE_COPY.customerActions(customer.name),symbol:'…',onOeffnen:()=>openCustomer(customer.id)},
+  }});
+  const filteredQuotes=quotes.rows.filter(quote=>foldedIncludes([quote.quoteNumber,quote.customerDisplayName,...quote.positions.flatMap(position=>[position.name,position.surfaceRequested])].join(' '),query));
+  const quoteRows:FallzeileModel[]=filteredQuotes.map(quote=>({id:quote.quoteId,groupLabel:quote.quoteNumber,oeffnenLabel:quote.quoteNumber,
+    titel:[quote.customerDisplayName,quote.positions.map(position=>`${position.quantity} ${position.name}`).join(', ')].filter(Boolean).join(' · '),
+    meta:`KV ${quote.quoteNumber} · ${quote.lifecycle?.stage??'entwurf'}`,
+    detail:quote.positions.map(position=>position.surfaceRequested).filter(Boolean).join(' · ')||undefined,
+    zeit:(quote.totalNetCents/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'}),
+    status:{text:quote.lifecycle?.stage??'entwurf',ton:quote.lifecycle?.stage==='zugesagt'?'fertig':quote.lifecycle?.stage==='versendet'?'offen':'neutral'},
+    onOeffnen:()=>useOverlayStore.getState().openQuote(quote.quoteId),
+    menue:{label:`Aktionen für ${quote.customerDisplayName}`,symbol:'…',onOeffnen:()=>useOverlayStore.getState().openQuote(quote.quoteId)},
+  }));
+
   return <section data-testid="customers-v11">
-    <SeitenKopf titel="Kunden & Kontakt" werkzeug={createAction ? <Button art="primaer" icon={createAction.icon} text={createAction.text} onClick={createAction.onClick} /> : undefined} />
+    {heading}
     <div className="kr-stapel">
-      <SuchFeld wert={query} onWert={setQuery} platzhalter="Name, Ort, Auftrag oder Stichwort" />
-      {customers.length ? <div className="kr-stapel" style={{ gap: 8 }}>
-        {customers.map((customer) => <div key={customer.id} className="kr-stapel" style={{gap:4}} data-customer-id={customer.id}><Kundenzeile
-          kuerzel={initials(customer.name)}
-          name={customer.name}
-          meta={[customerNumberLabel(customer.customerNumber),customer.contactPerson,customer.city, !matchesFilter(customer,query)?SEARCH_NAME_MATCH_COPY[nameSearchAlternative(customer.name,query)!]:null, `${customer.activeOrderCount} ${customer.activeOrderCount === 1 ? "aktiver Auftrag" : "aktive Aufträge"}`,customer.activeQuoteCount!==undefined?`${customer.activeQuoteCount} KV`:null].filter(Boolean).join(" · ")}
-          hinweis={Boolean(customer.hints?.length)}
-          karte
-          onOeffnen={() => openCustomer(customer.id)}
-        />{customer.hints?.length?<Hinweis ton="warn"><span aria-label="Kundenhinweise">{customer.hints.map((hint,index)=><span key={hint.kind+':'+index} style={hint.urgent?{color:'var(--ral)'}:undefined}>{index?' · ':''}{hint.text}</span>)}</span></Hinweis>:null}</div>)}
-      </div> : <Zustand art="leer" text={`Kein Kunde für „${query}“.`} />}
+      <SuchFeld wert={query} onWert={setQuery} platzhalter={CUSTOMER_TEMPLATE_COPY.search} />
+      {view==='customers'?(customerRows.length?<Arbeitsliste layout="register" label={CUSTOMER_TEMPLATE_COPY.customers(customerCount)} eintraege={customerRows}/>:<Zustand art="leer" text={`Kein Kunde für „${query}“.`} />):
+        quotes.kind==='loading'?<Zustand art="laedt" text="KVs werden geladen."/>:quotes.kind==='error'?<Zustand art="fehler" text="KVs konnten nicht sicher geladen werden."/>:
+        quoteRows.length
+          ? <Arbeitsliste layout="register" label={CUSTOMER_TEMPLATE_COPY.quotes(quoteCount)} eintraege={quoteRows}/>
+          : <Zustand art="leer" text={query?`Kein KV für „${query}“.`:'Keine offenen KVs.'}/>
+      }
+      {createAction?<Button icon={createAction.icon} text={createAction.text} onClick={createAction.onClick}/>:null}
     </div>
   </section>;
 }

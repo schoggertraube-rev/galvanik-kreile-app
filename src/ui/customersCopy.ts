@@ -1,6 +1,17 @@
 import {ORDER_REQUEST_COPY} from './ordersCopy';
 export const CUSTOMER_LOOKUP_COPY={invalidId:'Gib eine gültige Kundenkennung an.',invalidQuery:'Gib einen Suchbegriff als Text ein.'} as const;
 export const CUSTOMER_METRICS_COPY={classificationMissing:'Grenzen für die Einstufung eintragen'} as const;
+export const CUSTOMER_TEMPLATE_COPY={
+  title:'Aufträge und Kunden',
+  register:'Register',
+  orders:(count:number)=>`Aufträge · ${count}`,
+  customers:(count:number)=>`Kunden · ${count}`,
+  quotes:(count:number)=>`KVs · ${count}`,
+  search:'Name, Teil oder Nummer suchen',
+  customerActions:(name:string)=>`Aktionen für ${name}`,
+  payment:(value:string|null|undefined)=>value==='vorkasse'?'Vorkasse per Überweisung':value==='rechnung'?'Rechnung auf Ziel':value==='bar'?'bar bei Abholung':null,
+  inHouse:(count:number)=>count===1?'1 im Haus':`${count} im Haus`,
+} as const;
 export const CUSTOMER_EDIT_COPY = {
   "customer.agreements_conflict": "Die Absprachen wurden inzwischen geändert. Wenn du den aktuellen Stand lädst, ersetzt er deine Änderungen an den Absprachen.",
   kundeUnsicher: "Ich weiß nicht sicher, ob gespeichert wurde – tipp noch einmal auf Speichern; doppelt wird nichts gespeichert.",
