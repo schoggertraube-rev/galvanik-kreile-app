@@ -11,6 +11,18 @@ export const ORDER_TEMPLATE_COPY={
  bundle:(surface:string,count:number)=>`${surface}-Lauf starten · ${count} Aufträge zusammen bearbeiten`,
  emptySuggestion:'Keine weiteren Planungsvorschläge aus dem aktuellen Auftragsstand.',
 } as const;
+export const ORDER_CARD_TEMPLATE_COPY={
+ tabs:{overview:'Überblick',positions:'Positionen',material:'Material',history:'Verlauf'},
+ finishParts:'Teile fertig melden',legacyParts:'Teile',images:'Bilder',photo:'Foto',workTimeToday:'Arbeitszeit heute',extraWork:'Mehrarbeit',
+ customer:'Kundenkarte öffnen',paper:'Durchlaufpapier',quote:'KV ansehen',record:'Vorgangsakte',more:'Mehr',
+ workTimeTitle:'Arbeitszeit für heute eintragen',workTimeNow:'Arbeitszeit sofort buchen',otherDuration:'Andere Dauer',exact:'Genau einstellen',
+ extraWorkTitle:'Mehrarbeit',extraWorkCurrent:'Mehrarbeit bisher',quoteMargin:'Spielraum',quoteStop:'Stopp',
+ noExtraWork:'Noch keine Mehrarbeit.',stepMinutes:(minutes:number)=>`je ${minutes} Min.`,materialBook:'Zusatzmaterial buchen',
+ materialMissing:'Material nicht hinterlegt',extraWorkCount:(count:number)=>`${count} Mehrarbeit`,
+ workTimeTotal:(total:string,planned:string|null)=>`gesamt ${total}${planned===null?'':` von ${planned} laut KV`}`,
+ recordDocuments:'Unterlagen & Verweise',recordHistory:'Historie',recordEmpty:'Im Vorgang sind noch keine Ereignisse protokolliert.',
+ toCase:'Zum Vorgang',close:'Schließen',loading:'Wird geladen.',unavailable:'Der aktuelle Stand konnte nicht geladen werden.',
+} as const;
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;
 export const ORDER_TERM_COPY = {
   deliveryDate: "Liefertermin",

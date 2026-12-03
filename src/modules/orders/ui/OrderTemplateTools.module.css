@@ -1,0 +1,17 @@
+.aside { display: grid; gap: var(--kr-arbeit-abstand); min-inline-size: 0; }
+.images { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--kr-arbeit-abstand); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); }
+.images p { margin: 0; font-weight: var(--kr-arbeit-fett); }
+.images button, .links button { appearance: none; min-block-size: var(--kr-arbeit-touch); border: 0; background: transparent; color: var(--kr-arbeit-link); font: inherit; font-weight: var(--kr-arbeit-fett); cursor: pointer; text-align: start; }
+.metric { appearance: none; display: grid; gap: var(--kr-arbeit-eng); min-block-size: var(--kr-arbeit-touch); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: start; cursor: pointer; }
+.metric small { color: var(--kr-arbeit-neben); }
+.metric b { font-size: var(--kr-arbeit-auftragstitel); }
+.links { display: grid; gap: var(--kr-arbeit-eng); }
+.links button { padding-inline: var(--kr-arbeit-zeilenpolster); border-block-start: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
+.images button:disabled, .links button:disabled { opacity: var(--kr-arbeit-inaktiv); cursor: default; }
+.aside button:focus-visible { outline: var(--kr-arbeit-fokusring); outline-offset: var(--kr-arbeit-fokusabstand); }
+
+@media (max-width: 699px) {
+  .aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .images, .links { grid-column: 1 / -1; }
+  .metric b { font-size: var(--kr-arbeit-auftragstitel-klein); }
+}

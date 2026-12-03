@@ -33,6 +33,7 @@ vi.mock("@/lib/auth/PermissionsContext", () => ({
 vi.mock("@/app/actions/catalog.actions", () => ({ getActiveCatalogAction: async () => ({ code: "OK", services: [] }) }));
 vi.mock("@/app/actions/orders.actions", () => ({
   getLiveOrderCardAction: ports.load, getExtraWorkMasterDataAction: async () => ({ code: "FORBIDDEN" }),
+  getOrderWorkshopToolsAction: async () => ({ code: "FORBIDDEN" }),
   changeOrderPromisedDueDateAction: ports.dueDate,
   changeOrderContentAction: ports.content,
   setOrderItemFinishedAction: ports.finishItem,

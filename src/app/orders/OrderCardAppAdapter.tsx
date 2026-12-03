@@ -32,6 +32,7 @@ import {
   freezeOrderAction,
   reopenFrozenOrderAction,
   getExtraWorkMasterDataAction,
+  getOrderWorkshopToolsAction,
   getLiveOrderCardAction,
   getManualShippingAction,
   getOrderFrozenReceiptAction,
@@ -79,6 +80,7 @@ import {
   type OrderCardModel,
   type OrderCardPaymentContext,
   type OrderCardState,
+  type OrderTemplateToolsModel,
   type PickupValues,
 } from "@/modules/orders/public";
 
@@ -88,6 +90,7 @@ type Snapshot = {
   master: ExtraWorkMasterData | null;
   payment: OrderPaymentState | null;
   catalog: NonNullable<OrderCardModel["catalog"]>;
+  workshop: Extract<Awaited<ReturnType<typeof getOrderWorkshopToolsAction>>, {code:"OK"}>["data"] | null;
 };
 type OnlineOrderRead=Awaited<ReturnType<typeof getLiveOrderCardAction>>;
 type SavedOrderRead=Extract<PendingDeviceRead,{port:'order.u2'}>;
@@ -479,7 +482,7 @@ export function OrderCardAppAdapter({
             await retainDevicePortResponse(offlineScope,true,{port:'order.u2',portVersion:1,objectId:card.id,serverReadAt:result.data.serverReadAt,sourceLoginScope:result.data.cacheLoginScope,response:result.data.nextActionRule,data:deviceOrderCardData(result.data)},readFence);
           }else console.error('[OFFLINE_ORDER_U2_SOURCE_INCOMPLETE]');
         }
-        const [masterResult, paymentResult, catalogResult] = await Promise.all([
+        const [masterResult, paymentResult, catalogResult, workshopResult] = await Promise.all([
           invokeOrderCardLoadStep(
             "ORDER_CARD_EXTRA_WORK_ACTION_FAILED",
             getExtraWorkMasterDataAction,
@@ -491,6 +494,7 @@ export function OrderCardAppAdapter({
             getActiveCatalogAction,
             onLateRead,
           ),
+          getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id) }),
         ]);
         if(!active())return null;
         if (sync?.showingDevice && paymentResult.code === "UNAVAILABLE") return null;
@@ -512,6 +516,7 @@ export function OrderCardAppAdapter({
           master: masterResult.code === "OK" ? masterResult.data : null,
           payment: paymentResult.code === "OK" ? paymentResult.data : null,
           catalog: catalogResult.code === "OK" ? catalogResult.services : [],
+          workshop: workshopResult.code === "OK" ? workshopResult.data : null,
         };
         if (sync) sync.showingDevice = false;
         setSnapshot(next);
@@ -1540,6 +1545,25 @@ export function OrderCardAppAdapter({
   ]);
   const close =
     onClose ?? (fallbackHref ? () => router.replace(fallbackHref) : storeClose);
+  const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
+    const lines=snapshot.card.items.flatMap(item=>item.extraWork);
+    const amounts=lines.map(line=>line.amountCents);
+    const totalCents=amounts.every((amount):amount is number=>amount!==null)?amounts.reduce((sum,amount)=>sum+amount,0):null;
+    const quote=snapshot.card.commercialQuote;
+    const plannedByPosition=quote?.positions.map(position=>position.plannedMinutes);
+    const plannedMinutes=plannedByPosition?.length&&plannedByPosition.every((minutes):minutes is number=>minutes!==null&&minutes!==undefined)
+      ? plannedByPosition.reduce((sum,minutes)=>sum+minutes,0)
+      : quote?.plannedHours!=null&&Number.isFinite(Number(quote.plannedHours))?Math.round(Number(quote.plannedHours)*60):null;
+    const basis=quote?.totalNetCents??null,limits=snapshot.workshop?.grenzen;
+    return {
+      imageCount:state.kind==='data'?state.card.evidence.length:0,
+      workTime:snapshot.workshop?.arbeitszeit?{todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes}:null,
+      extraWork:{totalCents,hourlyRateCents:snapshot.master?.currentRate?.hourlyRateCents??null,stepMinutes:limits?.schrittMinuten??null,
+        marginCents:basis!==null&&limits?Math.floor(basis*limits.spielraumBasispunkte/10_000):null,
+        stopCents:basis!==null&&limits?Math.floor(basis*limits.stoppBasispunkte/10_000):null},
+      quote:quote?{id:quote.quoteId,number:quote.quoteNumber,totalNetCents:quote.totalNetCents}:null,
+    };
+  })():null;
   return <>
     <OrderCardView
       standVom={savedRead?.serverReadAt}
@@ -1567,6 +1591,7 @@ export function OrderCardAppAdapter({
       complaintsPanel={state.kind==='data'&&!showingDevice?<ComplaintPanel filter={{orderId:state.card.id}} read={getComplaints}/>:null}
       state={state}
       actions={actions}
+      templateTools={templateTools}
       attachmentPanel={
         state.kind === "data" && attachmentVisible ? (
           <OrderStationAttachmentPanel
