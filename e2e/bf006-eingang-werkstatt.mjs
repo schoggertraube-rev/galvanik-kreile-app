@@ -1,0 +1,192 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { chromium } from "playwright";
+import { expect } from "@playwright/test";
+import postgres from "postgres";
+
+const app = "http://127.0.0.1:3100";
+const storage = "http://127.0.0.1:54321";
+const db = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+const tenant = "galvanik-kreile";
+const actorId = "00000000-f0be-4006-a000-000000000001";
+const artifacts = process.env.BF006_BROWSER_ARTIFACTS;
+const rawTrace = process.env.BF006_BROWSER_RAW_TRACE;
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.DATABASE_URL !== db || !artifacts || !rawTrace) {
+  throw new Error("BF-006 isolated replay job required.");
+}
+
+const customerId = randomUUID();
+const customerName = "TEST BF-006 Werkstatt GmbH";
+const partName = "TEST Stahlbolzen";
+const fileName = "TEST-bf006-original.png";
+const note = "TEST BF-006: Stahlbolzen verzinken und zur Abholung bereitstellen.";
+const image = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+const dueDate = new Date(Date.now() + 42 * 86_400_000).toISOString().slice(0, 10);
+const sql = postgres(db, { max: 1, connect_timeout: 5 });
+const checks = [];
+let browser, context, page, order, current;
+
+async function step(action, expected, run) {
+  current = { action, expected };
+  await run();
+  checks.push(current);
+}
+
+try {
+  await mkdir(artifacts, { recursive: true });
+  await step("Isolierte BF-006-Testdaten prüfen", "Synthetischer Meister und lokaler scans-Bucket", async () => {
+    await sql.begin(async tx => {
+      const [fixture] = await tx`
+        SELECT EXISTS (SELECT 1 FROM public.app_users WHERE id = ${actorId}::uuid
+          AND tenant_id = ${tenant} AND role = 'meister' AND active
+          AND email = 'f0-verify-writer@example.invalid') AS actor,
+          EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'scans') AS bucket
+      `;
+      expect(fixture).toEqual({ actor: true, bucket: true });
+      await tx`
+        INSERT INTO public.app_user_rights (tenant_id, user_id, bereich, granted_by)
+        SELECT ${tenant}, ${actorId}::uuid, area, ${actorId}::uuid
+        FROM unnest(ARRAY['eingang','kunden','auftraege']) AS areas(area)
+        ON CONFLICT (tenant_id, user_id, bereich) DO NOTHING
+      `;
+      await tx`
+        INSERT INTO public.customers (id, tenant_id, customer_number, name, company_name, type,
+          contact_person, first_name, last_name, email, phone, street, house_number, zip_code, city, country, payment_preference)
+        VALUES (${customerId}, ${tenant}, 'TEST-BF006', ${customerName}, ${customerName}, 'business',
+          'TEST Meister', 'TEST', 'Meister', 'bf006-kunde@example.invalid', '+49 69 000000', 'Teststraße', '1',
+          '60311', 'Frankfurt', 'DE', 'bar')
+      `;
+      await tx`
+        INSERT INTO public.catalog_services
+          (tenant_id, name, surface, unit, net_price_cents, standard_lead_time_working_days)
+        VALUES (${tenant}, ${partName}, 'verzinken', 'stueck', 1000, 5)
+      `;
+    });
+  });
+
+  await step("Browser öffnen", "Chromium am isolierten BF-006-App-Server", async () => {
+    browser = await chromium.launch();
+    context = await browser.newContext({ baseURL: app, viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+    await context.route("**/*", route =>
+      [app, storage].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    await context.tracing.start({ screenshots: false, snapshots: false, sources: false });
+    page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+  });
+  const spec = name => page.locator(`[data-spec-id="${name}"]`);
+  const orderCard = () => page.getByRole("dialog", { name: `Auftragskarte ${order.order_number}`, exact: true });
+  const originals = () => page.getByRole("dialog", { name: "Fotos & Dokumente", exact: true });
+  await step("TEST-Meister anmelden", "PIN-Eingabe und angemeldete Startseite", async () => {
+    await page.goto("/start");
+    await page.locator('button[title="F0 Verify Writer"]').click();
+    // Existing synthetic BF-006 fixture. No login data is published in the trace.
+    await page.locator('input[type="password"]').fill("4711");
+    await page.waitForURL(url => url.origin === app && url.pathname === "/");
+    expect((await context.cookies(app)).some(cookie => cookie.name === "kreile_app_session")).toBe(true);
+  });
+  await step("Wareneingang anlegen", "Vorhandenes Formular mit Kundensuche", async () => {
+    await page.goto("/warendurchlauf/wareneingang");
+    await page.getByRole("button", { name: /Wareneingang anlegen/ }).click();
+    await expect(spec("eingang.kundensuche")).toBeVisible();
+  });
+  await step("TEST-Kunde wählen", "Kundentreffer wird in den Auftrag übernommen", async () => {
+    await spec("eingang.kundensuche").fill(customerName);
+    await spec("eingang.kundensuche.treffer").filter({ hasText: customerName }).click();
+    await expect(spec("eingang.kundenzeile")).toContainText(customerName);
+  });
+  await step("TEST-Artikel und Auftragsangaben erfassen", "Ein Stahlbolzen, verzinken, Abholung und bestätigter Termin", async () => {
+    await expect(page.locator(`#kr-service-catalog option[value="${partName}"]`)).toHaveCount(1);
+    await spec("eingang.bezeichnung").fill(partName);
+    await spec("eingang.menge").fill("1");
+    await spec("eingang.einheit").selectOption("stueck");
+    await spec("eingang.oberflaeche").selectOption("verzinken");
+    await spec("eingang.material").fill("Stahl");
+    await spec("eingang.eingangsart").selectOption("persoenlich");
+    await spec("eingang.uebergabe").getByRole("button", { name: "Abholung", exact: true }).click();
+    await spec("eingang.liefertermin").fill(dueDate);
+    await spec("eingang.terminstatus").getByRole("button", { name: "bestätigt", exact: true }).click();
+    await spec("eingang.geprueft").check();
+  });
+  await step("Bilddatei auswählen und übernehmen", "Unveränderte Bilddatei als bestätigtes Original im Buchungsformular", async () => {
+    await spec("eingang.datei").click();
+    const chooser = page.waitForEvent("filechooser");
+    await spec("rein.datei").click();
+    await (await chooser).setFiles({ name: fileName, mimeType: "image/png", buffer: image });
+    await spec("rein.als-dokument").or(spec("rein.uebernehmen")).click();
+    await expect(spec("eingang.dokument").getByRole("button", { name: `${fileName} · Original öffnen` })).toBeVisible();
+  });
+  await step("Notiz erfassen und Eingang sichern", "Notiz und Original vor dem Buchen sichtbar", async () => {
+    await spec("eingang.erfassen-text").fill(note);
+    await expect(spec("eingang.erfassen-text")).toHaveValue(note);
+    await page.screenshot({ path: path.join(artifacts, "01-eingang-vor-buchung.png") });
+  });
+  await step("Wareneingang buchen", "Genau ein neuer Auftrag für den TEST-Kunden", async () => {
+    await page.getByRole("button", { name: "Wareneingang buchen", exact: true }).click();
+    await expect(spec("eingang.buchen")).toBeHidden({ timeout: 30_000 });
+    const orders = await sql`
+      SELECT id, order_number FROM public.orders WHERE tenant_id = ${tenant} AND customer_id = ${customerId}
+    `;
+    expect(orders).toHaveLength(1);
+    [order] = orders;
+    const [saved] = await sql`
+      SELECT EXISTS (SELECT 1 FROM public.intake_item
+        WHERE tenant_id = ${tenant} AND vorgang_art = 'auftrag' AND vorgang_id = ${order.id}
+          AND text = ${note}) AS note
+    `;
+    expect(saved.note).toBe(true);
+  });
+  const orderInQueue = () => page.locator(`button[data-order-id="${order.id}"]`);
+  await step("Denselben Auftrag in der Werkstatt öffnen", "Die Auftragsnummer aus der Buchung erscheint auf der Auftragskarte", async () => {
+    await page.goto("/warendurchlauf/wareneingang");
+    await expect(orderInQueue()).toContainText(order.order_number);
+    await orderInQueue().click();
+    await expect(orderCard()).toBeVisible();
+  });
+  await step("In Galvanik übergeben", "Station Galvanik ist für dieselbe Auftrags-ID gespeichert", async () => {
+    await orderCard().getByRole("button", { name: "In Galvanik", exact: true }).click();
+    await expect.poll(async () => {
+      const [row] = await sql`SELECT station FROM public.orders WHERE tenant_id = ${tenant} AND id = ${order.id}`;
+      return row?.station;
+    }).toBe("galvanik");
+  });
+  await step("Werkstatt neu laden und Auftrag öffnen", "Dieselbe Auftrags-ID erscheint nach Reload in Galvanik", async () => {
+    await page.goto("/warendurchlauf/galvanik");
+    await page.reload();
+    await expect(orderInQueue()).toContainText(order.order_number);
+    await expect(orderInQueue()).toContainText(/galvanik/i);
+    await orderInQueue().click();
+    await expect(orderCard()).toBeVisible();
+    await page.screenshot({ path: path.join(artifacts, "02-werkstatt-nach-neuladen.png") });
+  });
+  await step("Original am selben Auftrag öffnen", "Privater Download liefert exakt die ausgewählten PNG-Bytes", async () => {
+    await orderCard().getByRole("button", { name: "Foto", exact: true }).click();
+    const openOriginal = originals().getByRole("listitem").filter({ hasText: fileName })
+      .getByRole("button", { name: "Öffnen", exact: true });
+    await expect(openOriginal).toBeEnabled();
+    const downloaded = context.waitForEvent("response", {
+      predicate: response => response.url().startsWith(`${storage}/storage/v1/object/sign/scans/`),
+      timeout: 20_000,
+    });
+    const [response] = await Promise.all([downloaded, openOriginal.click()]);
+    if (!response.ok() || !(await response.body()).equals(image)) throw new Error("Originalbytes weichen ab.");
+  });
+  const proof = { result: "PASS", orderId: order.id, orderNumber: order.order_number, station: "galvanik", fileName, checks };
+  await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(proof, null, 2) + "\n");
+  console.log("BF006_EINGANG_WERKSTATT=PASS");
+} catch (error) {
+  const actual = error.name === "TimeoutError" || error.matcherResult
+    ? "Erwarteter Browser- oder Datenbankzustand wurde nicht erreicht."
+    : "Aktion oder technische Prüfung fehlgeschlagen.";
+  const failure = { result: "FAIL", firstFailure: current, actual, orderId: order?.id ?? null, checks };
+  await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(failure, null, 2) + "\n");
+  console.error(`BF006_EINGANG_WERKSTATT=FAIL | ${current?.action} | Soll: ${current?.expected} | Ist: ${actual}`);
+  if (context) await context.tracing.stop({ path: rawTrace });
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  await sql.end({ timeout: 2 });
+}
