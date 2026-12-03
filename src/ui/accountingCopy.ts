@@ -3,6 +3,19 @@ export const INVOICE_MAIL_COMPOSER_COPY={
  subject:(number:string,companyName:string)=>`Rechnung ${number} · ${companyName}`,
  body:'Guten Tag,\n\nanbei erhalten Sie Ihre Rechnungsunterlagen.\n\nMit freundlichen Grüßen',
 } as const;
+export const INVOICE_TEMPLATE_COPY={
+ title:(number:string)=>`Rechnung ${number}`,
+ invoiceDate:(value:string)=>`Rechnungsdatum ${value}`,
+ serviceDate:(value:string)=>`Leistung am ${value}`,
+ order:(number:string)=>`Auftrag ${number}`,
+ caseFile:'Vorgangsakte',
+ positions:'Positionen',
+ totals:(net:string,vat:string,gross:string)=>`Netto ${net} · Umsatzsteuer ${vat} · Summe ${gross}`,
+ payment:{open:'Zahlung offen',partial:'Zahlung teilbezahlt',paid:'Zahlung bezahlt',cancelled:'Storniert'},
+ original:(number:string)=>`Original ${number} ansehen`,
+ loading:'Rechnung wird geladen.',
+ unavailable:'Rechnung konnte nicht sicher geladen werden.',
+} as const;
 export const INVOICE_VAT_COPY={missingCompanyRate:(part:string)=>`Für ${part} fehlt der Steuersatz. Trag ihn in den Einstellungen unter Firmendaten ein.`,missingRate:(part:string)=>`Für ${part} fehlt der Steuersatz (19 % oder 7 %).`,groupNet:(rate:string)=>"Netto ("+rate+")",groupVat:(rate:string)=>"zzgl. USt ("+rate+")",cancelNet:(rate:string)=>"Storno netto ("+rate+")",cancelVat:(rate:string)=>"Storno USt ("+rate+")",reverseCharge:"Steuerschuldnerschaft des Leistungsempfängers",vatId:"USt-IdNr.:"} as const;
 /** S54o C15/R8: provisional field wording, pending the PL text batch. */
 const E_INVOICE_FIELD_LABELS:Record<string,string>={country:'Land in der Anschrift',serviceDate:'Leistungsdatum',paymentTermDays:'Zahlungsziel',ziel_tage:'Zahlungsziel',skonto_tage:'Skontofrist',skonto_prozent:'Skontosatz',vatId:'USt-IdNr. (mit Ländercode, z. B. DE123456789)',taxId:'USt-IdNr. oder Steuernummer',street:'Straße',postalCode:'PLZ',zip:'PLZ',city:'Ort',companyName:'Firmenname'};
