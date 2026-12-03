@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatEuro } from "@/lib/domain/formatEuro";
-import { Button, Dialog, Hinweis, Zustand } from "@/ui/kr";
+import { Button, Hinweis, Zustand } from "@/ui/kr";
 import { GlasDialog } from "@/ui/kr/design-final";
 import { ORDER_CARD_TEMPLATE_COPY as COPY } from "@/ui/ordersCopy";
 import styles from "./OrderTemplateTools.module.css";
@@ -22,8 +22,11 @@ export type OrderTemplateToolsModel = {
     totalCents: number | null;
     hourlyRateCents: number | null;
     stepMinutes: number | null;
+    maxMinutes: number | null;
     marginCents: number | null;
     stopCents: number | null;
+    items: Array<{id:string;name:string;lines:Array<{lineId:string;catalogPositionId:string;minutes:number;lineVersion:number;amountCents:number|null}>}>;
+    catalog: Array<{id:string;name:string;standardMinutes:number}>;
   };
   quote: null | { id: string; number: string; totalNetCents: number };
 };
@@ -39,6 +42,7 @@ export type OrderRecordModel = {
 };
 export type OrderRecordRead = () => Promise<{code:"OK";data:OrderRecordModel}|{code:"ERROR"}>;
 export type OrderWorkTimeBook = (minutes: number) => Promise<{ok:true}|{ok:false;message:string}>;
+export type OrderExtraWorkSave = (input:{itemId:string;catalogPositionId:string;minutes:number}) => Promise<{ok:true}|{ok:false;message:string}>;
 
 function duration(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -53,6 +57,7 @@ export function OrderTemplateTools({
   onOpenQuote,
   readRecord,
   onBookWorkTime,
+  onSaveExtraWork,
 }: {
   model: OrderTemplateToolsModel | null;
   onOpenCustomer: () => void;
@@ -61,12 +66,18 @@ export function OrderTemplateTools({
   onOpenQuote?: () => void;
   readRecord?: OrderRecordRead;
   onBookWorkTime?: OrderWorkTimeBook;
+  onSaveExtraWork?: OrderExtraWorkSave;
 }) {
   const [open, setOpen] = useState<"work-time" | "extra-work" | "record" | null>(null);
   const [record, setRecord] = useState<{kind:"idle"|"loading"}|{kind:"data";data:OrderRecordModel}|{kind:"error"}>({kind:"idle"});
   const [workMinutes,setWorkMinutes]=useState(0);
   const [workBusy,setWorkBusy]=useState(false);
   const [workError,setWorkError]=useState<string|null>(null);
+  const [extraItem,setExtraItem]=useState("");
+  const [extraCatalog,setExtraCatalog]=useState("");
+  const [extraMinutes,setExtraMinutes]=useState(0);
+  const [extraBusy,setExtraBusy]=useState(false);
+  const [extraError,setExtraError]=useState<string|null>(null);
   const openWorkTime=()=>{
     const minutes=model?.workTime?.quickMinutes[0]??model?.workTime?.stepMinutes??0;
     setWorkMinutes(minutes);setWorkError(null);setOpen("work-time");
@@ -77,6 +88,22 @@ export function OrderTemplateTools({
     const result=await onBookWorkTime(workMinutes);
     setWorkBusy(false);
     if(result.ok)setOpen(null);else setWorkError(result.message);
+  };
+  const chooseExtraCatalog=(catalogId:string,itemId=extraItem)=>{
+    const extra=model?.extraWork,catalog=extra?.catalog.find(entry=>entry.id===catalogId);
+    const line=extra?.items.find(item=>item.id===itemId)?.lines.find(entry=>entry.catalogPositionId===catalogId);
+    setExtraCatalog(catalogId);setExtraMinutes(line?.minutes??catalog?.standardMinutes??extra?.stepMinutes??0);
+  };
+  const openExtraWork=()=>{
+    const extra=model?.extraWork,itemId=extra?.items[0]?.id??"",catalogId=extra?.catalog[0]?.id??"";
+    setExtraItem(itemId);setExtraError(null);setOpen("extra-work");chooseExtraCatalog(catalogId,itemId);
+  };
+  const saveExtraWork=async()=>{
+    if(!onSaveExtraWork||extraBusy)return;
+    setExtraBusy(true);setExtraError(null);
+    const result=await onSaveExtraWork({itemId:extraItem,catalogPositionId:extraCatalog,minutes:extraMinutes});
+    setExtraBusy(false);
+    if(result.ok)setOpen(null);else setExtraError(result.message);
   };
   const openRecord=()=>{
     setOpen("record");
@@ -99,7 +126,7 @@ export function OrderTemplateTools({
         <small>{COPY.workTimeToday}</small>
         <b>{model?.workTime ? duration(model.workTime.todayMinutes) : "—"}</b>
       </button>
-      <button type="button" className={styles.metric} onClick={() => setOpen("extra-work")}>
+      <button type="button" className={styles.metric} onClick={openExtraWork}>
         <small>{COPY.extraWork}</small>
         <b>{model?.extraWork?.totalCents == null ? "—" : formatEuro(model.extraWork.totalCents)}</b>
       </button>
@@ -123,9 +150,20 @@ export function OrderTemplateTools({
         {workError?<Hinweis ton="warn">{workError}</Hinweis>:null}
       </div> : <Zustand art="leer" text={COPY.unavailable} />}
     </GlasDialog>
-    {open === "extra-work" ? <Dialog titel={COPY.extraWorkTitle} icon="clock" groesse="schmal" onSchliessen={() => setOpen(null)}>
-      {model?.extraWork ? <div className="kr-stapel"><strong>{model.extraWork.totalCents == null ? "—" : formatEuro(model.extraWork.totalCents)}</strong><p>{COPY.extraWorkCurrent}</p>{model.extraWork.totalCents === 0 ? <Hinweis>{COPY.noExtraWork}</Hinweis> : null}</div> : <Zustand art="leer" text={COPY.unavailable} />}
-    </Dialog> : null}
+    <GlasDialog offen={open==="extra-work"} titel={COPY.extraWorkTitle}
+      beschreibung={model?COPY.extraWorkFor(model.identity.customerName,model.identity.title,model.quote?formatEuro(model.quote.totalNetCents):null):undefined}
+      ansicht="blatt" groesse="normal" schliessenText={COPY.close} oeffner={null} beschaeftigt={extraBusy}
+      onSchliessen={()=>{if(!extraBusy)setOpen(null);}}
+      fuss={model?.extraWork&&onSaveExtraWork?<><Button text={COPY.materialBook} disabled/><Button art="primaer" icon="clock" text={COPY.extraWorkSave} disabled={extraBusy||!extraItem||!extraCatalog||extraMinutes<=0||model.extraWork.maxMinutes===null||extraMinutes>model.extraWork.maxMinutes} onClick={()=>void saveExtraWork()}/></>:undefined}>
+      {model?.extraWork ? <div className={styles.extraDialog}>
+        <div className={styles.extraSummary}><div><strong>{model.extraWork.totalCents==null?"—":formatEuro(model.extraWork.totalCents)}</strong><small>{COPY.extraWorkCurrent}</small></div><div><strong>{model.extraWork.marginCents==null?"—":formatEuro(model.extraWork.marginCents)}</strong><small>{COPY.quoteMargin}</small></div><div><strong>{model.extraWork.stopCents==null?"—":formatEuro(model.extraWork.stopCents)}</strong><small>{COPY.quoteStop}</small></div></div>
+        {model.extraWork.hourlyRateCents===null?<Hinweis ton="warn">{COPY.hourlyRateMissing}</Hinweis>:null}
+        <label className={styles.extraSelect}><span>{COPY.extraWorkPart}</span><select value={extraItem} onChange={event=>{const itemId=event.currentTarget.value;setExtraItem(itemId);chooseExtraCatalog(extraCatalog,itemId);}}>{model.extraWork.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <fieldset className={styles.extraCatalog}><legend>{COPY.extraWorkActivity}</legend>{model.extraWork.catalog.map(entry=><button type="button" key={entry.id} aria-pressed={extraCatalog===entry.id} onClick={()=>chooseExtraCatalog(entry.id)}><b>{entry.name}</b><small>{COPY.minuteShort(entry.standardMinutes)}</small></button>)}</fieldset>
+        {model.extraWork.stepMinutes&&model.extraWork.maxMinutes?<><label className={styles.timeExact}><span>{COPY.exact}</span><input type="number" value={extraMinutes||""} min={model.extraWork.stepMinutes} max={model.extraWork.maxMinutes} step={model.extraWork.stepMinutes} onChange={event=>setExtraMinutes(event.currentTarget.valueAsNumber||0)}/><small>{COPY.minuteShort(extraMinutes)}</small></label><input className={styles.timeRange} type="range" aria-label={COPY.otherDuration} value={extraMinutes} min={model.extraWork.stepMinutes} max={model.extraWork.maxMinutes} step={model.extraWork.stepMinutes} onChange={event=>setExtraMinutes(event.currentTarget.valueAsNumber)}/><small>{COPY.stepMinutes(model.extraWork.stepMinutes)}</small></>:null}
+        {model.extraWork.totalCents===0?<Hinweis>{COPY.noExtraWork}</Hinweis>:null}{extraError?<Hinweis ton="warn">{extraError}</Hinweis>:null}
+      </div> : <Zustand art="leer" text={COPY.unavailable} />}
+    </GlasDialog>
     <GlasDialog offen={open==="record"} titel={record.kind==="data"?record.data.heading:COPY.record}
       beschreibung={record.kind==="data"?record.data.subtitle:model?.identity.customerName}
       ansicht="blatt" groesse="akte" schliessenText={COPY.close} oeffner={null} onSchliessen={()=>setOpen(null)}>

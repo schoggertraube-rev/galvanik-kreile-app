@@ -30,6 +30,7 @@ import {
   assignOrderTaskAction,
   bookWorkTimeAction,
   changeOrderContentAction,
+  changeOrderItemExtraWorkAction,
   changeOrderPromisedDueDateAction,
   freezeOrderAction,
   reopenFrozenOrderAction,
@@ -83,6 +84,7 @@ import {
   type OrderCardModel,
   type OrderCardPaymentContext,
   type OrderCardState,
+  type OrderExtraWorkSave,
   type OrderRecordRead,
   type OrderTemplateToolsModel,
   type OrderWorkTimeBook,
@@ -1576,6 +1578,20 @@ export function OrderCardAppAdapter({
     await load(true);
     return {ok:true};
   },[load,orderId,snapshot]);
+  const saveTemplateExtraWork=useCallback<OrderExtraWorkSave>(async input=>{
+    if(!snapshot)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.extraWorkError};
+    const item=snapshot.card.items.find(candidate=>candidate.id===input.itemId);
+    const line=item?.extraWork.find(candidate=>candidate.catalogPositionId===input.catalogPositionId);
+    if(!item)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.extraWorkError};
+    const result=await changeOrderItemExtraWorkAction({
+      lineId:line?.lineId??crypto.randomUUID(),orderId,itemId:item.id,catalogPositionId:input.catalogPositionId,
+      minutes:input.minutes,active:true,expectedLineVersion:line?.lineVersion??0,
+      expectedOrderVersion:snapshot.card.version,clientEventId:crypto.randomUUID(),
+    });
+    if(result.code!=="OK")return {ok:false,message:result.message};
+    await load(true);
+    return {ok:true};
+  },[load,orderId,snapshot]);
   const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
     const lines=snapshot.card.items.flatMap(item=>item.extraWork);
     const amounts=lines.map(line=>line.amountCents);
@@ -1595,8 +1611,12 @@ export function OrderCardAppAdapter({
         maxMinutes:snapshot.workshop.zeitwahl.maximalMinuten,
       }:null,
       extraWork:{totalCents,hourlyRateCents:snapshot.master?.currentRate?.hourlyRateCents??null,stepMinutes:limits?.schrittMinuten??null,
+        maxMinutes:limits?.maxMinutenJeTaetigkeit??null,
         marginCents:basis!==null&&limits?Math.floor(basis*limits.spielraumBasispunkte/10_000):null,
-        stopCents:basis!==null&&limits?Math.floor(basis*limits.stoppBasispunkte/10_000):null},
+        stopCents:basis!==null&&limits?Math.floor(basis*limits.stoppBasispunkte/10_000):null,
+        items:snapshot.card.items.map(item=>({id:item.id,name:item.name,lines:item.extraWork.map(line=>({lineId:line.lineId,catalogPositionId:line.catalogPositionId,minutes:line.minutes,lineVersion:line.lineVersion,amountCents:line.amountCents}))})),
+        catalog:snapshot.master?.catalog.filter(position=>position.active).map(position=>({id:position.id,name:position.name,standardMinutes:position.standardMinutes}))??[],
+      },
       quote:quote?{id:quote.quoteId,number:quote.quoteNumber,totalNetCents:quote.totalNetCents}:null,
     };
   })():null;
@@ -1630,6 +1650,7 @@ export function OrderCardAppAdapter({
       templateTools={templateTools}
       readRecord={showingDevice?undefined:readRecord}
       onBookWorkTime={showingDevice?undefined:bookTemplateWorkTime}
+      onSaveExtraWork={showingDevice?undefined:saveTemplateExtraWork}
       attachmentPanel={
         state.kind === "data" && attachmentVisible ? (
           <OrderStationAttachmentPanel
