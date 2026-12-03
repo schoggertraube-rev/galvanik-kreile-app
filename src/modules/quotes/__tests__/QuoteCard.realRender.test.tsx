@@ -16,6 +16,10 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it('keeps sent facts read-only until the explicit new-edition action and opens the real customer target',async()=>{
  const {onCustomer}=setup();
  await screen.findByRole('button',{name:'Ändern · Fassung 2 anlegen'});
+ expect(screen.getByRole('dialog',{name:'KV-TEST-118'})).toHaveTextContent('Spielraum für Mehrarbeit');
+ expect(screen.getByText('KV netto')).toBeInTheDocument();
+ expect(screen.getByText('Geplante Arbeitszeit laut KV: 4:00 h.')).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Metall und Kurs'})).toBeInTheDocument();
  expect(screen.queryAllByRole('textbox')).toHaveLength(0);
  expect(screen.getByText('40,00 € netto')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'TEST Schmidt'}));expect(onCustomer).toHaveBeenCalledWith('TEST-customer');
@@ -122,9 +126,9 @@ it('operational purpose shows the phone decision but hides finance and editing',
 
 it('copy requires a new date and retries an uncertain result with identical intent',async()=>{
  const duplicate=vi.fn().mockResolvedValueOnce({code:'UNAVAILABLE',message:'TEST Kopie ungeklärt'}).mockResolvedValueOnce({code:'OK',quote:{...quote,quoteId:'TEST-copy'}}),onQuote=vi.fn();
- const ports:QuoteCardPorts={read:async()=>({code:'OK',quote,canEdit:true}),change:vi.fn(),prepare:vi.fn(),update:vi.fn(),copySource:async()=>({code:'OK',preparation:{source:{number:quote.quoteNumber,version:2},positions:quote.positions,missing:[]}}),duplicate};
+ const ports:QuoteCardPorts={read:async()=>({code:'OK',quote,canEdit:true}),change:vi.fn(),prepare:vi.fn(),update:vi.fn(),copySource:async input=>({code:'OK',preparation:{source:{kind:input.kind,id:input.id,number:quote.quoteNumber,version:2},positions:quote.positions,missing:[]}}),duplicate};
  render(<QuoteCard quoteId={quote.quoteId} ports={ports} onClose={vi.fn()} onCustomer={vi.fn()} onOrder={vi.fn()} onQuote={onQuote}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Diesen KV als Vorlage'}));
+ fireEvent.click(await screen.findByRole('button',{name:'KV duplizieren – neuer Entwurf'}));
  const date=await screen.findByLabelText('Neuer Fertigtermin');expect(date).toHaveValue('');
  fireEvent.click(screen.getByRole('button',{name:'Neuen Fertigtermin wählen'}));expect(duplicate).not.toHaveBeenCalled();
  fireEvent.change(date,{target:{value:'2026-12-15'}});
@@ -133,6 +137,16 @@ it('copy requires a new date and retries an uncertain result with identical inte
  fireEvent.click(screen.getByRole('button',{name:'Mit gleicher Kennung erneut kopieren'}));
  await waitFor(()=>expect(onQuote).toHaveBeenCalledWith('TEST-copy'));
  expect(duplicate.mock.calls[1][0]).toEqual(duplicate.mock.calls[0][0]);
+});
+
+it('prepares the template follow-up from the real linked order through the existing copy port',async()=>{
+ const linked={...quote,linkedOrderId:'TEST-order'};
+ const copySource=vi.fn<NonNullable<QuoteCardPorts['copySource']>>(async input=>({code:'OK',preparation:{source:{kind:input.kind,id:input.id,number:'TEST-A-1',version:3},positions:quote.positions,missing:[]}}));
+ const ports:QuoteCardPorts={read:async()=>({code:'OK',quote:linked,canEdit:true}),change:vi.fn(),prepare:vi.fn(),update:vi.fn(),copySource,duplicate:vi.fn()};
+ render(<QuoteCard quoteId={quote.quoteId} ports={ports} onClose={vi.fn()} onCustomer={vi.fn()} onOrder={vi.fn()} onQuote={vi.fn()}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Als Folgeauftrag vorbereiten'}));
+ expect(await screen.findByLabelText('Neuer Fertigtermin')).toBeInTheDocument();
+ expect(copySource).toHaveBeenCalledExactlyOnceWith({kind:'order',id:'TEST-order',customerId:quote.customerId});
 });
 
 it('shows the actual date comparison and preserves the edition wording before applying',async()=>{
