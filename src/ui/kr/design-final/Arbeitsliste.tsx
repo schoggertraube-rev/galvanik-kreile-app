@@ -14,6 +14,7 @@ export interface FallzeileModel {
   id: string;
   /** Stable selector for acceptance tests without changing the visible card. */
   testId?: string;
+  groupLabel?: string;
   titel: string;
   meta?: ReactNode;
   detail?: ReactNode;
@@ -96,7 +97,8 @@ export function Fallzeile({ modell }: { modell: FallzeileModel }) {
     {detail && <span className={styles.detail}>{detail}</span>}
   </>;
 
-  return <li className={styles.zeile} data-testid={modell.testId} data-aktiv={aktiv || undefined} data-ton={status?.ton}>
+  return <li className={`${styles.zeile} kr-zeile`} data-testid={modell.testId} role={modell.groupLabel ? 'group' : undefined}
+    aria-label={modell.groupLabel} data-aktiv={aktiv || undefined} data-ton={status?.ton}>
     <div className={styles.kopf}>
       {onOeffnen ? <button type="button" className={styles.oeffnen} aria-current={aktiv ? 'true' : undefined}
         aria-label={modell.oeffnenLabel}

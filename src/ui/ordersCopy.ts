@@ -1,5 +1,16 @@
 import { OFFLINE_ITEM_FINISHED_COPY } from './offlineCopy';
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
+export const ORDER_TEMPLATE_COPY={
+ listTitle:'Aufträge und Kunden',legacyListTitle:'Aufträge',planningTitle:'Planung',
+ planningSuggestions:'Planungsvorschläge',orderView:'Auftragsansicht',orderFilter:'Aufträge filtern',
+ list:'Liste',week:'Woche',month:'Monat',all:'Alle',working:'In Arbeit',accepted:'Angenommen',finished:'Fertig',
+ customerCard:'Kundenkarte',photo:'Foto',open:'Öffnen',
+ ordersFor:(customer:string)=>`Aufträge · ${customer}`,
+ orderGroup:(number:string)=>`Auftrag ${number}`,
+ searchPlaceholder:'Auftrag, Kunde, Teil oder Oberfläche',
+ bundle:(surface:string,count:number)=>`${surface}-Lauf starten · ${count} Aufträge zusammen bearbeiten`,
+ emptySuggestion:'Keine weiteren Planungsvorschläge aus dem aktuellen Auftragsstand.',
+} as const;
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;
 export const ORDER_TERM_COPY = {
   deliveryDate: "Liefertermin",

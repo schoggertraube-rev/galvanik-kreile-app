@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {foldedIncludes,foldSearchText,nameSearchAlternative} from '@/lib/domain/searchText';
-import {ORDER_STATION_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
+import {ORDER_STATION_COPY,ORDER_TEMPLATE_COPY,PAGE_READ_COPY,SEARCH_NAME_MATCH_COPY} from '@/ui/situationCatalog';
 import { getOrdersDb } from "@/app/actions/orders.actions";
 import type { OrderResponse } from "@/lib/server/ordersListRead";
 import { fetchOrdersBaseList } from "@/lib/offline/ordersListClient";
@@ -13,7 +13,6 @@ import {captureDeviceReadFence,retainDevicePortResponse,readDevicePortResponse} 
 import { useOverlayStore } from "@/lib/overlayStore";
 import type { OrdersListItem } from "@/modules/orders/public";
 import {
-  Auftragszeile,
   SeitenKopf,
   Segment,
   SuchFeld,
@@ -22,6 +21,7 @@ import {
   Zustand,
   Button,
 } from "@/ui/kr";
+import {Arbeitsliste,type FallzeileModel,type Arbeitston} from '@/ui/kr/design-final';
 
 const KEY = "path1.orders.filter";
 type ViewMode = "liste" | "woche" | "monat";
@@ -120,6 +120,11 @@ function rowTone(order: OrderListRow): "ok" | "warn" | "rot" | "info" {
   return order.station === "fertig" ? "ok" : "info";
 }
 
+function listTone(order: OrderListRow): Arbeitston {
+  const tone=rowTone(order);
+  return tone==='rot'?'sperre':tone==='warn'?'frist':tone==='ok'?'fertig':'offen';
+}
+
 function failureMessage(kind: Exclude<OrdersState["kind"], "loading" | "data">): string {
   if (kind === "denied") return "Aufträge sind für diese Sitzung nicht freigegeben.";
   if (kind === "conflict") return "Der Auftragsstand hat sich geändert. Bitte neu laden.";
@@ -164,17 +169,17 @@ function dueOrdersFor(orders: readonly OrderListRow[], date: Date): OrderListRow
   return orders.filter((order) => dateKey(calendarDate(order.dueDate) ?? new Date(0)) === key);
 }
 
-function OrderRow({ order, qualification, onOpen,onCustomer,onPhoto }: { order: OrderListRow; qualification: "pending"|"ready"|"unknown"; onOpen: (id: string) => void;onCustomer?:()=>void;onPhoto?:()=>void }) {
-  return <div className="kr-stapel" style={{gap:4}} role="group" aria-label={'Auftrag '+order.orderNumber}><Auftragszeile
-    id={order.orderNumber}
-    kundeKurz={order.customerName ?? "Kunde nicht hinterlegt"}
-    titel={qualification==='ready'?orderSubject(order):(ORDER_STATION_COPY[order.station]??ORDER_STATION_COPY.unknown)}
-    meta={qualification==='ready'?[detailText(order),order.offlineMatchReason].filter(Boolean).join(" · ")||undefined:[order.dueDate?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin'}).format(new Date(order.dueDate)):null].filter(Boolean).join(' · ')}
-    ton={qualification==='ready'?rowTone(order):undefined}
-    status={qualification==='ready'?{ text: order.cardReadErrorCode?PAGE_READ_COPY.qualificationUnknown:(order.dueValue || order.statusText), ton: rowTone(order) }:qualification==='unknown'?{text:PAGE_READ_COPY.qualificationUnknown}:undefined}
-    karte
-    onOeffnen={() => onOpen(order.id)}
-  /><div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>{onCustomer?<Button icon="users" text="Kundenkarte" onClick={onCustomer}/>:null}{onPhoto?<Button icon="camera" text="Foto" onClick={onPhoto}/>:null}<Button icon="open" art="primaer" text="Öffnen" onClick={()=>onOpen(order.id)}/></div></div>;
+function orderModel(order: OrderListRow, qualification: "pending"|"ready"|"unknown", onOpen: (id: string) => void,onCustomer?:()=>void,onPhoto?:()=>void):FallzeileModel {
+  const qualified=qualification==='ready';
+  const station=ORDER_STATION_COPY[order.station]??ORDER_STATION_COPY.unknown;
+  return {id:order.id,groupLabel:ORDER_TEMPLATE_COPY.orderGroup(order.orderNumber),oeffnenLabel:ORDER_TEMPLATE_COPY.orderGroup(order.orderNumber),
+    titel:`${order.customerName??'Kunde nicht hinterlegt'} · ${qualified?orderSubject(order):station}`,
+    meta:<><span>{order.orderNumber}</span>{order.offlineMatchReason?<span> · {order.offlineMatchReason}</span>:null}</>,
+    detail:qualified?detailText(order):undefined,zeit:order.dueValue||undefined,
+    status:qualified?{text:order.cardReadErrorCode?PAGE_READ_COPY.qualificationUnknown:station,ton:listTone(order)}:qualification==='unknown'?{text:PAGE_READ_COPY.qualificationUnknown,ton:'neutral'}:undefined,
+    onOeffnen:()=>onOpen(order.id),
+    statusaktionen:<>{onCustomer?<Button icon="users" text={ORDER_TEMPLATE_COPY.customerCard} onClick={onCustomer}/>:null}{onPhoto?<Button icon="camera" text={ORDER_TEMPLATE_COPY.photo} onClick={onPhoto}/>:null}<Button icon="open" art="primaer" text={ORDER_TEMPLATE_COPY.open} onClick={()=>onOpen(order.id)}/></>,
+  };
 }
 
 export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
@@ -323,16 +328,16 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
   };
 
   const viewPicker = <Segment<ViewMode>
-    label="Auftragsansicht"
+    label={ORDER_TEMPLATE_COPY.orderView}
     optionen={[
-      { wert: "liste", text: "Liste" },
-      { wert: "woche", text: "Woche" },
-      { wert: "monat", text: "Monat" },
+      { wert: "liste", text: ORDER_TEMPLATE_COPY.list },
+      { wert: "woche", text: ORDER_TEMPLATE_COPY.week },
+      { wert: "monat", text: ORDER_TEMPLATE_COPY.month },
     ]}
     wert={view}
     onWert={setView}
   />;
-  const pageHeading = initialView ? null : <SeitenKopf titel="Aufträge" werkzeug={viewPicker} />;
+  const pageHeading = initialView ? null : <SeitenKopf titel={ORDER_TEMPLATE_COPY.legacyListTitle} werkzeug={viewPicker} />;
 
   if (state.kind === "loading") return <section data-testid="orders-v11">
     {pageHeading}
@@ -379,20 +384,20 @@ export function OrdersAppAdapter({initialView}: {initialView?: 'woche'} = {}) {
     {pageHeading}
     {view === "liste" ? <div className="kr-stapel">
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 260px" }}><SuchFeld wert={query} onWert={updateQuery} platzhalter="Auftrag, Kunde, Teil oder Oberfläche" /></div>
+        <div style={{ flex: "1 1 260px" }}><SuchFeld wert={query} onWert={updateQuery} platzhalter={ORDER_TEMPLATE_COPY.searchPlaceholder} /></div>
         <Segment<OrderFilter>
-          label="Aufträge filtern"
+          label={ORDER_TEMPLATE_COPY.orderFilter}
           optionen={[
-            { wert: "alle", text: "Alle" },
-            { wert: "galvanik", text: "In Arbeit" },
-            { wert: "angenommen", text: "Angenommen" },
-            { wert: "fertig", text: "Fertig" },
+            { wert: "alle", text: ORDER_TEMPLATE_COPY.all },
+            { wert: "galvanik", text: ORDER_TEMPLATE_COPY.working },
+            { wert: "angenommen", text: ORDER_TEMPLATE_COPY.accepted },
+            { wert: "fertig", text: ORDER_TEMPLATE_COPY.finished },
           ]}
           wert={filter}
           onWert={setFilter}
         />
       </div>
-      {orders.length ? <div className="kr-stapel" style={{ gap: 16 }}>{[...orders.reduce((groups,order)=>{const group=groups.get(order.customerId)??[];group.push(order);groups.set(order.customerId,group);return groups;},new Map<string,OrderListRow[]>())].map(([customerId,group])=><section key={customerId} className="kr-stapel" aria-label={'Aufträge · '+(group[0].customerName??'Kundenname fehlt')}><h2>{group[0].customerName??'Kundenname fehlt'}</h2>{group.map(order=><OrderRow key={order.id} order={order} qualification={state.qualification} onOpen={openOrder} onCustomer={hasPermission('perm_view_customers')?()=>openCustomer(order.customerId):undefined} onPhoto={hasPermission('perm_op_photos')?()=>openOrder(order.id,'photos'):undefined}/>)}</section>)}</div> : <Zustand art="leer" text={query ? `Kein Auftrag für „${query}“.` : "Keine Aufträge in dieser Auswahl."} aktion={canCreateOrder ? { text: "Neu erfassen", icon: "inbox", onClick: () => requestGlobalCreate("DIRECT_INTAKE") } : undefined} />}
+      {orders.length ? <div className="kr-stapel" style={{ gap: 16 }}>{[...orders.reduce((groups,order)=>{const group=groups.get(order.customerId)??[];group.push(order);groups.set(order.customerId,group);return groups;},new Map<string,OrderListRow[]>())].map(([customerId,group])=><section key={customerId} className="kr-stapel"><h2 className="kr-sr">{group[0].customerName??'Kundenname fehlt'}</h2><Arbeitsliste layout="register" label={ORDER_TEMPLATE_COPY.ordersFor(group[0].customerName??'Kundenname fehlt')} eintraege={group.map(order=>orderModel(order,state.qualification,openOrder,hasPermission('perm_view_customers')?()=>openCustomer(order.customerId):undefined,hasPermission('perm_op_photos')?()=>openOrder(order.id,'photos'):undefined))}/></section>)}</div> : <Zustand art="leer" text={query ? `Kein Auftrag für „${query}“.` : "Keine Aufträge in dieser Auswahl."} aktion={canCreateOrder ? { text: "Neu erfassen", icon: "inbox", onClick: () => requestGlobalCreate("DIRECT_INTAKE") } : undefined} />}
     </div> : null}
     {view === "woche" ? <div className="kr-stapel"><Terminuebersicht ansicht="woche" tage={weekDays} /></div> : null}
     {view === "monat" ? <div className="kr-stapel">
