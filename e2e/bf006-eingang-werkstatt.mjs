@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 import { expect } from "@playwright/test";
@@ -70,7 +70,9 @@ try {
 
   await step("Browser öffnen", "Chromium am isolierten BF-006-App-Server", async () => {
     browser = await chromium.launch();
-    context = await browser.newContext({ baseURL: app, viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+    context = await browser.newContext({
+      baseURL: app, viewport: { width: 1440, height: 1000 }, serviceWorkers: "block", acceptDownloads: true,
+    });
     await context.route("**/*", route =>
       [app, storage].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
     await context.tracing.start({ screenshots: false, snapshots: false, sources: false });
@@ -80,6 +82,8 @@ try {
   const spec = name => page.locator(`[data-spec-id="${name}"]`);
   const orderCard = () => page.getByRole("dialog", { name: `Auftragskarte ${order.order_number}`, exact: true });
   const originals = () => page.getByRole("dialog", { name: "Fotos & Dokumente", exact: true });
+  const openOriginal = originals().getByRole("listitem").filter({ hasText: fileName })
+    .getByRole("button", { name: "Öffnen", exact: true });
   await step("TEST-Meister anmelden", "PIN-Eingabe und angemeldete Startseite", async () => {
     await page.goto("/start");
     await page.locator('button[title="F0 Verify Writer"]').click();
@@ -146,8 +150,10 @@ try {
     await orderInQueue().click();
     await expect(orderCard()).toBeVisible();
   });
-  await step("In Galvanik übergeben", "Station Galvanik ist für dieselbe Auftrags-ID gespeichert", async () => {
+  await step("In Galvanik übergeben", "Oberfläche bestätigt die Übergabe und dieselbe Auftrags-ID ist in Galvanik gespeichert", async () => {
     await orderCard().getByRole("button", { name: "In Galvanik", exact: true }).click();
+    await expect(page.getByText("Übergabe an die Galvanik bestätigt.", { exact: true }).last())
+      .toBeVisible({ timeout: 30_000 });
     await expect.poll(async () => {
       const [row] = await sql`SELECT station FROM public.orders WHERE tenant_id = ${tenant} AND id = ${order.id}`;
       return row?.station;
@@ -162,17 +168,20 @@ try {
     await expect(orderCard()).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "02-werkstatt-nach-neuladen.png") });
   });
-  await step("Original am selben Auftrag öffnen", "Privater Download liefert exakt die ausgewählten PNG-Bytes", async () => {
+  await step("Foto-Dialog am selben Auftrag öffnen", "Der Dialog zeigt das Original mit Schaltfläche Öffnen", async () => {
     await orderCard().getByRole("button", { name: "Foto", exact: true }).click();
-    const openOriginal = originals().getByRole("listitem").filter({ hasText: fileName })
-      .getByRole("button", { name: "Öffnen", exact: true });
     await expect(openOriginal).toBeEnabled();
-    const downloaded = context.waitForEvent("response", {
-      predicate: response => response.url().startsWith(`${storage}/storage/v1/object/sign/scans/`),
-      timeout: 20_000,
-    });
-    const [response] = await Promise.all([downloaded, openOriginal.click()]);
-    if (!response.ok() || !(await response.body()).equals(image)) throw new Error("Originalbytes weichen ab.");
+  });
+  await step("Original öffnen und heruntergeladene Datei prüfen", "Download vom privaten TEST-Speicher mit Originalname und identischen PNG-Bytes", async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20_000 }),
+      openOriginal.click(),
+    ]);
+    const source = new URL(download.url());
+    expect(source.origin === storage && source.pathname.startsWith("/storage/v1/object/sign/scans/")).toBe(true);
+    expect(download.suggestedFilename()).toBe(fileName);
+    expect(await download.failure()).toBeNull();
+    expect((await readFile(await download.path())).equals(image)).toBe(true);
   });
   const proof = { result: "PASS", orderId: order.id, orderNumber: order.order_number, station: "galvanik", fileName, checks };
   await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(proof, null, 2) + "\n");

@@ -325,7 +325,8 @@ jobs:
 
   fresh-supabase-replay:
     name: Fresh Supabase replay
-    runs-on: ubuntu-latest
+    # Playwright 1.60 requires a supported runner for Chromium installation.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
 
     steps:
