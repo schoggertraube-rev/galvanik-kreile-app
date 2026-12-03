@@ -186,6 +186,22 @@ describe("Customer card V2", () => {
     expect(openOrder).toHaveBeenCalledWith("order-1");
   });
 
+  it("binds the template behavior and payment labels to real customer facts", () => {
+    render(<CustomerCardView state={{ kind: "data", card: {
+      ...card,
+      handoverPreference: "pickup",
+      paymentPreference: "vorkasse",
+      hints: [{ kind: "agreement", text: "TEST Vor Abholung anrufen", urgent: false }],
+      orders: card.orders.map(order => ({ ...order, status: "angenommen" })),
+    } }} onClose={vi.fn()} onOpenOrder={vi.fn()} canManageMoney />);
+    expect(screen.getByText("Verhaltenshinweis")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Antwortentwurf öffnen" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Zahlung & Rechnungen" }));
+    expect(screen.getByText("Nur gegen Vorkasse")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+    expect(screen.getByText("Auftrag angenommen: Abholung, Vorkasse per Überweisung.")).toBeInTheDocument();
+  });
+
   it("describes an empty customer card without implementation jargon", () => {
     render(
       <CustomerCardView

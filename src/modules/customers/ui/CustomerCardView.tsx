@@ -231,8 +231,7 @@ export function CustomerCardView({
   </>;
 
   const main = <>
-    {tab==='overview'&&card.email?<Button text={`Antwortentwurf an ${displayName} öffnen`} onClick={openMail}/>:null}
-    {tab==='overview'&&card.hints?.length?<KartenBlock><div className="kr-stapel" aria-label="Kundenhinweise">{card.hints.map((hint,index)=><Hinweis key={hint.kind+':'+index} ton="warn"><span style={hint.urgent?{color:'var(--ral)'}:undefined}>{hint.text}</span></Hinweis>)}</div></KartenBlock>:null}
+    {tab==='overview'&&(card.hints?.length||card.email)?<KartenBlock label={CUSTOMER_CARD_TEMPLATE_COPY.behaviorNote}><div className="kr-stapel" aria-label="Kundenhinweise">{card.hints?.map((hint,index)=><Hinweis key={hint.kind+':'+index} ton="warn"><span style={hint.urgent?{color:'var(--ral)'}:undefined}>{hint.text}</span></Hinweis>)}{card.email?<Button text={CUSTOMER_CARD_TEMPLATE_COPY.replyDraft} onClick={openMail}/>:null}</div></KartenBlock>:null}
     {tab==='overview'?complaintsPanel:null}
     {tab==='overview'&&missingForOrder.length ? <KartenBlock><Hinweis ton="warn">{readiness.text}</Hinweis></KartenBlock> : null}
     {tab==='overview'&&next ? <KartenBlock><NaechsteAktion
@@ -255,6 +254,7 @@ export function CustomerCardView({
     {tab==='history'?<KartenBlock label="Notizen & Telefonnotizen">
       {card.notes ? <Notiz text={card.notes} bezug={<Chip text="Kundennotiz" ton="teil" icon="phone" />} autor={`aktualisiert ${moment(card.updatedAt)}`} /> : <Zustand art="leer" text="Keine interne Kundennotiz hinterlegt." />}
       {card.tags.length ? <div className="kr-docs" style={{ marginTop: 8 }}>{card.tags.map((tag) => <Chip key={tag} text={tag} />)}</div> : null}
+      {card.handoverPreference==='pickup'&&card.paymentPreference==='vorkasse'&&card.orders.some(order=>order.status==='angenommen')?<p>{CUSTOMER_CARD_TEMPLATE_COPY.acceptedPickupPrepayment}</p>:null}
     </KartenBlock>:null}
     {tab==='agreements'&&agreementNotices.length ? <KartenBlock label="Absprachen & Eigenheiten">
       <div className="kr-stapel">
@@ -262,6 +262,7 @@ export function CustomerCardView({
       </div>
     </KartenBlock> : null}
     {tab==='payments'&&canManageMoney ? <KartenBlock label="Zahlung">
+      {card.paymentPreference==='vorkasse'?<p>{CUSTOMER_CARD_TEMPLATE_COPY.prepaymentOnly}</p>:null}
       {activeAgreement ? <div data-spec-id="kunde.absprache-zeile" className="kr-stapel">
         <strong>Zahlungsabsprache · {activeAgreement.label} · gilt für ganzer Kunde {card.companyName ?? card.name} · bis {activeAgreement.validUntil ? day(activeAgreement.validUntil) : "auf Widerruf"}</strong>
         <span>Grund {activeAgreement.reason} · angelegt {moment(activeAgreement.createdAt)} von {activeAgreement.createdBy ?? "Login fehlt"}</span>

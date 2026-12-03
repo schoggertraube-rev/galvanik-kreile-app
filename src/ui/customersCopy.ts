@@ -20,6 +20,8 @@ export const CUSTOMER_CARD_TEMPLATE_COPY={
   invoiceOpen:'Rechnung offen',noInvoiceOpen:'Keine Rechnung offen',
   agreements:'gültige Absprachen',detailsMissing:'Angaben fehlen',detailsComplete:'Angaben vollständig',
   register:'Kundenregister',overview:'Überblick',payments:'Zahlung & Rechnungen',masterData:'Absprachen & Stammdaten',history:'Verlauf',
+  behaviorNote:'Verhaltenshinweis',replyDraft:'Antwortentwurf öffnen',prepaymentOnly:'Nur gegen Vorkasse',
+  acceptedPickupPrepayment:'Auftrag angenommen: Abholung, Vorkasse per Überweisung.',
 } as const;
 export const CUSTOMER_EDIT_COPY = {
   "customer.agreements_conflict": "Die Absprachen wurden inzwischen geändert. Wenn du den aktuellen Stand lädst, ersetzt er deine Änderungen an den Absprachen.",
