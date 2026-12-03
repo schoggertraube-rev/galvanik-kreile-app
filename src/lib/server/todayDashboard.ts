@@ -75,6 +75,7 @@ export type TodayInvoiceSheetRow={
   amountCents:number;
   dueDate:string;
   overdue:boolean|null;
+  paymentMode:'vorkasse'|'abholung'|'rechnung'|null;
   openOriginal:boolean;
   customerId?:string;
   order?:{id:string;number:string};
@@ -588,6 +589,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
       rows.push({
         id:source.id,number:invoice.invoice_number,customerName:invoice.customer_name,
         amountCents:source.amountCents,dueDate:source.dueDate,overdue:isOverdueInvoiceForToday(invoice,today),
+        paymentMode:invoice.payment_mode==='vorkasse'||invoice.payment_mode==='abholung'||invoice.payment_mode==='rechnung'?invoice.payment_mode:null,
         openOriginal:canOpenOriginal&&invoice.original_present===true,
         ...(canOpenCustomer&&invoice.customer_id?{customerId:invoice.customer_id}:{}),
         ...(orderId&&orderNumber?{order:{id:orderId,number:orderNumber}}:{}),

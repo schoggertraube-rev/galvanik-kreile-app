@@ -58,9 +58,12 @@ export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,d
     {sheet.rows.length>0&&<ul className={styles.rows}>{sheet.rows.map(row=>{
      const amount=formatEuro(row.amountCents),due=invoiceDue(row,today);
      const {customerId,order}=row;
+     const relatedAction=order?(row.paymentMode==='abholung'?TODAY_INVOICE_COPY.openPickup:row.overdue===true?TODAY_INVOICE_COPY.clarifyPayment:null):null;
      const line=<>
       <strong className={styles.headline}>{row.customerName} · <span>{amount}</span></strong>
-      <span className={styles.meta}><span className={styles.due}>{due}</span> · {row.number}</span>
+      <span className={styles.due}>{due}</span>
+      <span className={styles.meta}>{row.number}</span>
+      {row.overdue!==true&&row.paymentMode!=='abholung'?<span className={styles.note}>{TODAY_INVOICE_COPY.paymentOpen}</span>:<span data-source-empty="rechnung-hinweis"/>}
      </>;
      return <li key={row.id} className={styles.row} data-overdue={row.overdue===true}>
       {row.openOriginal?<button type="button" className={styles.entry} onClick={()=>onOpenInvoice(row.id)}
@@ -71,6 +74,7 @@ export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,d
        <div className="kr-schnellleiste">
         {customerId&&<Button art="leise" text={TODAY_INVOICE_COPY.customer(row.customerName)} onClick={()=>openCustomer(customerId)}/>}
         {order&&<Button art="leise" text={TODAY_INVOICE_COPY.order(order.number)} onClick={()=>openOrder(order.id)}/>}
+        {relatedAction&&order&&<Button art="leise" text={relatedAction} onClick={()=>openOrder(order.id)}/>}
        </div>
       </details>}
      </li>;

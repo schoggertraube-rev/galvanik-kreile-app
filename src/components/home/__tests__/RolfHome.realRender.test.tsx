@@ -76,7 +76,7 @@ it('OW-9a lädt verschobene Aufträge nach dem sichtbaren Tag ohne alten ETag',a
 
 it('B-20 Rechnungsblatt uses the existing invoice action and only visible confirmed amounts',()=>{
  const invoice={id:'test-invoice',number:'TEST-R-26',customerName:'TEST Nord',amountCents:48000,dueDate:'2026-11-16',
-  overdue:true,openOriginal:true,customerId:'test-customer',order:{id:'test-order',number:'TEST-A-26'}};
+  overdue:true,paymentMode:'rechnung' as const,openOriginal:true,customerId:'test-customer',order:{id:'test-order',number:'TEST-A-26'}};
  const calendar={readStartedAt:'2026-11-25T15:00:00.000Z',today:'2026-11-25',throughDate:'2026-12-02'};
  const base={kind:'data',role:'meister',canCreateOrder:false,canWorkOrders:true,canDelegate:false,projection} as const;
  const money:NonNullable<TodayDashboard['invoiceMoney']>={code:'OK',openCount:1,openCents:48000,overdueCount:1,overdueCents:48000,
@@ -90,6 +90,9 @@ it('B-20 Rechnungsblatt uses the existing invoice action and only visible confir
  expect(within(dialog).getByText(PAGE_READ_COPY.sourceIncomplete)).toBeVisible();
  fireEvent.click(within(dialog).getByRole('button',{name:/Rechnung TEST-R-26 öffnen/}));
  expect(ports.openInvoice).toHaveBeenCalledWith(invoice.id);
+ fireEvent.click(within(dialog).getByText('Weitere Wege'));
+ fireEvent.click(within(dialog).getByRole('button',{name:'Zahlung klären'}));
+ expect(ports.openOrder).toHaveBeenCalledWith(invoice.order.id);
  rerender(renderModel(false));
  expect(screen.queryByRole('button',{name:'Offene Rechnungen'})).not.toBeInTheDocument();
  expect(screen.queryByRole('dialog',{name:'Offene Rechnungen'})).not.toBeInTheDocument();

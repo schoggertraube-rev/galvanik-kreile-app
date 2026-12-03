@@ -168,6 +168,7 @@ export const TODAY_INVOICE_COPY={
  due:(date:string)=>`Zahlungsziel ${date}`,
  open:(number:string,name:string,amount:string,due:string)=>`Rechnung ${number} öffnen · ${name} · ${amount} · ${due}`,
  other:'Weitere Wege',customer:(name:string)=>`Kundenkarte ${name}`,order:(number:string)=>`Auftrag ${number}`,
+ paymentOpen:'Rechnung übermittelt · Zahlung steht aus.',clarifyPayment:'Zahlung klären',openPickup:'Abholung öffnen',
  original:'Rechnung',openPdf:'Rechnung öffnen',
 } as const;
 export const TODAY_OWN_NOTE_COPY={

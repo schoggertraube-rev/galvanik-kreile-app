@@ -53,7 +53,7 @@
 .row[data-overdue="true"] { border-inline-start: 3px solid var(--kr-tag-kenn-risiko-akzent); }
 .entry { display: grid; align-content: center; gap: .35rem; color: inherit; overflow-wrap: anywhere; text-align: start; }
 .headline span { display: inline-block; max-inline-size: 100%; font-variant-numeric: tabular-nums; }
-.meta { color: var(--kr-tag-aux); font-size: .875rem; line-height: 1.5; }
+.meta, .note { color: var(--kr-tag-aux); font-size: .875rem; line-height: 1.5; }
 .due { display: inline-block; }
 button.entry { min-block-size: 44px; padding: 0; border: 0; border-radius: var(--kr-tag-frist-radius); background: transparent; cursor: pointer; }
 .row details { border-block-start: 1px solid var(--kr-tag-band-kante); }
