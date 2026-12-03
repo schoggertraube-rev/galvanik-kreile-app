@@ -1,6 +1,6 @@
 'use client';
 
-import {useState} from 'react';
+import {useId,useState} from 'react';
 import {formatEuro} from '@/lib/domain/formatEuro';
 import {useOverlayStore} from '@/lib/overlayStore';
 import {projectTodayProductionWeek,type TodayProductionPosition,type TodayProductionWeek} from '@/lib/today/todayDashboardPolicy';
@@ -26,26 +26,36 @@ const axisValue = new Intl.NumberFormat('de-DE',{notation:'compact',maximumFract
 const atNoon = (date:string) => new Date(date + 'T12:00:00Z');
 
 function WeekChart({rows}: {rows:NonNullable<ReturnType<typeof projectTodayProductionWeek>>}) {
+  const chartId=useId();
   const values = rows.flatMap(row => [row.netCents,row.runningCents]);
   const upper = Math.max(0,...values);
   const lower = Math.min(0,...values);
   const y = (cents:number) => 116 - 96 * (cents - lower) / Math.max(1,upper-lower);
   const x = (index:number) => rows.length===1 ? 218 : 61+327*index/(rows.length-1);
   const baseline = y(0);
+  const line=rows.map((row,index)=>x(index)+','+y(row.runningCents)).join(' ');
   const ticks = [...new Set([lower,(lower+upper)/2,upper])];
   return <div className={styles.figure}>
     <div className={styles.legend}><span>{TODAY_WEEK_COPY.daily}</span><span>{TODAY_WEEK_COPY.running}</span></div>
     <svg className={styles.plot} viewBox="-54 0 479 150" role="img" aria-label={TODAY_WEEK_COPY.graph}>
+      <defs>
+        <linearGradient id={chartId+'-area'} x2="0" y2="1" gradientUnits="objectBoundingBox">
+          <stop stopColor="var(--kr-tag-week-curve)" stopOpacity=".28"/>
+          <stop offset="1" stopColor="var(--kr-tag-week-curve)" stopOpacity=".02"/>
+        </linearGradient>
+      </defs>
       {ticks.map(value => <g key={value}>
         <line className={styles.axis} x1={38} x2={414} y1={y(value)} y2={y(value)} />
         <text x={30} y={y(value)+4} textAnchor="end">{axisValue.format(value/100)}</text>
       </g>)}
+      {rows.length>1 && <polygon fill={`url(#${chartId}-area)`} points={`${x(0)},${baseline} ${line} ${x(rows.length-1)},${baseline}`}/>}
       {rows.map((row,index) => <g key={row.date}>
         <rect className={styles.daily} x={x(index)-14} y={Math.min(baseline,y(row.netCents))}
           width={28} height={Math.abs(y(row.netCents)-baseline)} rx={3} />
         <text x={x(index)} y={138} textAnchor="middle">{weekdayShort.format(atNoon(row.date)).replace('.','')}</text>
       </g>)}
-      <polyline className={styles.running} points={rows.map((row,index) => x(index)+','+y(row.runningCents)).join(' ')} />
+      <polyline className={styles.running} points={line} />
+      <circle cx={x(rows.length-1)} cy={y(rows[rows.length-1].runningCents)} r={8} fill="var(--kr-tag-week-curve)" opacity=".25"/>
       {rows.map((row,index) => <circle key={row.date} className={styles.point} cx={x(index)} cy={y(row.runningCents)} r={4} />)}
     </svg>
   </div>;
@@ -115,7 +125,7 @@ function WeekPositionList({selection,retry}: {selection:PositionSheet;retry:()=>
       <h3>{weekRange.format(atNoon(date))}</h3>
       <ul>{rows.map(position=><li key={position.itemId}>
         <Button art="leise" text={position.customerName ? `${position.orderNumber} · ${position.customerName}` : position.orderNumber}
-          onClick={event=>{event.currentTarget.focus({preventScroll:true});openOrder(position.orderId);}}/>
+          onClick={event=>{event.currentTarget.focus({preventScroll:true});openOrder(position.orderId,undefined,position.itemId);}}/>
         <span>{position.name} · {position.netCents===null?TODAY_WEEK_COPY.unvalued:formatEuro(position.netCents)}</span>
       </li>)}</ul>
     </section>)}

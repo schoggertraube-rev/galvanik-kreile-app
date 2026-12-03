@@ -68,6 +68,11 @@ export const PICKUP_APPOINTMENT_COPY={
  forbidden:'Für den Abholtermin brauchst Du die Freigabe für Aufträge.',
  unavailable:'Der Abholtermin konnte nicht sicher gespeichert werden. Deine Eingaben bleiben erhalten; versuche es erneut.',
  recorded:(date:string)=>'Abholtermin vereinbart '+date,
+ edit:'Abholtermin ändern',create:'Abholtermin vereinbaren',date:'Vereinbartes Datum',
+ time:'Uhrzeit (optional, Ortszeit Frankfurt)',missingWallTime:'Diese Ortszeit gibt es an diesem Tag nicht.',
+ clockChange:'Zeitumstellung',chooseTime:'Zeit wählen',summerTime:'Sommerzeit',winterTime:'Winterzeit',
+ channel:'Vereinbart per',chooseChannel:'Kontaktweg wählen',phone:'Telefon',inPerson:'Persönlich',mail:'E-Mail',
+ save:'Abholtermin speichern',confirmFailed:'Der aktuelle Abholtermin konnte nicht bestätigt werden. Bitte neu laden.',separator:' · ',
 };
 export const STORAGE_CHARGE_COPY={name:'Lagergeld',unit:'Woche',forbidden:'Für den Lagergeldbetrag brauchst Du das Recht Zahlungen & Mahnungen. Die übrigen Angaben bleiben erhalten.'};
 export const DISPATCH_CALL_COPY={

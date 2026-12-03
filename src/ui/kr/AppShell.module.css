@@ -14,6 +14,30 @@
 .rahmen.mitLeiste:has(>[data-spec-id="offline.zeile"]) { grid-template-rows: var(--kopf) auto minmax(0,1fr); }
 .handyKopf { justify-content: flex-end; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
 .handyKopf > :global(.kr-marke) { display: none; }
+.tagKopf {
+  display: flex; align-items: center; gap: clamp(.375rem, 1vw, .875rem);
+  min-inline-size: 0; padding: .875rem clamp(.75rem, 2vw, 1.75rem);
+  background: transparent; border: 0; box-shadow: none;
+}
+.tagKopf :global(.kr-i) { inline-size: 1.125rem; block-size: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.tagKopf :global(.kr-suche), .tagKopf :global(.kr-avatar) {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-block-size: 44px; min-inline-size: 44px; padding-inline: .75rem;
+  color: var(--kr-tag-ink); font: inherit;
+  border: 1px solid var(--kr-tag-band-kante); border-radius: 100px; background: var(--kr-tag-band-grund); cursor: pointer;
+}
+.tagKopf :global(.kr-avatar) { font-weight: 650; box-shadow: var(--kr-tag-kenn-schatten); }
+.tagKopf :global(.kr-suche-kbd) { display: none; }
+.tagKopf button:focus-visible { outline: 2px solid var(--kr-tag-blau); outline-offset: 2px; }
+.tagDatum { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.rahmen:has(.tagKopf) > :global(.kr-inhalt) { padding-inline: clamp(.75rem, 2vw, 1.75rem); }
+@media (max-width: 759px) {
+  .tagKopf :global(.kr-suche) { padding-inline: 0; border-radius: var(--kr-tag-foto-radius); }
+  .tagKopf :global(.kr-suche-ph) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.tagTitel { flex: 1 1 auto; min-inline-size: 0; }
+.rahmen:has(.tagKopf) { grid-template-rows: auto minmax(0,1fr); }
+.rahmen:has(.tagKopf):has(> [data-spec-id="offline.zeile"]) { grid-template-rows: auto auto minmax(0,1fr); }
 .werkstattAktionen {
   display: flex;
   flex: 0 0 auto;

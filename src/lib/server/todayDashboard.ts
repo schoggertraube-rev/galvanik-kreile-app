@@ -80,9 +80,11 @@ export type TodayInvoiceSheetRow={
   order?:{id:string;number:string};
 };
 export type TodayDashboard = {
+  personalCompletions?:Array<{id:string;note:string}>;
+  ordersWithoutWorkTime?:number;
   hauptaktion?:U2Read['hauptaktion'];
   hauptaktionsQuelle?:{key:string;id:string;version:number}|null;
-  messageActions?:{code:'OK'|'SOURCE_INCOMPLETE';rows:Array<{messageId:string;version:number;read:U2Read}>;missingMessageIds:string[]};
+  messageActions?:{code:'OK'|'SOURCE_INCOMPLETE';rows:Array<{messageId:string;version:number;read:U2Read;subject?:string}>;missingMessageIds:string[]};
   taskSchedule?:ReturnType<typeof projectIntakeTaskSchedule>;
   tagQuellen?:TodayTagQuellen;
   quoteSchedule?:ReturnType<typeof projectQuoteSchedule>;
@@ -267,13 +269,26 @@ export function maskTodayMoneySupport(auth:AuthorizationSnapshot|AuthorizedReadC
 export async function readTodayMoneySupport(auth:AuthorizationSnapshot|AuthorizedReadContext,today:string,access=todaySourceAccess('canReadArea'in auth?auth:authorizationReadContext(auth))){
  return maskTodayMoneySupport(auth,await readTodayMoneySources(auth,today,access));
 }
-export async function readTodayPersonalSupportInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot){
+export async function readTodayPersonalSupportInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,today:string){
       const preferencesSource = await readTodaySource(tx,nested=>
         nested.execute<PreferenceRow>(sql`SELECT preference.visible_fields, to_jsonb(preference)->'layout' AS layout FROM private.today_preferences preference WHERE preference.tenant_id=${auth.tenantId} AND preference.actor_id=${auth.userId}::uuid LIMIT 1`));
       const remindersSource = await readTodaySource(tx,nested=>
         nested.execute<ReminderRow>(sql`SELECT item_key, reminder_until FROM private.today_reminders WHERE tenant_id=${auth.tenantId} AND actor_id=${auth.userId}::uuid`));
 
-   return {supportMissing:[...(preferencesSource.code!=='OK'?['TODAY_PREFERENCES_SOURCE']:[]),...(remindersSource.code!=='OK'?['TODAY_REMINDERS_SOURCE']:[])],preferences:preferencesSource.code==='OK'?preferencesSource.data:[],reminders:remindersSource.code==='OK'?remindersSource.data:[]};
+   const completions=hasAuthorizationArea(auth,'auftraege') ? await readTodaySource(tx,nested=>
+     nested.execute<{id:string;note:string}>(sql`SELECT event.id::text,task.erledigt_notiz AS note
+       FROM public.events event JOIN public.tasks task
+         ON task.tenant_id=event.tenant_id AND task.id::text=event.payload->>'taskId'
+       WHERE event.tenant_id=${auth.tenantId} AND event.user_id=${auth.userId}::uuid
+         AND event.event_type IN ('ORDER_COLLECTION_TASK_ENDED_FOR_APPOINTMENT_V1','ORDER_COLLECTION_TASK_ENDED_FOR_REPLY_V1')
+         AND event.status='success' AND event.event_schema_version=1
+         AND event.created_at >= (${today}::date::timestamp AT TIME ZONE 'Europe/Berlin')
+         AND event.created_at < ((${today}::date+1)::timestamp AT TIME ZONE 'Europe/Berlin')
+         AND task.status='erledigt' AND task.erledigt_von=event.user_id
+         AND task.version::text=event.payload->>'version' AND task.erledigt_notiz=event.payload->>'note'
+       ORDER BY event.created_at DESC,event.id DESC`)) : undefined;
+   return {personalCompletions:completions?.code==='OK'?Array.from(completions.data):undefined,
+     supportMissing:[...(completions?.code==='SOURCE_INCOMPLETE'?['TODAY_COMPLETION_SOURCE']:[]),...(preferencesSource.code!=='OK'?['TODAY_PREFERENCES_SOURCE']:[]),...(remindersSource.code!=='OK'?['TODAY_REMINDERS_SOURCE']:[])],preferences:preferencesSource.code==='OK'?preferencesSource.data:[],reminders:remindersSource.code==='OK'?remindersSource.data:[]};
 }
 
 export async function readTodayDelegationSupportInTransaction(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,access:ReturnType<typeof todaySourceAccess>){
@@ -310,9 +325,9 @@ async function readTodaySupport(auth:AuthorizationSnapshot,today:string,access:R
  const [money,person,orders]=await Promise.all([
   deferMoney?maskTodayMoneySupport(auth,unknownTodayMoneySupport()):readTodayMoneySupport(auth,today,access),
   withPrivilegedTenantTransaction(auth,async tx=>{
-   return readTodayPersonalSupportInTransaction(tx,auth);
+   return readTodayPersonalSupportInTransaction(tx,auth,today);
   }).catch(error=>{console.error('[TODAY_SOURCE_FAILED]',{quelle:'support',name:error instanceof Error?error.name:'UnknownError'});
-   return {supportMissing:['TODAY_PREFERENCES_SOURCE','TODAY_REMINDERS_SOURCE'],preferences:[] as PreferenceRow[],reminders:[] as ReminderRow[]};
+   return {personalCompletions:undefined,supportMissing:['TODAY_PREFERENCES_SOURCE','TODAY_REMINDERS_SOURCE'],preferences:[] as PreferenceRow[],reminders:[] as ReminderRow[]};
   }),
   withPrivilegedTenantTransaction(auth,async tx=>{
    return readTodayDelegationSupportInTransaction(tx,auth,access);
@@ -320,7 +335,7 @@ async function readTodaySupport(auth:AuthorizationSnapshot,today:string,access:R
    return {supportMissing:['TODAY_DELEGATION_SOURCE'],delegationTargets:[] as UserRow[],assignmentSourceIncomplete:true,assignments:[] as AssignmentRow[]};
   }),
  ]);
- return {supportMissing:[...money.supportMissing,...person.supportMissing,...orders.supportMissing],invoiceMailSource:money.invoiceMailSource,preferences:person.preferences,reminders:person.reminders,invoiceSource:money.invoiceSource,invoices:money.invoices,prepaymentSource:money.prepaymentSource,prepayments:money.prepayments,collectionSource:money.collectionSource,collections:money.collections,delegationTargets:orders.delegationTargets,assignmentSourceIncomplete:orders.assignmentSourceIncomplete,assignments:orders.assignments};
+ return {...(person.personalCompletions?{personalCompletions:person.personalCompletions}:{}),supportMissing:[...money.supportMissing,...person.supportMissing,...orders.supportMissing],invoiceMailSource:money.invoiceMailSource,preferences:person.preferences,reminders:person.reminders,invoiceSource:money.invoiceSource,invoices:money.invoices,prepaymentSource:money.prepaymentSource,prepayments:money.prepayments,collectionSource:money.collectionSource,collections:money.collections,delegationTargets:orders.delegationTargets,assignmentSourceIncomplete:orders.assignmentSourceIncomplete,assignments:orders.assignments};
 }
 
 export type TodayQuoteFollowup={isMine?:boolean;id:string;title:string;dueDate:string;quoteId:string;quoteNumber:string;customerName:string};
@@ -472,11 +487,13 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
    if(shipping?.code==='SOURCE_INCOMPLETE')sourceNotices.push({key:'source-shipping:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:shipping.orderId===order.id&&shipping.orderVersion===order.version&&shipping.message?shipping.message:SHIPPING_FEE_COPY.proposalMissing(order.orderNumber,false,'quelle'),meta:'',urgency:'warning',primaryActionLabel:SITUATION_COPY.quote.openOrder});
    if(hasAuthorizationArea(auth,'preise')&&card.operationalFacts?.pricesMissing===null)sourceNotices.push({key:'source-quote:'+order.id,field:'action',kind:'order',orderId:order.id,orderVersion:order.version,title:SHIPPING_FEE_COPY.orderQuoteMissing(order.orderNumber),meta:'',urgency:'warning',primaryActionLabel:SITUATION_COPY.quote.openOrder});
    const row:TodayOrderScheduleRow={orderId:order.id,version:order.version,read:source.data.nextActionRule,handoverMode:card.handoverMode};
+    if(source.data.photo)row.photo=source.data.photo;
+    if(typeof source.data.noticeSent==='boolean')row.noticeSent=source.data.noticeSent;
    if(card.station==='fertig'&&card.handoverMode==='pickup'){
     row.pickupSchedule={code:'SOURCE_INCOMPLETE'};
     if(appointment?.code==='OK'&&card.freeze){
      if(appointment.appointment===null)row.pickupSchedule={code:'OK',date:null,eventId:null,freezeId:card.freeze.freezeId};
-     else if(appointment.appointment.orderId===card.id&&appointment.appointment.freezeId===card.freeze.freezeId)row.pickupSchedule={code:'OK',date:appointment.appointment.date,eventId:appointment.appointment.eventId,freezeId:card.freeze.freezeId};
+     else if(appointment.appointment.orderId===card.id&&appointment.appointment.freezeId===card.freeze.freezeId)row.pickupSchedule={code:'OK',date:appointment.appointment.date,startsAt:appointment.appointment.startsAt,eventId:appointment.appointment.eventId,freezeId:card.freeze.freezeId};
     }
    }
    return row;
@@ -500,12 +517,12 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   const taskKnown=taskRead?.code==='OK';
   const taskSchedule=projectIntakeTaskSchedule(taskRead&&'rows'in taskRead?taskRead:{code:'SOURCE_INCOMPLETE',rows:[],missingTaskIds:[]},calendar);
 
-  const messageActionRows:Array<{messageId:string;version:number;read:U2Read}>=[],missingMessageIds:string[]=[];
+  const messageActionRows:NonNullable<TodayDashboard['messageActions']>['rows']=[],missingMessageIds:string[]=[];
   if(graph.code==='OK')for(const message of graph.messages){
     if(['erledigt','info'].includes(message.usage)||message.discardReason!==null)continue;
     const read=message.nextActionRule;
     if(message.usage!=='offen'||!read||read.code!=='OK'||read.source.kind!=='intake'||read.source.id!==message.id||read.source.version!==message.version||read.nutzung!==message.usage||read.zuordnung!==message.assignment){missingMessageIds.push(message.id);continue;}
-    messageActionRows.push({messageId:message.id,version:message.version,read});
+    messageActionRows.push({messageId:message.id,version:message.version,read,...(message.subject?{subject:message.subject}:{})});
   }
   const messageActions={code:graph.code==='OK'&&missingMessageIds.length===0?'OK' as const:'SOURCE_INCOMPLETE' as const,rows:messageActionRows,missingMessageIds};
 
@@ -696,6 +713,7 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   }
 
   return {
+    ...(ordersAllowed && support.personalCompletions?{personalCompletions:support.personalCompletions}:{}),
     hauptaktion,hauptaktionsQuelle,
     calendar,
     ...(sources.tagQuellen?{tagQuellen:{...sources.tagQuellen,
@@ -720,14 +738,30 @@ export function composeTodayDashboard(auth:AuthorizationSnapshot,sources:TodayDa
   };
 }
 
-export async function readTodayDashboard(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readTerminEinstellungen:TerminEinstellungenLeser,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>,tagQuellenPorts?:TodayTagQuellenPorts,deferLive=false): Promise<TodayDashboard> {
+export type TodayWorkMinutesReader=(auth:AuthorizationSnapshot,orderIds:readonly string[])=>Promise<ReadonlyMap<string,{gesamt:number}>>;
+export async function readTodayDashboardDetails(auth:AuthorizationSnapshot,sources:TodayDashboardSources,readWorkMinutes?:TodayWorkMinutesReader):Promise<TodayDashboard> {
+  const dashboard=composeTodayDashboard(auth,sources);
+  if(!readWorkMinutes || !auth.active || !auth.packageSwitches?.p3_werkstatt || !hasAuthorizationArea(auth,'auftraege') || dashboard.orderSchedule?.code!=='OK')return dashboard;
+  const due=dashboard.orderSchedule.sources.filter(order=>order.dueDate<=sources.calendar.today).map(order=>order.id);
+  try {
+    const minutes=await readWorkMinutes(auth,due);
+    if(due.every(id=>minutes.has(id))){
+      dashboard.ordersWithoutWorkTime=due.filter(id=>minutes.get(id)?.gesamt===0).length;
+    }
+  } catch {
+    dashboard.datenluecken=[...(dashboard.datenluecken??[]),'WORK_MINUTES_SOURCE'];
+  }
+  return dashboard;
+}
+
+export async function readTodayDashboard(auth: AuthorizationSnapshot,readComplaints:()=>Promise<ComplaintReadResult>,readQuoteFollowups:()=>Promise<{code:'OK';tasks:TodayQuoteFollowup[]}|{code:string;message:string}>,readTerminEinstellungen:TerminEinstellungenLeser,readNow=new Date(),operationalSource?:ReturnType<typeof getOperationalOrders>,tagQuellenPorts?:TodayTagQuellenPorts,deferLive=false,readWorkMinutes?:TodayWorkMinutesReader): Promise<TodayDashboard> {
   const diagnosticStarted=Date.now();
   const [sources,tagQuellen]=await Promise.all([
    collectTodaySources(auth,readComplaints,readQuoteFollowups,readTerminEinstellungen,readNow,operationalSource,deferLive),
    tagQuellenPorts&&(deferLive?{aufgaben:tagQuelleUnbekannt,taktAusfall:tagQuelleUnbekannt}:readLiveTodayTagQuellen(auth,readNow,tagQuellenPorts)),
   ]);
   const modelStaleOrderIds=deferLive&&sources.orderSource.code==='OK'?sources.orderSource.data.map(order=>order.id):undefined;
-  const dashboard=composeTodayDashboard(auth,{...sources,tagQuellen,modelStaleOrderIds},sources.calendar);
+  const dashboard=await readTodayDashboardDetails(auth,{...sources,tagQuellen,modelStaleOrderIds},readWorkMinutes);
   logPageReadPhase('today.model',diagnosticStarted,{rows:dashboard.items.length,actions:dashboard.orderActions?.rows.length??0,missing:dashboard.orderActions?.missingOrderIds.length??0});
   return dashboard;
 }
@@ -972,7 +1006,7 @@ export async function readTodaySourcesFromModel(auth:AuthorizationSnapshot,ports
   if(liveOrderIds.length<staleOrderIds.length)deferredReads=true;
   const [liveBatch,person,delegation,responsibilitySource]=await Promise.all([
    liveOrderIds.length?withPageReadPhase('today.batch',()=>ports.liveOrderRows(auth,liveOrderIds)):null,
-   readTodayPersonalSupportInTransaction(tx,auth),readTodayDelegationSupportInTransaction(tx,auth,access),
+   readTodayPersonalSupportInTransaction(tx,auth,calendar.today),readTodayDelegationSupportInTransaction(tx,auth,access),
    readTodayResponsibilitiesInTransaction(tx,auth,todayResponsibilityIds(auth,orders,money,complaints,calendar.today)),
   ]);
   if(liveBatch&&batch?.code==='OK'){

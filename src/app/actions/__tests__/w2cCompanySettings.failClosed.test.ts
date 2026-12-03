@@ -64,6 +64,9 @@ vi.mock("@/lib/pdf/OrderLabel", () => ({
   createOrderLabelPdfDocument: mockCreateOrderLabelPdfDocument,
 }));
 vi.mock("qrcode", () => ({ default: { toDataURL: mockQrToDataUrl } }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({origin:"https://test.example", host:"test.example"}),
+}));
 vi.mock("@react-pdf/renderer", () => ({ renderToBuffer: mockRenderToBuffer }));
 vi.mock("@/lib/pdf/StorageLetterDocument", () => ({createStorageLetterPdfDocument:vi.fn()}));
 
@@ -243,6 +246,21 @@ describe("W2C company settings read containment", () => {
       partSummary: "2 Stück",
     }));
     expect(mockRenderToBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("encodes only a position belonging to the authorized order", async () => {
+    const { generateOrderLabel } = await import("@/app/actions/pdf.actions");
+    const item = { id: "item-1", quantity: "1", unit: "stueck" };
+    const row = { id: "order-1", order_number: "A-2026-0001", positions: [item] };
+    mockExecute.mockResolvedValue([row]);
+    await generateOrderLabel(row.id);
+    expect(mockQrToDataUrl).toHaveBeenLastCalledWith("https://test.example/orders/order-1?pos=item-1", expect.anything());
+    mockExecute.mockResolvedValue([{ ...row, positions: [item, { ...item, id: "item-2" }] }]);
+    await generateOrderLabel(row.id, "item-2");
+    expect(mockQrToDataUrl).toHaveBeenLastCalledWith("https://test.example/orders/order-1?pos=item-2", expect.anything());
+    await generateOrderLabel(row.id);
+    expect(mockQrToDataUrl).toHaveBeenLastCalledWith("KREILE:A-2026-0001", expect.anything());
+    await expect(generateOrderLabel(row.id, "unrelated")).rejects.toThrow("LABEL_POSITION_INVALID");
   });
 
   it("denies the delivery note before any read without its real session and required orders area", async () => {

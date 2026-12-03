@@ -4,6 +4,7 @@ import type { OrdersHomeProjection } from "@/modules/orders/public";
 
 const ports = vi.hoisted(() => ({
   openOrder: vi.fn(),
+  openQuote: vi.fn(),
   openCustomer: vi.fn(),
   openInvoice: vi.fn(),
   readNote: vi.fn().mockResolvedValue({code:'SOURCE_INCOMPLETE'}),
@@ -36,7 +37,7 @@ vi.mock("@/lib/auth/PermissionsContext", () => ({
 }));
 
 import { dayLineParts, OfficeHomeClient as RolfHomeClient } from "../OfficeHomeClient";
-import {SHIPPING_FEE_COPY,SITUATION_COPY,PAGE_READ_COPY} from '@/ui/situationCatalog';
+import {SHIPPING_FEE_COPY,SITUATION_COPY,PAGE_READ_COPY,TODAY_PLAN_COPY} from '@/ui/situationCatalog';
 import {OfficeWeekControl} from '../OfficeWeekControl';
 import {OfficeOwnNotes} from '../OfficeOwnNotes';
 import type {TodayDashboard} from '@/lib/server/todayDashboard';
@@ -204,7 +205,7 @@ it('öffnet Tages- und Wochenpositionen erst auf Anforderung und kehrt zur Auswa
  expect(within(detail).queryByText(/TEST Teil A/)).not.toBeInTheDocument();
  expect(read).toHaveBeenLastCalledWith({onDate:monday,includePositions:true});
  fireEvent.click(within(detail).getByRole('button',{name:/TEST-B/}));
- expect(ports.openOrder).toHaveBeenLastCalledWith('TEST-order-b');
+ expect(ports.openOrder).toHaveBeenLastCalledWith('TEST-order-b',undefined,'TEST-item-b');
  fireEvent.click(within(detail).getByRole('button',{name:'Schließen'}));
  expect(trigger).toHaveFocus();
  fireEvent.click(within(sheet).getByRole('button',{name:'Fertigmeldungen bis Dienstag'}));
@@ -213,7 +214,9 @@ it('öffnet Tages- und Wochenpositionen erst auf Anforderung und kehrt zur Auswa
  expect(within(through).getByText(/TEST Teil B/)).toBeVisible();
 });
 
-it('öffnet belegte Termine und kehrt aus dem Kalenderblatt zum gewählten Tagesplan zurück',async()=>{
+it('öffnet belegte Termine und kehrt aus dem Kalenderblatt zum gewählten Tagesplan zurück',async({onTestFinished})=>{
+ const now=vi.spyOn(Date,'now').mockReturnValue(new Date('2026-11-25T15:00:00Z').getTime());
+ onTestFinished(()=>now.mockRestore());
  // Synthetic display boundary. The list uses matching versions from the order reader.
  const read=(number:string)=>completeU2Read({code:'OK',erstblick:[{key:'auftrag.lage',werte:{nummer:number}}]});
  const calendar={readStartedAt:'2026-11-25T15:00:00.000Z',today:'2026-11-25',throughDate:'2026-12-02'};
@@ -224,20 +227,23 @@ it('öffnet belegte Termine und kehrt aus dem Kalenderblatt zum gewählten Tages
  render(<RolfHomeClient model={{kind:'data',role:'meister',canCreateOrder:false,canWorkOrders:true,canDelegate:false,projection,
   dashboard:{...dashboard,visibleFields:[...dashboard.visibleFields],calendar,
    orderSchedule:{code:'SOURCE_INCOMPLETE',knownCounts:{today:1,upcoming:1},missing:['TEST_INCOMPLETE_SOURCE'],sources:[
-    {id:'plan-today',version:2,dueDate:calendar.today},{id:'plan-next',version:3,dueDate:'2026-11-26'},
+    {id:'plan-today',version:2,dueDate:calendar.today,appointmentEventId:'TEST-pickup',freezeId:'TEST-freeze'},
+    {id:'plan-next',version:3,dueDate:'2026-11-26'},
    ]},
    orderActions:{code:'SOURCE_INCOMPLETE',missingOrderIds:[],rows:[
     {orderId:'plan-today',version:2,read:read('A-2026-3031')},{orderId:'plan-next',version:3,read:read('A-2026-3032')},
    ]},
   }}} ports={actionPorts}/>);
  expect(screen.getByRole('heading',{name:'Tagesplan'})).toBeVisible();
- expect(screen.getByText(PAGE_READ_COPY.qualificationUnknown)).toBeVisible();
- expect(screen.queryByText(/\d\d:\d\d/)).not.toBeInTheDocument();
- fireEvent.click(screen.getByRole('button',{name:/25\. Nov\. A-2026-3031/}));
+ expect(screen.getByText(TODAY_PLAN_COPY.partial)).toBeVisible();
+ expect(screen.getByText('Jetzt 16:00')).toBeVisible();
+ const pickupWithoutTime=screen.getByRole('button',{name:/Heute · Uhrzeit offen A-2026-3031/});
+ expect(pickupWithoutTime).not.toHaveTextContent(/\d\d:\d\d/);
+ fireEvent.click(pickupWithoutTime);
  expect(ports.openOrder).toHaveBeenLastCalledWith('plan-today');
  fireEvent.click(screen.getByRole('button',{name:'7 Tage'}));
  expect(screen.queryByRole('button',{name:/A-2026-3031/})).not.toBeInTheDocument();
- fireEvent.click(screen.getByRole('button',{name:/26\. Nov\. A-2026-3032/}));
+ fireEvent.click(screen.getAllByRole('button',{name:/26\. Nov\. A-2026-3032/})[0]);
  expect(ports.openOrder).toHaveBeenLastCalledWith('plan-next');
  const opener=screen.getByRole('button',{name:'Bearbeiten'});
  const locationBefore=window.location.href;
@@ -257,7 +263,7 @@ it('öffnet belegte Termine und kehrt aus dem Kalenderblatt zum gewählten Tages
  await waitFor(()=>expect(opener).toHaveFocus());
  expect(screen.queryByRole('dialog',{name:'Kalender bearbeiten'})).not.toBeInTheDocument();
  expect(screen.getByRole('button',{name:'7 Tage'})).toHaveAttribute('aria-pressed','true');
- expect(screen.getByRole('button',{name:/26\. Nov\. A-2026-3032/})).toBeVisible();
+ expect(screen.getAllByRole('button',{name:/26\. Nov\. A-2026-3032/})[0]).toBeVisible();
  expect(window.location.href).toBe(locationBefore);
  expect(ports.refresh).toHaveBeenCalledTimes(1);
 });
@@ -334,6 +340,68 @@ const dashboard = {
 };
 
 describe("Rolf 'Der Tag' in V1.1 mit echter Projektion", () => {
+  it("öffnet den belegten KV und die ursprüngliche Nachricht auch ohne Eintrag in der verkürzten Tagesliste",()=>{
+    const quoteRead=completeU2Read({code:'OK',erstblick:[{key:'kv.lage',werte:{nummer:'TEST-KV-8'}}]});
+    const base={...dashboard,items:[],visibleFields:[...dashboard.visibleFields],
+      calendar:{today:'2026-12-02',throughDate:'2026-12-09',readStartedAt:'2026-12-02T09:00:00Z'},
+      quoteActions:{code:'OK' as const,missingQuoteIds:[],rows:[{quoteId:'TEST-kv',version:3,read:quoteRead,facts:{},validUntil:null,followupAt:null}]},
+      messageActions:{code:'OK' as const,missingMessageIds:[],rows:[{messageId:'TEST-original',version:4,read:completeU2Read({code:'OK'}),subject:'TEST Drehteile'}]},
+      assignmentMetric:{code:'OK' as const,count:1,sources:[{id:'TEST-original',version:4}]}};
+    const view=(key:string,id:string,version:number)=><RolfHomeClient ports={actionPorts} model={{kind:'data',role:'meister',canCreateOrder:false,canWorkOrders:true,canDelegate:false,projection,
+      dashboard:{...base,hauptaktionsQuelle:{key,id,version}}}}/>;
+    const home=render(view('quote:TEST-kv','TEST-kv',3));
+    fireEvent.click(screen.getByRole('button',{name:'TEST-KV-8'}));
+    expect(ports.openQuote).toHaveBeenCalledWith('TEST-kv');
+    const receiver=vi.fn((event:Event)=>event.preventDefault());
+    window.addEventListener('kreile:oeffne',receiver);
+    try{
+      home.rerender(view('message:TEST-original','TEST-original',4));
+      expect(screen.getByRole('heading',{name:'TEST Drehteile'})).toBeVisible();
+      fireEvent.click(screen.getByRole('button',{name:'Nachricht ansehen'}));
+      expect(receiver.mock.calls[0][0]).toMatchObject({detail:{ziel:'mailein',arg:'TEST-original'}});
+      home.rerender(view('message:TEST-original','TEST-original',5));
+      expect(screen.queryByRole('button',{name:'Nachricht ansehen'})).toBeNull();
+      fireEvent.click(screen.getByRole('button',{name:/Kunden und Anliegen/}));
+      const inquiries=within(screen.getByRole('dialog',{name:'Kunden und Anliegen'}));
+      fireEvent.click(inquiries.getByRole('button',{name:'TEST Drehteile'}));
+      expect(receiver).toHaveBeenCalledTimes(2);
+    }finally{window.removeEventListener('kreile:oeffne',receiver);}
+  });
+  it("öffnet den priorisierten Auftrag und trennt die Tages-, Wochen- und Aufgabenlisten", async () => {
+    const item = dashboard.items[0];
+    const calendar = {today:"2026-09-18",throughDate:"2026-09-25",readStartedAt:"2026-09-18T09:15:00Z"};
+    render(<RolfHomeClient ports={actionPorts} model={{kind:"data",role:"meister",canCreateOrder:true,
+      canWorkOrders:true,canDelegate:true,projection,dashboard:{...dashboard,calendar,ordersWithoutWorkTime:1,
+        visibleFields:[...dashboard.visibleFields],
+        hauptaktionsQuelle:{key:item.key,id:item.orderId,version:item.orderVersion},
+        orderSchedule:{code:"OK",today:1,upcoming:1,sources:[{id:item.orderId,version:item.orderVersion,dueDate:calendar.today},
+          {id:'TEST-next',version:2,dueDate:calendar.throughDate}]},
+        orderActions:{code:"OK",missingOrderIds:[],rows:[{orderId:item.orderId,version:item.orderVersion,
+          read:completeU2Read({code:"OK",erstblick:[{key:"auftrag.lage",werte:{nummer:projection.orders[0].orderNumber}}]})},
+          {orderId:'TEST-next',version:2,read:completeU2Read({code:"OK",erstblick:[{key:"auftrag.lage",werte:{nummer:'TEST-Woche'}}]})}]},
+        assignmentMetric:{code:"OK",count:0,sources:[]}
+      }}}/>);
+    const card = screen.getByRole("article",{name:"Jetzt wichtig"});
+    expect(within(card).getByText("Jetzt wichtig")).toBeVisible();
+    expect(within(card).getByRole("heading",{name:"Muster GmbH · Auftrag"})).toBeVisible();
+    fireEvent.click(within(card).getByRole("button",{name:"Ware raus"}));
+    expect(ports.openOrder).toHaveBeenCalledWith(item.orderId);
+    const due=within(screen.getByRole('article',{name:'Heute fällig'}));
+    expect(due.getByText('1 ohne Arbeitszeit')).toBeVisible();
+    fireEvent.click(due.getByRole('button',{name:/Heute fällig/}));
+    const today=within(screen.getByRole('dialog',{name:'Heute fällig'}));
+    expect(today.getByText(/A-2026-0001/)).toBeVisible();
+    expect(today.queryByText(/TEST-Woche/)).toBeNull();
+    fireEvent.click(today.getByRole('button',{name:'Schließen'}));
+    await waitFor(()=>expect(due.getByRole('button',{name:/Heute fällig/})).toHaveFocus());
+    fireEvent.click(due.getByRole('button',{name:'1 Termin in den nächsten 7 Tagen'}));
+    const week=within(screen.getByRole('dialog',{name:'7 Tage'}));
+    expect(week.queryByText(/A-2026-0001/)).toBeNull();
+    fireEvent.click(week.getByRole('button',{name:/TEST-Woche/}));
+    expect(ports.openOrder).toHaveBeenLastCalledWith('TEST-next');
+    fireEvent.click(screen.getByRole("button",{name:"Alle nächsten Schritte"}));
+    expect(within(screen.getByRole("dialog",{name:"Alle nächsten Schritte"})).getByRole("button",{name:"Später"})).toBeVisible();
+  });
   it('TEST PL09:37 surface assignment opens the existing order overlay in position-edit focus',()=>{
     const item={key:'source-order:order-1',field:'action' as const,kind:'order' as const,title:'Oberfläche „TEST chrom Spezial“ in Auftrag A-2026-0001 zuordnen',meta:'',urgency:'warning' as const,orderId:'order-1',orderVersion:1,primaryActionLabel:'Oberfläche zuordnen' as const,
       surfaceAssignments:[{itemId:'TEST-item',rawValue:'TEST chrom Spezial',proposals:[{key:'verchromen',label:'Als Verchromen zuordnen'}]}]};
@@ -346,7 +414,7 @@ describe("Rolf 'Der Tag' in V1.1 mit echter Projektion", () => {
     render(<RolfHomeClient ports={actionPorts} model={{ kind: "data", role: "meister", canCreateOrder: true, canWorkOrders: true, canDelegate: true, dashboard: { ...dashboard, visibleFields: [...dashboard.visibleFields] }, projection }} />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByTestId("rolf-v11-home")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Der Tag" })).toHaveClass("kr-seite-titel");
+    expect(screen.getByRole("heading", { name: "Dein Tag" })).toHaveClass("kr-seite-titel");
     expect(screen.getByRole("region", { name: "Lage" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Lage" })).queryByText("blockiert")).not.toBeInTheDocument();
     expect(screen.getByText("Heute fällig")).toBeInTheDocument();
@@ -470,7 +538,8 @@ describe("Rolf 'Der Tag' in V1.1 mit echter Projektion", () => {
     const { container } = render(<RolfHomeClient ports={actionPorts} model={{ kind: "data", role: "meister", canCreateOrder: true, canWorkOrders: true, canDelegate: true, dashboard: { ...dashboard, items, visibleFields: [...dashboard.visibleFields] }, projection }} />);
     const titles = [...container.querySelectorAll(".kr-hb-titel")].map((node) => node.textContent);
     expect(titles).toEqual(expect.arrayContaining([expect.stringContaining("Konflikt"), expect.stringContaining("Warnung früh"), expect.stringContaining("Warnung spät"), expect.stringContaining("Entscheidung")]));
-    expect(titles.map((title) => title?.split(" · ").at(-1))).toEqual(["Konflikt", "Warnung früh", "Warnung spät", "Entscheidung"]);
+    expect(container.querySelector(".kr-hb-titel .kr-id")).toHaveTextContent("A-2026-0001");
+    expect(titles.map(title => title?.replace(/^A-\d{4}-\d{4}(?: · )?/, ""))).toEqual(["Konflikt", "Warnung früh", "Warnung spät", "Entscheidung"]);
     const filters = [...within(screen.getByRole("region", { name: "Lage" })).getAllByRole("button")].map((button) => button.textContent);
     expect(filters).toEqual(["1blockiert", "2werden knapp", "1wartet auf dich"]);
   });

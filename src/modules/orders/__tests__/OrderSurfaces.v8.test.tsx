@@ -69,6 +69,14 @@ describe("Orders V1.1 one-surface truth", () => {
       expect(button).not.toHaveAttribute("aria-busy");
     }
   });
+  it("focuses the scanned position when the order finishes loading", () => {
+    const props = { actions, onClose: vi.fn(), onOpenCustomer: vi.fn(), initialItemId: "item-2" };
+    const view = render(<OrderCardView {...props} state={{kind:"loading"}}/>);
+    const items = [...card.items, {...card.items[0], id:"item-2", position:2, name:"TEST QR-Position"}];
+    view.rerender(<OrderCardView {...props} state={{kind:"data", card:{...card,items}}}/>);
+    expect(screen.getByText("TEST QR-Position").closest(".kr-teil")).toHaveFocus();
+  });
+
   it("shows the secured intake photo only on its linked part", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}

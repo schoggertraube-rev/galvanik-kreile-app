@@ -25,6 +25,8 @@
     "@/modules/orders/public#OrderCardPaymentContext",
     "@/modules/orders/public#OrderCardState",
     "@/modules/orders/public#OrderCardView",
+    "@/modules/orders/public#PickupAppointmentForm",
+    "@/modules/orders/public#PickupValues",
     "@/modules/orders/public#InvoiceSourceCorrectionDialog",
     "@/modules/orders/public#CustomerAgreementDialog",
     "@/modules/orders/public#CustomerAgreementRecord",

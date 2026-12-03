@@ -468,3 +468,47 @@ export async function readMicrosoftGraphSentDocumentEvidence(
   return {code:'OK',data:{graphMessageId:row.id,internetMessageId,sentAt:new Date(row.sentDateTime).toISOString(),pdfSha256:hashes}};
  }catch(error){return unavailable('Die beantwortete KV-Mail ist nicht eindeutig mit einem gesendeten Original-PDF belegt.',error);}
 }
+
+export type OutlookBusyPeriod={start:string;end:string;title?:string};
+type CalendarTime={dateTime?:unknown;timeZone?:unknown};
+function utcCalendarTime(value:CalendarTime|undefined){
+ if(value?.timeZone!=='UTC'||typeof value.dateTime!=='string'||
+   !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?$/.test(value.dateTime))throw Error('GRAPH_CALENDAR_TIME');
+ const instant=new Date(value.dateTime+'Z');
+ return instant.toISOString();
+}
+export async function readOutlookBusyPeriods(source:{calendarId:string;showTitles:boolean},range:{start:string;end:string},
+ env:Environment=process.env,fetchPort:FetchPort=fetch,settings?:GraphReadSettingsSource):Promise<GraphResult<OutlookBusyPeriod[]>>{
+ const config=readConfig(env);
+ if(!config)return {code:'IN_KLAERUNG',message:'Outlook ist nicht eingerichtet.'};
+ try{
+  const bounded=boundedGraphRead(fetchPort,settings);
+  const token=await accessToken(config,bounded);
+  const path=`calendars/${encodeURIComponent(source.calendarId)}/calendarView`;
+  const endpoint=new URL(`${GRAPH_ROOT}/users/${encodeURIComponent(config.mailbox)}/${path}`);
+  endpoint.search=new URLSearchParams({startDateTime:range.start,endDateTime:range.end,'$top':'100',
+   '$select':'start,end,showAs,isCancelled'+(source.showTitles?',sensitivity,subject':'')}).toString();
+  const periods:OutlookBusyPeriod[]=[];
+  let next:URL|null=endpoint;
+  const visited=new Set<string>();
+  while(next){
+   if(next.origin!==endpoint.origin||next.pathname!==endpoint.pathname||visited.has(next.href)||visited.size>=100)throw Error('GRAPH_CALENDAR_CONTINUATION');
+   visited.add(next.href);
+   const response=await graphGetMessage(config,token,path+next.search,bounded);
+   if(!response.ok)await providerFailure(response,'GRAPH_CALENDAR');
+   const page=await response.json();
+   if(!Array.isArray(page.value))throw Error('GRAPH_CALENDAR_ROWS');
+   for(const row of page.value){
+    if(row.isCancelled===true||row.showAs==='free')continue;
+    if(row.isCancelled!==false||!['busy','tentative','oof','workingElsewhere'].includes(row.showAs))throw Error('GRAPH_CALENDAR_STATE');
+    const start=utcCalendarTime(row.start),end=utcCalendarTime(row.end);
+    if(end<=start)throw Error('GRAPH_CALENDAR_INTERVAL');
+    if(start>=range.end||end<=range.start)continue;
+    const title=source.showTitles&&row.sensitivity==='normal'?clean(row.subject,240):'';
+    periods.push({start,end,...(title?{title}:{})});
+   }
+   next=page['@odata.nextLink']==null?null:new URL(page['@odata.nextLink']);
+  }
+  return {code:'OK',data:periods.sort((a,b)=>a.start.localeCompare(b.start))};
+ }catch(error){return unavailable('Outlook-Belegung konnte nicht gelesen werden.',error);}
+}

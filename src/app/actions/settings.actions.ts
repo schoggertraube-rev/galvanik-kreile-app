@@ -283,3 +283,17 @@ export async function saveCatalogServiceAction(input: SaveCatalogServiceInput) {
 
  },readLoggingSettings);
 }
+
+export async function readDayCalendarSettingsAction(){
+ noStore();
+ const auth=await settingsContext();
+ if(!auth?.context.canManageCompany)return {code:'FORBIDDEN' as const};
+ const {readDayCalendarSource}=await import('@/modules/fundament/server-public');
+ return {code:'OK' as const,source:await readDayCalendarSource(auth.context)};
+}
+export async function saveDayCalendarSettingsAction(before:unknown,after:unknown){
+ const auth=await settingsContext();
+ if(!auth?.context.canManageCompany)return {code:'FORBIDDEN' as const};
+ const {saveDayCalendarSource}=await import('@/modules/fundament/server-public');
+ return saveDayCalendarSource(auth.context,before,after);
+}

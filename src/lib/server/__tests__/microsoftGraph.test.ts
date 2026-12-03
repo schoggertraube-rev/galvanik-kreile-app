@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const settings=vi.hoisted(()=>({queryTimeoutMs:10000,invoiceMailBatchLimit:101}));
 import {PageReadTimeout,hasPageReadBudget,pageReadFetchPort,withPageReadBudget} from '@/db/readBudget';
 import {
+  readOutlookBusyPeriods,
   listMicrosoftGraphInbox,
   readMicrosoftGraphSentDocumentEvidence,
   readMicrosoftGraphAttachments,
@@ -218,4 +219,19 @@ it('S05K A2 shares the500 mail budget with persisted failures and leaves an unfe
 it('S05K A2 retains an incomplete list row identity for the existing full-message importer instead of silently dropping it',async()=>{
  const fetchPort=vi.fn().mockResolvedValueOnce(Response.json({access_token:'TEST-token'.repeat(5)})).mockResolvedValueOnce(Response.json({value:[{id:'TEST-missing-summary'}],'@odata.count':1}));
  expect(await listMicrosoftGraphInbox(env,fetchPort,{watermark:null,cursorUrl:null,remaining:null,maxMessages:500})).toMatchObject({code:'OK',data:[],incomplete:[{id:'TEST-missing-summary'}],cursorUrl:null});
+});
+
+it('reads busy intervals without subjects and protects private calendar titles when titles are enabled',async()=>{
+ const start='2027-06-10T08:30:00.000Z',end='2027-06-10T09:00:00.000Z';
+ const row={start:{dateTime:start.slice(0,-1),timeZone:'UTC'},end:{dateTime:end.slice(0,-1),timeZone:'UTC'},
+  subject:'TEST-Privattermin',sensitivity:'private',isCancelled:false,showAs:'busy'};
+ for(const showTitles of [false,true]){
+  const provider=vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(Response.json({access_token:'TEST-token'.repeat(5)}))
+   .mockResolvedValueOnce(Response.json({value:[row,{...row,showAs:'free'},{...row,isCancelled:true}]}));
+  const result=await readOutlookBusyPeriods({calendarId:'TEST-calendar',showTitles},{start,end},env,provider);
+  expect(result).toEqual({code:'OK',data:[{start,end}]});
+  const select=new URL(String(provider.mock.calls[1][0])).searchParams.get('$select')!.split(',');
+  expect(select.includes('subject')).toBe(showTitles);
+ }
 });

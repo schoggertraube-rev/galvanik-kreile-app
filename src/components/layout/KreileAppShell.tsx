@@ -172,6 +172,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           variante={workshop ? "werkstatt" : "buero"}
           navigationsleiste={navigationRail}
           aktiv={areaForPath(pathname)}
+          tageskopf={pathname==='/'}
           kuerzel={permissions.initials || "K"}
           datum={aktuellesBetriebsdatum}
           ausgeblendet={hidden}

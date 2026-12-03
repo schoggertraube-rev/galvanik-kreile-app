@@ -103,8 +103,8 @@ describe("Der-Tag layout policy", () => {
   it("uses the role template and removes fields without an access area", () => {
     expect(defaultTodayLayout("meister", allowed)).toEqual([
       { field: "action", column: "left", order: 0 },
-      { field: "assign", column: "left", order: 1 },
-      { field: "today", column: "right", order: 2 },
+      { field: "today", column: "right", order: 1 },
+      { field: "assign", column: "left", order: 2 },
       { field: "money", column: "right", order: 3 },
     ]);
     expect(filterTodayLayout([...defaultTodayLayout("werkstatt", new Set(["action", "today", "bundle"])), { field: "money", column: "right", order: 3 }], allowed)).not.toContainEqual(expect.objectContaining({ field: "bundle" }));
@@ -213,8 +213,11 @@ describe('S05 qualified order calendar slice',()=>{
   if(read.code==='SOURCE_INCOMPLETE')expect(read.missing).toEqual(['ORDER_SCHEDULE_DATE:TEST-no-date','ORDER_SCHEDULE_NON_PRODUCTION:TEST-pickup']);
  });
  it('uses qualified pickup evidence and never the previous production date',()=>{
-  const pending={...row('TEST-pickup','2026-11-10','fertig'),pickupSchedule:{code:'OK' as const,date:'2026-11-13',eventId:'TEST-appointment',freezeId:'TEST-freeze'}};
-  expect(projectOrderSchedule({code:'OK',rows:[pending],missingOrderIds:[]},calendar)).toMatchObject({code:'OK',today:0,upcoming:1,sources:[{id:'TEST-pickup',dueDate:'2026-11-13',appointmentEventId:'TEST-appointment',freezeId:'TEST-freeze'}]});
+  const pending={...row('TEST-pickup','2026-11-10','fertig'),pickupSchedule:{code:'OK' as const,date:'2026-11-13',startsAt:'2026-11-13T09:30:00.000Z',eventId:'TEST-appointment',freezeId:'TEST-freeze'}};
+  expect(projectOrderSchedule({code:'OK',rows:[pending],missingOrderIds:[]},calendar)).toMatchObject({code:'OK',today:0,upcoming:1,sources:[{id:'TEST-pickup',dueDate:'2026-11-13',startsAt:'2026-11-13T09:30:00.000Z',appointmentEventId:'TEST-appointment',freezeId:'TEST-freeze'}]});
+  const legacy={...pending,pickupSchedule:{...pending.pickupSchedule,startsAt:undefined}};
+  expect(projectOrderSchedule({code:'OK',rows:[legacy],missingOrderIds:[]},calendar)).toMatchObject({code:'OK',sources:[{id:'TEST-pickup',dueDate:'2026-11-13',appointmentEventId:'TEST-appointment'}]});
+  expect(projectOrderSchedule({code:'OK',rows:[legacy],missingOrderIds:[]},calendar).sources[0]).not.toHaveProperty('startsAt');
   const corrupt={...pending,pickupSchedule:{...pending.pickupSchedule,eventId:null}};
   expect(projectOrderSchedule({code:'OK',rows:[corrupt],missingOrderIds:[]},calendar)).toMatchObject({code:'SOURCE_INCOMPLETE',knownCounts:{today:0,upcoming:0}});
  });

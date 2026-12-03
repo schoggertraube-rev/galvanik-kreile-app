@@ -77,11 +77,12 @@ async function todayModelPorts():Promise<TodayModelReadPorts>{
 const committedOrdersByRequest=new WeakMap<Awaited<ReturnType<typeof headers>>,Set<string>>();
 
 async function readModelTodayHome(auth:AuthorizationSnapshot,readAt=new Date(),deferLive=false){
- const {readTodaySourcesFromModel,composeTodayDashboard}=await import('@/lib/server/todayDashboard');
+ const {readTodaySourcesFromModel,readTodayDashboardDetails}=await import('@/lib/server/todayDashboard');
+ const {readWorkMinutes}=await import('@/modules/werkstatt/server-public');
  const recentlyCommitted=deferLive?committedOrdersByRequest.get(await headers()):undefined;
  const result=await readTodaySourcesFromModel(auth,await todayModelPorts(),readAt,deferLive,recentlyCommitted);
  if(result.code!=='OK')return result;
- const dashboard=await withPageReadPhase('today.model.compose',async()=>composeTodayDashboard(auth,result.sources,result.sources.calendar),value=>({rows:value.items.length,missing:value.orderActions?.missingOrderIds.length??0}));
+ const dashboard=await withPageReadPhase('today.model.compose',()=>readTodayDashboardDetails(auth,result.sources,readWorkMinutes),value=>({rows:value.items.length,missing:value.orderActions?.missingOrderIds.length??0}));
  return {...result,dashboard};
 }
 
@@ -94,7 +95,8 @@ export async function readOfficeHomeModelAction(input?:{deferLive?:boolean}):Pro
  if(!current.ok)return {kind:'denied',message:PAGE_READ_COPY.sourceIncomplete};
  if(!hasAnyAuthorizationArea(current.data))return {kind:'no_areas'};
  const {loadOfficeHome}=await import('@/lib/server/officeHomeRead');
- return loadOfficeHome(current.data,input?.deferLive===true,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction});
+ const {readWorkMinutes}=await import('@/modules/werkstatt/server-public');
+ return loadOfficeHome(current.data,input?.deferLive===true,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction,readWorkMinutes});
 }
 
 /** Cheap conditional read: the same settings/qualification SQL, no JSON payload,
@@ -126,7 +128,8 @@ export async function readTodayHomePart(part:import('@/components/home/OfficeHom
   return result.code==='OK'?{code:'OK',part,data:result.data}:{code:'SOURCE_INCOMPLETE',part};
  }
  const {loadOfficeHome,todayHomePartFromModel}=await import('@/lib/server/officeHomeRead');
- const model=await loadOfficeHome(auth,false,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction});
+ const {readWorkMinutes}=await import('@/modules/werkstatt/server-public');
+ const model=await loadOfficeHome(auth,false,{readModel:readModelTodayHome,readTerminEinstellungen:readBetriebsruheInTransaction,readWorkMinutes});
  return todayHomePartFromModel(model,part);
  }catch{console.error('[TODAY_REGION_SOURCE_FAILED]',{part,code:'SOURCE_INCOMPLETE'});return {code:'SOURCE_INCOMPLETE',part};}
 }
@@ -526,7 +529,7 @@ async function resolveOrderCardAuthorization(): Promise<
   return { ok: true, data: authorization.data };
 }
 
-type TodayOrderReadData={card:import('@/lib/server/orderCardRead').TodayOrderCard;nextActionRule:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>;handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>;pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>};
+type TodayOrderReadData={noticeSent?:boolean;photo?:import('@/lib/today/todayDashboardPolicy').TodayOrderScheduleRow['photo'];card:import('@/lib/server/orderCardRead').TodayOrderCard;nextActionRule:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>;handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>;pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>};
 /** Existing order/U2 composition, projected in bulk for Today. The original
  * card/evidence gates run before any financial or transport source. */
 export async function getTodayOrderReadAction(input:{orderIds:string[]}):Promise<OrderCardActionResult<{rows:Array<{orderId:string;result:OrderCardReadResult<TodayOrderReadData>}>}>>{

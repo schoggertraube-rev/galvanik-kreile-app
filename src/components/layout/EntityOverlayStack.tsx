@@ -19,7 +19,7 @@ export function EntityOverlayStack(){
  const openCustomer=useOverlayStore(state=>state.openCustomer);
  const top=stack.at(-1);
  if(!top||(top.type!=="order"&&top.type!=="customer"&&top.type!=="quote"&&top.type!=="invoice")||typeof document==="undefined")return null;
- const card=top.type==="invoice"?<InvoiceOriginal invoiceId={top.id} onClose={pop}/>:top.type==="quote"?<QuoteCardAppAdapter key={top.id} quoteId={top.id} onOpenCustomer={openCustomer} onOpenOrder={openOrder} onClose={pop}/>:top.type==="order"?<OrderCardAppAdapter key={top.id} orderId={top.id} initialFocus={top.focus} onOpenCustomer={openCustomer} onClose={pop}/>:<CustomerCardAppAdapter key={top.id} customerId={top.id} takeover={top.prefill} onOpenOrder={openOrder} onClose={pop}/>;
+ const card=top.type==="invoice"?<InvoiceOriginal invoiceId={top.id} onClose={pop}/>:top.type==="quote"?<QuoteCardAppAdapter key={top.id} quoteId={top.id} onOpenCustomer={openCustomer} onOpenOrder={openOrder} onClose={pop}/>:top.type==="order"?<OrderCardAppAdapter key={top.id} orderId={top.id} initialFocus={top.focus} initialItemId={top.itemId} onOpenCustomer={openCustomer} onClose={pop}/>:<CustomerCardAppAdapter key={top.id} customerId={top.id} takeover={top.prefill} onOpenOrder={openOrder} onClose={pop}/>;
  // One existing stack, mounted above the invoking dialog; its state stays underneath.
  return createPortal(<KrApp geraet={device} portal>{card}</KrApp>,document.body,`${top.type}:${top.id}:${stack.length}`);
 }

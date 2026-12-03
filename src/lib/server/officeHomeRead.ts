@@ -5,7 +5,7 @@ import {getComplaints} from '@/app/actions/complaints.actions';
 import { hasAnyAuthorizationArea, hasAuthorizationArea, type AuthorizationSnapshot } from "@/lib/server/authorization";
 import { getOperationalOrders } from "@/lib/server/operationalOrders";
 import type { TerminEinstellungenLeser } from "@/lib/server/orderStationRead";
-import { readTodayDashboard } from "@/lib/server/todayDashboard";
+import { readTodayDashboard, type TodayWorkMinutesReader } from "@/lib/server/todayDashboard";
 import { readTodayCalendar } from "@/lib/today/todayDashboardPolicy";
 import type { OperationalOrder } from "@/lib/types/operationalOrder";
 import {
@@ -36,13 +36,13 @@ function toHomeSource(order: OperationalOrder): OrdersHomeSource {
   };
 }
 
-type OfficeHomePorts = { readModel: TodayModelReader; readTerminEinstellungen: TerminEinstellungenLeser };
+type OfficeHomePorts = { readModel: TodayModelReader; readTerminEinstellungen: TerminEinstellungenLeser; readWorkMinutes:TodayWorkMinutesReader };
 
 export async function loadOfficeHome(authorization: AuthorizationSnapshot,deferLive=false,ports?:OfficeHomePorts): Promise<OfficeHomeModel> {
   if(!ports)return readOfficeHomeModelAction({deferLive});
   return withPageReadBudget(()=>withPageReadPhase('home.total',()=>loadOfficeHomeWithinBudget(authorization,deferLive,ports)),DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
 }
-async function loadOfficeHomeWithinBudget(authorization: AuthorizationSnapshot,deferLive:boolean,{readModel,readTerminEinstellungen}:OfficeHomePorts): Promise<OfficeHomeModel> {
+async function loadOfficeHomeWithinBudget(authorization: AuthorizationSnapshot,deferLive:boolean,{readModel,readTerminEinstellungen,readWorkMinutes}:OfficeHomePorts): Promise<OfficeHomeModel> {
   if (!hasAnyAuthorizationArea(authorization)) return { kind: "no_areas" };
 
   try {
@@ -60,7 +60,7 @@ async function loadOfficeHomeWithinBudget(authorization: AuthorizationSnapshot,d
       // Without a prepared model, keep the same live sources and defer their
       // detail reads until the client can already show the operational list.
       const ordersRead=withPageReadPhase('home.orders',()=>getOperationalOrders(authorization,{purpose:'today',heute:readTodayCalendar(now).today},readTerminEinstellungen));
-      [orderSource,dashboard]=await Promise.all([ordersRead.then(orders=>({code:'OK' as const,orders})).catch(()=>({code:'SOURCE_INCOMPLETE' as const})),withPageReadPhase('home.dashboard',()=>readTodayDashboard(authorization,getComplaints,getQuoteFollowupsForTodayAction,readTerminEinstellungen,now,ordersRead,modeled.tagQuellenPorts,deferLive))]);
+      [orderSource,dashboard]=await Promise.all([ordersRead.then(orders=>({code:'OK' as const,orders})).catch(()=>({code:'SOURCE_INCOMPLETE' as const})),withPageReadPhase('home.dashboard',()=>readTodayDashboard(authorization,getComplaints,getQuoteFollowupsForTodayAction,readTerminEinstellungen,now,ordersRead,modeled.tagQuellenPorts,deferLive,readWorkMinutes))]);
       modelRead={source:modeled.code==='LIVE'?'live':'modell',pending:deferLive||modeled.code==='EMPTY',incomplete:deferLive,pollMs:modeled.settings.today.todayStalePollMs,maxPollMs:modeled.settings.today.todayShadowIntervalMs,rebuild:modeled.code==='EMPTY',
         ...(deferLive?{deferredReads:true}:{})};
     }

@@ -20,6 +20,7 @@ export interface AppShellProps {
   /** buero = Seitenleiste bzw. Dock · werkstatt = Kompaktkopf + feste Aktionsleiste */
   variante: 'buero' | 'werkstatt';
   aktiv: Bereich; kuerzel: string; datum?: ReactNode;
+  tageskopf?: boolean;
   /** vom Admin je Person gesperrte Bereiche (OE-2609-09) werden nicht angezeigt */
   ausgeblendet?: Bereich[]; badges?: Partial<Record<Bereich, { n: number; rot?: boolean }>>;
   suche: ReactNode; plus: ReactNode; neuigkeiten?:ReactNode;
@@ -34,19 +35,21 @@ export interface AppShellProps {
 /** Navigation nach Gerät, nicht nach Rolle. Aktionsleiste NUR variante=werkstatt – nie auf Büro-Desktop (G3/G4). Kalender-Menüpunkt erst nach M365-Abnahme. */
 export function AppShell(p: AppShellProps) {
   const interactive = useHydrated();
+  const [tageskopfZiel,setTageskopfZiel] = useState<HTMLDivElement|null>(null);
   const [menuOffen,setMenuOffen] = useState(false);
   const handy = p.geraet === 'handy';
   const leiste = p.navigationsleiste ?? p.geraet === 'desktop';
   const klein = handy;
   const werkstatt = p.variante === 'werkstatt';
   const kopf = (
-    <header className={cx('kr-kopf', klein && styles.handyKopf)}>
-      <button type="button" className="kr-marke" aria-label="Startseite" disabled={!interactive} onClick={p.onStart}><span className="kr-logo">{KREILE_KOPF_KUERZEL}</span><span className="kr-marke-name">KREILE</span></button>
+    <header className={cx('kr-kopf', klein && styles.handyKopf, p.tageskopf && styles.tagKopf)}>
+      {p.tageskopf ? <div ref={setTageskopfZiel} className={styles.tagTitel}/> :
+        <button type="button" className="kr-marke" aria-label="Startseite" disabled={!interactive} onClick={p.onStart}><span className="kr-logo">{KREILE_KOPF_KUERZEL}</span><span className="kr-marke-name">KREILE</span></button>}
       {p.suche}
       {!klein && p.neuigkeiten}
-      {p.datum && p.geraet === 'desktop' && <span className="kr-datum">{p.datum}</span>}
+      {p.datum && p.geraet === 'desktop' && <span className={cx('kr-datum',p.tageskopf&&styles.tagDatum)} aria-hidden={p.tageskopf||undefined}>{p.datum}</span>}
       {!klein && p.plus}
-      {!klein && <button type="button" className="kr-avatar" aria-label="Konto" disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}
+      {(!klein || p.tageskopf) && <button type="button" className="kr-avatar" aria-label="Konto" disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}
     </header>
   );
   const aus = p.ausgeblendet ?? [];
@@ -107,7 +110,7 @@ export function AppShell(p: AppShellProps) {
         eintraege={dockEintraege} deaktiviert={!interactive} erfassung={erfassung}
         weitere={{text: 'Mehr', icon: <GlasNavigationsSymbol bereich="mehr" />, eintraege: weitereZiele, aufrufen: oeffner => p.onNav('mehr', oeffner)}} />;
   return <><div className="kr-streifen" /><div className={cx('kr-tshell', styles.rahmen, leiste ? styles.mitLeiste : styles.mitDock)}>
-    {kopf}{p.zustand}<main className="kr-inhalt">{p.children}</main>
+    {kopf}{p.zustand}<main className="kr-inhalt"><TageskopfZiel.Provider value={tageskopfZiel}>{p.children}</TageskopfZiel.Provider></main>
     {werkstattLeiste.length > 0 ? <>
       <nav className={styles.werkstattAktionen} aria-label="Werkstatt-Aktionen">
         {werkstattLeiste.map(werkstattKnopf)}
@@ -117,6 +120,8 @@ export function AppShell(p: AppShellProps) {
   </div>{ebene}</>;
 }
 export interface SeitenKopfProps { titel: string; werkzeug?: ReactNode; }
+const TageskopfZiel=createContext<HTMLDivElement|null>(null);
+export const useTageskopfZiel=()=>useContext(TageskopfZiel);
 /** Genau EINE Überschrift je Seite (G5). Keine Overline, keine Unterzeile. */
 export function SeitenKopf({ titel, werkzeug }: SeitenKopfProps) {
   return <div className="kr-seite-kopf"><h1 className="kr-seite-titel">{titel}</h1>{werkzeug && <div className="kr-seite-werkzeug">{werkzeug}</div>}</div>;

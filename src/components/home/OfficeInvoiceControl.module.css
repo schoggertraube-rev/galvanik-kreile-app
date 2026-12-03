@@ -16,7 +16,7 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.tile strong { font-size: 1.125rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tile > strong { font-size: var(--kr-tag-kenn-zahl); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .tileTitle { display: flex; gap: .5rem; align-items: center; font-weight: 600; }
 .tileTitle svg { color: var(--kr-tag-kenn-rechnung-akzent); }
 .tileOverdue, .row[data-overdue="true"] .due {
@@ -68,4 +68,14 @@ button.entry { min-block-size: 44px; padding: 0; border: 0; border-radius: var(-
 @media (prefers-reduced-motion: no-preference) {
   .tile { transition: transform var(--gb-bewegung-knopf) var(--gb-bewegung-kurve); }
   .tile:active { transform: translateY(var(--gb-knopf-druckweg)); }
+}
+.overdueChip {
+  min-block-size: 44px;
+  padding: var(--kr-tag-frist-padding);
+  border: var(--kr-tag-linie) solid var(--kr-tag-risiko-kante);
+  border-radius: var(--kr-tag-foto-radius);
+  background: var(--kr-tag-kenn-risiko-glanz);
+  color: var(--kr-tag-risiko-ink);
+  font: inherit;
+  cursor: pointer;
 }

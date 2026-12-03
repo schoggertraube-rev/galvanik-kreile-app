@@ -7,17 +7,16 @@ import "server-only";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { sql } from "drizzle-orm";
 import QRCode from "qrcode";
+import { headers } from "next/headers";
 import { createOrderLabelPdfDocument } from "@/lib/pdf/OrderLabel";
 import { normaliseOrderPositionUnit, orderPositionUnitLabel } from "@/lib/orderPositionContract";
-import {storageLetterRequestValid,readStorageLetterPreview} from '@/lib/server/storageLetterRead';
 import {createStorageLetterPdfDocument} from '@/lib/pdf/StorageLetterDocument';
 import {createHash} from 'node:crypto';
 import {COLLECTION_REMINDER_COPY} from '@/ui/situationCatalog';
-import {readStoragePostalReceipt,prepareStoragePostalLetter} from '@/lib/server/storagePostalPort';
-import {customerCountryLabel} from '@/modules/customers/public';
 
 export async function previewStorageLetterAction(input:unknown){
  return observeAction('previewStorageLetterAction',subjectForAction('previewStorageLetterAction',input),async()=>{
+ const {storageLetterRequestValid,readStorageLetterPreview}=await import('@/lib/server/storageLetterRead');
  const {resolveAuthorization,hasAuthorizationArea}=await import('@/lib/server/authorization');
  const auth=await resolveAuthorization();if(!auth.ok)return {code:'UNAUTHENTICATED' as const,message:auth.message};
  if(!hasAuthorizationArea(auth.data,'auftraege')||!hasAuthorizationArea(auth.data,'mails'))return {code:'FORBIDDEN' as const,message:COLLECTION_REMINDER_COPY.forbidden};
@@ -36,6 +35,9 @@ export async function previewStorageLetterAction(input:unknown){
 }
 export async function prepareStoragePostalLetterAction(input:unknown){
  return observeAction('prepareStoragePostalLetterAction',subjectForAction('prepareStoragePostalLetterAction',input),async()=>{
+ const [{storageLetterRequestValid},{readStoragePostalReceipt,prepareStoragePostalLetter},{customerCountryLabel}]=await Promise.all([
+  import('@/lib/server/storageLetterRead'),import('@/lib/server/storagePostalPort'),import('@/modules/customers/public'),
+ ]);
  const {resolveAuthorization,hasAuthorizationArea}=await import('@/lib/server/authorization');
  const auth=await resolveAuthorization();if(!auth.ok)return {code:'UNAUTHENTICATED' as const,message:auth.message};
  if(!hasAuthorizationArea(auth.data,'auftraege')||!hasAuthorizationArea(auth.data,'mails'))return {code:'FORBIDDEN' as const,message:COLLECTION_REMINDER_COPY.forbidden};
@@ -65,7 +67,7 @@ type OrderLabelRow = {
   positions: unknown;
 };
 
-type LabelPosition = { quantity: string | number; unit: string | null };
+type LabelPosition = { id?: string; quantity: string | number; unit: string | null };
 
 function singleOrderId(orderIds: string | string[]): string {
   const values = Array.isArray(orderIds) ? orderIds : [orderIds];
@@ -75,7 +77,7 @@ function singleOrderId(orderIds: string | string[]): string {
   return values[0];
 }
 
-function positionSummary(value: unknown): string {
+function labelPositions(value: unknown) {
   let positions = value;
   if (typeof positions === "string") {
     try {
@@ -86,22 +88,37 @@ function positionSummary(value: unknown): string {
     }
   }
   if (!Array.isArray(positions)) throw new Error("LABEL_POSITION_INVALID");
-  if (positions.length === 0) return "fehlt";
+  const ids = new Set<string>();
   const totals = new Map<string, number>();
   for (const entry of positions) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("LABEL_POSITION_INVALID");
     const position = entry as Partial<LabelPosition>;
+    if (typeof position.id === "string" && position.id) ids.add(position.id);
     const quantity = Number(String(position.quantity ?? "").replace(",", "."));
     const unit = normaliseOrderPositionUnit(position.unit);
     if (!Number.isFinite(quantity) || quantity <= 0 || !unit) throw new Error("LABEL_POSITION_INVALID");
     totals.set(unit, (totals.get(unit) ?? 0) + quantity);
   }
-  return [...totals.entries()]
+  const summary = [...totals.entries()]
     .map(([unit, quantity]) => `${Number.isInteger(quantity) ? quantity : quantity.toLocaleString("de-DE", { maximumFractionDigits: 3 })} ${orderPositionUnitLabel(unit)}`)
     .join(" · ");
+  return { summary: summary || "fehlt", ids, onlyId: positions.length === 1 ? ids.values().next().value : undefined };
 }
 
-export async function generateOrderLabel(orderIds: string | string[]): Promise<string> {
+async function orderLabelTarget(row: OrderLabelRow, positionId?: string) {
+  if (!positionId) return `KREILE:${row.order_number}`;
+  const request = await headers();
+  const origin = new URL(request.get("origin") ?? "");
+  if (!["https:", "http:"].includes(origin.protocol) ||
+      ![request.get("host"), request.get("x-forwarded-host")?.split(",")[0].trim()].includes(origin.host)) {
+    throw new Error("LABEL_ORIGIN_INVALID");
+  }
+  const url = new URL(`/orders/${encodeURIComponent(row.id)}`, origin.origin);
+  url.searchParams.set("pos", positionId);
+  return url.href;
+}
+
+export async function generateOrderLabel(orderIds: string | string[], positionId?: string): Promise<string> {
   const orderId = singleOrderId(orderIds);
   // Server ports are loaded only when this action is invoked. Importing this action from
   // an interactive order view must not require a database connection during render.
@@ -126,7 +143,7 @@ export async function generateOrderLabel(orderIds: string | string[]): Promise<s
         orders.intake_date::date::text AS intake_date,
         COALESCE(
           jsonb_agg(
-            jsonb_build_object('quantity', item.quantity::text, 'unit', item.unit)
+            jsonb_build_object('id', item.id::text, 'quantity', item.quantity::text, 'unit', item.unit)
             ORDER BY item.id
           ) FILTER (WHERE item.id IS NOT NULL),
           '[]'::jsonb
@@ -145,7 +162,9 @@ export async function generateOrderLabel(orderIds: string | string[]): Promise<s
     `));
     if (rows.length !== 1) throw new Error("LABEL_NOT_FOUND");
     const row = rows[0];
-    const qrCodeDataUrl = await QRCode.toDataURL(`KREILE:${row.order_number}`, {
+    const positions = labelPositions(row.positions);
+    if (positionId !== undefined && !positions.ids.has(positionId)) throw new Error("LABEL_POSITION_INVALID");
+    const qrCodeDataUrl = await QRCode.toDataURL(await orderLabelTarget(row, positionId ?? positions.onlyId), {
       errorCorrectionLevel: "M",
       margin: 0,
       width: 256,
@@ -153,7 +172,7 @@ export async function generateOrderLabel(orderIds: string | string[]): Promise<s
     const pdf = await renderToBuffer(createOrderLabelPdfDocument({
       orderNumber: row.order_number,
       customerName: row.customer_name,
-      partSummary: positionSummary(row.positions),
+      partSummary: positions.summary,
       dueDate: row.due_date,
       intakeDate: row.intake_date,
       qrCodeDataUrl,

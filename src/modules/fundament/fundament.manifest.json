@@ -40,6 +40,8 @@
     "@/modules/fundament/server-public#readCompanyDocumentSettings",
     "@/modules/fundament/server-public#setManagedUserArea",
     "@/modules/fundament/server-public#updateCompanySettings",
+    "@/modules/fundament/server-public#readDayCalendarSource",
+    "@/modules/fundament/server-public#saveDayCalendarSource",
     "@/modules/fundament/server-public#readMailboxFetchState",
     "@/modules/fundament/server-public#writeMailboxFetchState",
     "@/modules/fundament/server-public#updateManagedUser",

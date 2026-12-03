@@ -14,7 +14,7 @@ export interface PrioritaetskarteProps {
   frist?: string;
   pigment: Betriebsfarbe;
   symbol?: ReactNode;
-  foto?: { src: string; alt: string; hinweis?: string; onOpen?: () => void };
+  foto?: { src: string; alt: string; hinweis?: string; onOpen?: (button:HTMLButtonElement) => void };
   hauptaktion: ReactNode;
   nebenaktion?: ReactNode;
   verweise?: ReactNode;
@@ -28,7 +28,7 @@ export function Prioritaetskarte({ kategorie, titel, begruendung, zusatz, frist,
   foto, hauptaktion, nebenaktion, verweise, stapel, wechselSchluessel }: PrioritaetskarteProps) {
   const plate = foto ? <Image className={styles.photo} src={foto.src} alt={foto.alt} width={192} height={126} unoptimized /> : null;
   return <div className={styles.deck} data-stack={stapel || undefined}>
-    <article className={styles.priority} key={wechselSchluessel} data-next={wechselSchluessel !== undefined || undefined} data-pigment={pigment} data-photo={Boolean(foto) || undefined}>
+    <article aria-label={kategorie} className={styles.priority} key={wechselSchluessel} data-next={wechselSchluessel !== undefined || undefined} data-pigment={pigment} data-photo={Boolean(foto) || undefined}>
       <header className={styles.priorityHeader}>
         <strong>{symbol}{kategorie}</strong>
         {frist && <span className={styles.deadline}>{frist}</span>}
@@ -36,7 +36,7 @@ export function Prioritaetskarte({ kategorie, titel, begruendung, zusatz, frist,
       <h2 className={styles.priorityTitle}>{titel}</h2>
       <div className={styles.reason}><strong>{begruendung}</strong>{zusatz && <p>{zusatz}</p>}</div>
       {foto && <figure className={styles.plate}>
-        {foto.onOpen ? <button type="button" className={styles.photoButton} onClick={foto.onOpen} aria-label={foto.alt}>{plate}</button> : plate}
+        {foto.onOpen ? <button type="button" className={styles.photoButton} onClick={event=>foto.onOpen?.(event.currentTarget)} aria-label={foto.alt}>{plate}</button> : plate}
         {foto.hinweis && <figcaption>{foto.hinweis}</figcaption>}
       </figure>}
       <div className={styles.actions}>{hauptaktion}{nebenaktion}</div>
@@ -49,20 +49,28 @@ export interface KennzahlProps {
   titel: string;
   wert: string;
   einordnung?: string;
+  detail?: string;
   folge?: string;
   risiko?: string;
   icon?: ReactNode;
   pigment: 'tag' | 'kunden' | 'rechnung' | 'risiko';
-  onOpen: () => void;
+  onOpen: (opener: HTMLButtonElement) => void;
+  onFolge?: (opener: HTMLButtonElement) => void;
 }
 
-export function Kennzahl({ titel, wert, einordnung, folge, risiko, icon, pigment, onOpen }: KennzahlProps) {
-  return <button type="button" className={styles.metric} data-pigment={pigment} onClick={onOpen}>
-    <span className={styles.metricTitle}>{icon}{titel}</span>
-    <strong className={styles.metricValue}>{wert}</strong>
-    {einordnung && <span className={styles.metricDetail}>{einordnung}</span>}
-    {(folge || risiko) && <span className={styles.metricFoot}>{risiko && <strong>{risiko}</strong>}{folge}</span>}
-  </button>;
+export function Kennzahl({ titel, wert, einordnung, detail, folge, risiko, icon, pigment, onOpen, onFolge }: KennzahlProps) {
+  const foot = <>{risiko && <strong>{risiko}</strong>}{folge}</>;
+  return <article className={styles.metric} data-pigment={pigment} aria-label={titel}>
+    <button type="button" className={styles.metricBody} onClick={event => onOpen(event.currentTarget)}>
+      <span className={styles.metricTitle}>{icon}{titel}</span>
+      <strong className={styles.metricValue}>{wert}</strong>
+      {einordnung && <span className={styles.metricDetail}>{einordnung}</span>}
+      {detail && <small className={styles.metricDetail}>{detail}</small>}
+      {(folge || risiko) && !onFolge && <span className={styles.metricFoot}>{foot}</span>}
+    </button>
+    {(folge || risiko) && onFolge && <button type="button" className={styles.metricFoot}
+      onClick={event => onFolge(event.currentTarget)}>{foot}</button>}
+  </article>;
 }
 
 export interface TagescockpitProps {
@@ -77,7 +85,7 @@ export interface TagescockpitProps {
 
 export function Tagescockpit({ kopf, prioritaet, kalender, kennzahlen, notizen, ergebnis, warteschlange }: TagescockpitProps) {
   return <div className={styles.cockpit}>
-    <div className={styles.top}>{kopf}</div>
+    {kopf && <div className={styles.top}>{kopf}</div>}
     <div className={styles.lead}>{prioritaet}</div>
     <div className={styles.planning}>{kalender}</div>
     <div className={styles.metrics}>{kennzahlen}</div>

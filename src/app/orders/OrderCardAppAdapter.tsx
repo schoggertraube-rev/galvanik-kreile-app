@@ -21,10 +21,11 @@ import {
 } from "@/app/actions/invoices.actions";
 import { recordGoodsOutAction } from "@/app/actions/goodsOut.actions";
 import type { ShipmentGroupInput } from "@/lib/domain/shipmentGroupContract";
-import { DELIVERY_NOTE_COPY, MANUAL_SHIPPING_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
+import { DELIVERY_NOTE_COPY, MANUAL_SHIPPING_COPY, PICKUP_APPOINTMENT_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
 import { generateDeliveryNote, generateOrderLabel } from "@/app/actions/pdf.actions";
 import { getActiveCatalogAction } from "@/app/actions/catalog.actions";
 import {
+  setOrderPickupAppointmentAction,
   assignOrderTaskAction,
   changeOrderContentAction,
   changeOrderPromisedDueDateAction,
@@ -70,6 +71,7 @@ import {
   OrderCardView,
   InvoiceSourceCorrectionDialog,
   OrderStationAttachmentPanel,
+  PickupAppointmentForm,
   type OrderCardActionFeedback,
   type OrderCardActionPorts,
   type OrderCardGoodsOutAgreement,
@@ -77,9 +79,11 @@ import {
   type OrderCardModel,
   type OrderCardPaymentContext,
   type OrderCardState,
+  type PickupValues,
 } from "@/modules/orders/public";
 
 type Snapshot = {
+  pickup?:{eventId:string}&PickupValues|null;
   card: LiveOrderCard;
   master: ExtraWorkMasterData | null;
   payment: OrderPaymentState | null;
@@ -335,12 +339,14 @@ export function OrderCardAppAdapter({
   onClose,
   fallbackHref,
   initialFocus,
+  initialItemId,
 }: {
   orderId: string;
   onOpenCustomer?: (id: string) => void;
   onClose?: () => void;
   fallbackHref?: "/orders";
   initialFocus?:'photos'|'surface';
+  initialItemId?:string;
 }) {
   const router = useRouter();
   const storeCustomer = useOverlayStore((s) => s.openCustomer);
@@ -501,6 +507,7 @@ export function OrderCardAppAdapter({
           return null;
         }
         const next = {
+          pickup: result.data.pickupAppointment?.code==="OK"?result.data.pickupAppointment.appointment:undefined,
           card,
           master: masterResult.code === "OK" ? masterResult.data : null,
           payment: paymentResult.code === "OK" ? paymentResult.data : null,
@@ -847,7 +854,9 @@ export function OrderCardAppAdapter({
       })();
     };
     try {
-      await openOrderPdfWindow(target, "Laufzettel", () => generateOrderLabel(orderId));
+      const position = snapshot.card.items.find(item => item.id === initialItemId);
+      await openOrderPdfWindow(target, "Laufzettel", () =>
+        position ? generateOrderLabel(orderId, position.id) : generateOrderLabel(orderId));
       target.addEventListener("afterprint", onAfterPrint, { once: true });
       target.print();
     } catch (error) {
@@ -863,7 +872,7 @@ export function OrderCardAppAdapter({
         message: `Laufzettel nicht erzeugt · Erneut. Fehlercode: ${error instanceof Error ? error.message : "LABEL_PRINT_FAILED"}.`,
       });
     }
-  }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
+  }, [fail, load, orderId, initialItemId, snapshot, success, requestId, submit, forgetRequest]);
   const onPrintDeliveryNote = useCallback(async () => {
     if (deliveryNoteInFlight.current) return;
 
@@ -1536,8 +1545,25 @@ export function OrderCardAppAdapter({
       standVom={savedRead?.serverReadAt}
       deviceInvoiceId={mayReadPrices ? state.device?.invoiceId : undefined}
       initialPhotosOpen={initialFocus==='photos'}
+      initialItemId={initialItemId}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
       photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
+      pickupPanel={snapshot?.card.id===orderId && snapshot.card.freeze && snapshot.card.station==='fertig' &&
+        snapshot.card.handoverMode==='pickup' && snapshot.pickup!==undefined && hasArea('auftraege') && !showingDevice
+        ? <PickupAppointmentForm key={orderId+':'+(snapshot.pickup?.eventId??'new')} current={snapshot.pickup} save={async values=>{
+          const previousEventId=snapshot.pickup?.eventId??null;
+          const expectedVersion=snapshot.card.version;
+          const key=['pickup',expectedVersion,previousEventId,values.date,values.startsAt,values.channel].join('/');
+          const {clientEventId}=requestId(key,expectedVersion);
+          const result=await submit(()=>setOrderPickupAppointmentAction({orderId,expectedVersion,previousEventId,clientEventId,...values}),{requestKeys:[key]});
+          if(!result)return;
+          if(result.code!=='OK'){await fail(result,{requestKey:key});return;}
+          const fresh=await load(true);
+          if(fresh?.pickup?.eventId===result.receipt.eventId){
+            forgetRequest(key,clientEventId);
+            window.dispatchEvent(new Event('kreile-sync-orders'));
+          }else setFeedback({kind:'error',message:PICKUP_APPOINTMENT_COPY.confirmFailed});
+        }}/> : null}
       complaintsPanel={state.kind==='data'&&!showingDevice?<ComplaintPanel filter={{orderId:state.card.id}} read={getComplaints}/>:null}
       state={state}
       actions={actions}

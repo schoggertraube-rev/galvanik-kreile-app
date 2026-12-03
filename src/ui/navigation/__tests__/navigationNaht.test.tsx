@@ -48,7 +48,7 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
    });
   }
  }
- it('stellt den Eingang in die Mitte und ruft die vorhandenen Aktionen auf',()=>{
+ it('zeigt Planung vor Eingang und ruft beide bestehenden Aktionen auf',()=>{
   const onNav=vi.fn(), onNeuerEingang=vi.fn(), onPlanung=vi.fn();
   render(<AppShell geraet="handy" variante="buero" aktiv="tag" kuerzel="GK"
     suche={null} plus={null} onNav={onNav} onStart={()=>{}} onKonto={()=>{}}
@@ -56,9 +56,10 @@ describe('Nähte-b: neues Menü mit den bestehenden Zielen',()=>{
   const nav=within(screen.getByRole('navigation',{name:'Hauptnavigation'}));
   const targets=nav.getAllByRole('button');
   expect(targets).toHaveLength(5);
-  expect(targets[2]).toHaveAccessibleName('Eingang');
+  expect(targets[2]).toHaveAccessibleName('Planung');
+  expect(targets[3]).toHaveAccessibleName('Eingang');
   expect(nav.getByRole('button',{name:'Dein Tag'})).toHaveAttribute('aria-current','page');
-  fireEvent.click(targets[2]);
+  fireEvent.click(targets[3]);
   fireEvent.click(nav.getByRole('button',{name:'Planung'}));
   const mehr=nav.getByRole('button',{name:'Mehr'});
   fireEvent.click(mehr);

@@ -169,7 +169,9 @@ export function OrderCardView({
   documentsPanel,
   photoPanel,
   initialPhotosOpen=false,
+  initialItemId,
   initialSurfaceAssignmentOpen=false,
+  pickupPanel,
   complaintsPanel,
   agreementMessage,
   standVom,
@@ -184,7 +186,9 @@ export function OrderCardView({
   documentsPanel?: ReactNode;
   photoPanel?:ReactNode;
   initialPhotosOpen?:boolean;
+  initialItemId?:string;
   initialSurfaceAssignmentOpen?:boolean;
+  pickupPanel?: ReactNode;
   complaintsPanel?: ReactNode;
   agreementMessage?: string | null;
   standVom?: string;
@@ -195,6 +199,8 @@ export function OrderCardView({
 }) {
   const device = useSyncExternalStore(subscribeDevice, readDevice, () => "desktop" as const);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const initialItemRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{initialItemRef.current?.focus();},[initialItemId, state.kind]);
   const [photosOpen,setPhotosOpen]=useState(initialPhotosOpen);
   const [paymentMethod, setPaymentMethod] = useState<"" | "bar" | "ueberweisung" | "karte">("");
   const [dueOpen, setDueOpen] = useState(false);
@@ -352,10 +358,11 @@ export function OrderCardView({
       {responsibilityFeedback?<Hinweis ton={actions.feedback.kind==='success'?'ok':'warn'}><span role={actions.feedback.kind==='error'||actions.feedback.kind==='conflict'?'alert':'status'}>{actions.feedback.message}</span>{(actions.feedback.kind==='error'||actions.feedback.kind==='conflict')&&actions.feedback.code==='VALIDATION_ERROR'?<Button text={ACTOR_COPY.reload} onClick={()=>void actions.onReload()}/>:null}</Hinweis>:null}
     </section></KartenBlock>:null}
     <OrderHandoverPanel card={card}/>
+    {pickupPanel}
     {complaintsPanel}
     {next ? <KartenBlock><NaechsteAktion titel={next.title} aktionen={<Button art={actions.freeze.visible ? "erledigen" : "primaer"} icon={next.icon} text={next.text} disabled={serverBusy||!next.enabled} aria-busy={commandBusy} onClick={next.onClick} />} /></KartenBlock> : null}
     <KartenBlock label="Teile" rechts={<Button art="leise" icon="plus" text="Teil hinzufügen" aria-busy={commandBusy} disabled={!contentEnabled || card.items.length >= 20} onClick={() => contentEnabled ? setItemOpen("new") : unavailable(actions.content?.reason)} />}>
-      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} fotoBusy={serverBusy} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
+      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} focusRef={item.id===initialItemId?initialItemRef:undefined} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} fotoBusy={serverBusy} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
         {actions.itemStatus && (actions.itemStatus.visible || item.finished) && <Button
           art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? undefined : "fertig"}
           label={`Teil ${item.finished ? "wieder öffnen" : "fertig melden"}`} aria-busy={commandBusy}
