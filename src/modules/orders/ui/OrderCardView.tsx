@@ -437,7 +437,8 @@ export function OrderCardView({
     onOpenPhotos={photoPanel?()=>setPhotosOpen(true):undefined}
     onOpenDocuments={actions.label.visible&&actions.label.enabled?()=>void actions.onPrintLabel():undefined}
     onOpenQuote={templateTools?.quote?()=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'kv',arg:templateTools.quote!.id}})):undefined}
-    readRecord={readRecord} onBookWorkTime={onBookWorkTime} onSaveExtraWork={onSaveExtraWork}/></KartenBlock>
+    readRecord={readRecord} onBookWorkTime={onBookWorkTime} onSaveExtraWork={onSaveExtraWork}
+    onRequestExtraWork={actions.onOpenStatusMail}/></KartenBlock>
     {device === "desktop" && quickActions.length ? <KartenBlock><Schnellaktionen aktionen={quickActions} als="raster" /></KartenBlock> : null}<div id={tabTargets.history}><KartenBlock label={ORDER_CARD_TEMPLATE_COPY.tabs.history}><Verlauf eintraege={history} /></KartenBlock></div></>;
   const footer = device === "desktop" ? <footer className="kr-kartenfuss"><Button text="Schließen" onClick={onClose} />{next ? <Button art="primaer" icon={next.icon} text={next.text} aria-busy={commandBusy} disabled={serverBusy||!next.enabled} onClick={next.onClick} /> : null}</footer> : quickActions.length ? <Schnellaktionen aktionen={quickActions} als="dock" /> : undefined;
 

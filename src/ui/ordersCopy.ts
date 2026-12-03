@@ -22,6 +22,7 @@ export const ORDER_CARD_TEMPLATE_COPY={
  extraWorkTitle:'Mehrarbeit',extraWorkCurrent:'Mehrarbeit bisher',quoteMargin:'Spielraum',quoteStop:'Stopp',
  extraWorkFor:(customer:string,title:string,quote:string|null)=>`${customer} · ${title}${quote?` · KV ${quote}`:''}`,
  extraWorkActivity:'Tätigkeit',extraWorkPart:'Position',extraWorkSave:'Mehrarbeit buchen',extraWorkError:'Mehrarbeit konnte nicht gebucht werden.',
+ extraWorkRequest:(amount:string,customer:string)=>`Mehrarbeit über ${amount} bei ${customer} anfragen`,
  hourlyRateMissing:'Stundensatz fehlt.',
  noExtraWork:'Noch keine Mehrarbeit.',stepMinutes:(minutes:number)=>`je ${minutes} Min.`,materialBook:'Zusatzmaterial buchen',
  materialMissing:'Material nicht hinterlegt',extraWorkCount:(count:number)=>`${count} Mehrarbeit`,

@@ -58,6 +58,7 @@ export function OrderTemplateTools({
   readRecord,
   onBookWorkTime,
   onSaveExtraWork,
+  onRequestExtraWork,
 }: {
   model: OrderTemplateToolsModel | null;
   onOpenCustomer: () => void;
@@ -67,6 +68,7 @@ export function OrderTemplateTools({
   readRecord?: OrderRecordRead;
   onBookWorkTime?: OrderWorkTimeBook;
   onSaveExtraWork?: OrderExtraWorkSave;
+  onRequestExtraWork?: () => void;
 }) {
   const [open, setOpen] = useState<"work-time" | "extra-work" | "record" | null>(null);
   const [record, setRecord] = useState<{kind:"idle"|"loading"}|{kind:"data";data:OrderRecordModel}|{kind:"error"}>({kind:"idle"});
@@ -105,6 +107,7 @@ export function OrderTemplateTools({
     setExtraBusy(false);
     if(result.ok)setOpen(null);else setExtraError(result.message);
   };
+  const requestExtraWork=()=>{setOpen(null);onRequestExtraWork?.();};
   const openRecord=()=>{
     setOpen("record");
     if(!readRecord){setRecord({kind:"idle"});return;}
@@ -154,7 +157,7 @@ export function OrderTemplateTools({
       beschreibung={model?COPY.extraWorkFor(model.identity.customerName,model.identity.title,model.quote?formatEuro(model.quote.totalNetCents):null):undefined}
       ansicht="blatt" groesse="normal" schliessenText={COPY.close} oeffner={null} beschaeftigt={extraBusy}
       onSchliessen={()=>{if(!extraBusy)setOpen(null);}}
-      fuss={model?.extraWork&&onSaveExtraWork?<><Button text={COPY.materialBook} disabled/><Button art="primaer" icon="clock" text={COPY.extraWorkSave} disabled={extraBusy||!extraItem||!extraCatalog||extraMinutes<=0||model.extraWork.maxMinutes===null||extraMinutes>model.extraWork.maxMinutes} onClick={()=>void saveExtraWork()}/></>:undefined}>
+      fuss={model?.extraWork?<><Button text={COPY.materialBook} disabled/>{onSaveExtraWork?<Button art={model.extraWork.marginCents!==null&&model.extraWork.totalCents!==null&&model.extraWork.totalCents>model.extraWork.marginCents?"sekundaer":"primaer"} icon="clock" text={COPY.extraWorkSave} disabled={extraBusy||!extraItem||!extraCatalog||extraMinutes<=0||model.extraWork.maxMinutes===null||extraMinutes>model.extraWork.maxMinutes} onClick={()=>void saveExtraWork()}/>:null}{onRequestExtraWork&&model.extraWork.marginCents!==null&&model.extraWork.totalCents!==null&&model.extraWork.totalCents>model.extraWork.marginCents?<Button art="primaer" icon="mail" text={COPY.extraWorkRequest(formatEuro(model.extraWork.totalCents),model.identity.customerName)} onClick={requestExtraWork}/>:null}</>:undefined}>
       {model?.extraWork ? <div className={styles.extraDialog}>
         <div className={styles.extraSummary}><div><strong>{model.extraWork.totalCents==null?"—":formatEuro(model.extraWork.totalCents)}</strong><small>{COPY.extraWorkCurrent}</small></div><div><strong>{model.extraWork.marginCents==null?"—":formatEuro(model.extraWork.marginCents)}</strong><small>{COPY.quoteMargin}</small></div><div><strong>{model.extraWork.stopCents==null?"—":formatEuro(model.extraWork.stopCents)}</strong><small>{COPY.quoteStop}</small></div></div>
         {model.extraWork.hourlyRateCents===null?<Hinweis ton="warn">{COPY.hourlyRateMissing}</Hinweis>:null}

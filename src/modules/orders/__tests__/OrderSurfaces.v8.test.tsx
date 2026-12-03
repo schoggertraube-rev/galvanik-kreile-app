@@ -690,3 +690,15 @@ it('books extra work from the actual part and activity catalog',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Mehrarbeit buchen'}));
  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith({itemId:'item-1',catalogPositionId:'TEST-polieren',minutes:30}));
 });
+
+it('offers the existing customer request path when actual extra work exceeds the actual quote margin',()=>{
+ const request=vi.fn();
+ render(<OrderCardView state={{kind:'data',card}} actions={{...actions,onOpenStatusMail:request}} onOpenCustomer={vi.fn()} onClose={vi.fn()}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,
+     extraWork:{totalCents:8100,hourlyRateCents:7500,stepMinutes:15,maxMinutes:240,marginCents:6000,stopCents:18000,
+       items:[{id:'item-1',name:'Haltewinkel',lines:[]}],catalog:[{id:'TEST-polieren',name:'TEST Polieren',standardMinutes:30}]},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit/}));
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit über 81.*Muster GmbH anfragen/}));
+ expect(request).toHaveBeenCalledOnce();
+ expect(screen.queryByRole('dialog',{name:'Mehrarbeit'})).not.toBeInTheDocument();
+});
