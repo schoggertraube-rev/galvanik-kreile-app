@@ -109,8 +109,13 @@ try {
     await expect(page).toHaveURL(url => url.origin === app && url.pathname === protectedRoute);
     await expect(createIntake).toBeVisible();
   });
-  await step("Wareneingang anlegen", "Vorhandenes Formular mit Kundensuche", async () => {
+  await step("Wareneingang anlegen", "Eingangsdialog mit Notizfeld", async () => {
     await createIntake.click();
+    await expect(spec("rein.notiz")).toBeVisible();
+  });
+  await step("Auftrag ohne Vorlage erfassen", "Vorhandenes Formular mit Kundensuche", async () => {
+    await page.locator("summary").filter({ hasText: /^Ohne Vorlage$/ }).click();
+    await spec("rein.auftrag-erfassen").click();
     await expect(spec("eingang.kundensuche")).toBeVisible();
   });
   await step("TEST-Kunde wählen", "Kundentreffer wird in den Auftrag übernommen", async () => {
