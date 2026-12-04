@@ -328,7 +328,7 @@ export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;v
  return {groups:[...groups.values()].sort((a,b)=>a.rank-b.rank||(a.dueDate??'9999').localeCompare(b.dueDate??'9999')||(a.orderNumber??a.quoteNumber??a.key).localeCompare(b.orderNumber??b.quoteNumber??b.key)),missing};
 }
 
-export type TodayOrderScheduleRow={noticeSent?:boolean;orderId:string;version:number;read:U2Read;photo?:{receiptId:string;part:string;station:boolean};handoverMode?:'pickup'|'shipping'|null;pickupSchedule?:{code:'OK';date:string|null;startsAt?:string;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
+export type TodayOrderScheduleRow={noticeSent?:boolean;orderId:string;version:number;read:U2Read;photo?:import("@/lib/types/operationalOrder").OrderPartPhoto;handoverMode?:'pickup'|'shipping'|null;pickupSchedule?:{code:'OK';date:string|null;startsAt?:string;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
 /** Production-calendar slice of U3; finished/pickup dates are deliberately not
  * replaced by their former production date. Those need their own source. */
 export function projectOrderSchedule(source:{code:'OK'|'SOURCE_INCOMPLETE';rows:ReadonlyArray<TodayOrderScheduleRow>;missingOrderIds:readonly string[]},calendar:ReturnType<typeof readTodayCalendar>){

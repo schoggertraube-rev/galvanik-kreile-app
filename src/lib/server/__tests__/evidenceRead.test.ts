@@ -1,3 +1,4 @@
+import {orderPartPhotos} from "@/lib/domain/evidenceVisibility";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,6 +19,16 @@ vi.mock("@/lib/server/privilegedDb", () => ({
 }));
 
 import { readEvidenceRecordsByTarget, readOrderEvidenceRecords } from "@/lib/server/evidenceRead";
+
+it("bindet Bilder aus dem Eingang an die berechtigte Position und den belegten Auftrag",()=>{
+  const part={id:"TEST-position",name:"TEST Teil"};
+  const file={id:"TEST-original",orderId:"TEST-auftrag",itemId:part.id,mime:"image/jpeg"};
+  const files=[file,{...file,id:"TEST-fremd",orderId:"TEST-anderer-auftrag"},{...file,id:"TEST-andere-position",itemId:"TEST-andere-position"},{...file,id:"TEST-pdf",mime:"application/pdf"}];
+  expect(orderPartPhotos({permissions:["perm_op_photos"]},file.orderId,[part],[],files)).toEqual([
+    {receiptId:file.id,part:part.name,station:false,itemId:part.id,intakeOrderId:file.orderId}
+  ]);
+  expect(orderPartPhotos({permissions:[]},file.orderId,[part],[],files)).toEqual([]);
+});
 
 const TENANT = KREILE_TENANT_SLUG;
 const ORDER = "order-a";

@@ -566,7 +566,7 @@ export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<
 
 async function readLiveOrderCardForPage(
   input: { orderId: string },
-): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>> }>> {
+): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>> }>> {
   noStore();
   try {
     const authorization = await resolveOrderCardAuthorization();
@@ -638,6 +638,7 @@ async function readLiveOrderCardForPage(
           { shipping:handoverConsequences, payment, shipment:manualShipping }),
         card: { ...card.data, terminAnzeige, ...(actors.code === "OK" ? { actors:actors.actors } : { actorReadError:actors.message }) },
         evidence: evidence.data,
+        partPhotos: (await import("@/lib/domain/evidenceVisibility")).orderPartPhotos(authorization.data, input.orderId, card.data.items, evidence.data, evidence.intakePhotoFiles),
         intakePhotoParts: evidence.intakePhotoParts,
         customerInformed, printQueue, pickupAppointment,
         ...(manualShipping ? { manualShipping } : {}),

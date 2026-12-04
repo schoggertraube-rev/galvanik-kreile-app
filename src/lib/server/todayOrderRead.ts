@@ -12,6 +12,7 @@ import {canTransportInvoiceDocument} from '@/lib/auth/authorizationContract';
 import {maskTodayOrderCard} from './orderCardRead';
 import {maskOrderPaymentCredit} from './paymentSummaryRead';
 import {readV45OrderRule,v45OrderReleaseFacts} from './v45OrderRead';
+import {findOrderPartPhoto} from '@/lib/domain/evidenceVisibility';
 
 type ShippingRead=(tx:PrivilegedTenantTransaction,tenantId:string)=>Promise<ShippingSettings|null>;
 /** Only the authorized App/approved projector composition binds module readers. */
@@ -36,13 +37,7 @@ export function projectTodayOrderSources(auth:AuthorizationSnapshot,sources:Awai
    const release=raw.informed?{orderId:card.id,value:raw.informed}:undefined;
    const nextActionRule=readV45OrderRule(auth,card,release,
     {orderId:card.id,records:raw.records,intakePhotoParts:raw.intakePhotoParts},{shipping,payment,shipment:raw.shipment});
-   const images=auth.permissions.includes('perm_op_photos') ? raw.records.filter(record =>
-     (record.source==='ORDER_STATION_ATTACHMENT' || record.source==='ORDER_INTAKE_ATTACHMENT')
-     && record.original.state==='VERIFIED' && ['image/jpeg','image/png','image/webp'].includes(record.original.mimeType??'')
-     && record.targets.some(target=>target.targetType==='ORDER' && target.targetId===orderId)) : [];
-   const part=card.items.find(item=>images.some(image=>image.targets.some(target=>target.targetType==='ORDER_ITEM' && target.targetId===item.id)));
-   const image=part && images.find(image=>image.targets.some(target=>target.targetType==='ORDER_ITEM' && target.targetId===part.id));
-   const photo=image && part ? {receiptId:image.sourceId,part:part.name,station:image.source==='ORDER_STATION_ATTACHMENT'} : undefined;
+   const photo=findOrderPartPhoto(auth,orderId,card.items,raw.records,raw.intakePhotoFiles);
    const noticeSent=v45OrderReleaseFacts(card,release).noticeSent;
    return {orderId,result:{code:'OK' as const,data:{card,handoverConsequences:shipping,pickupAppointment:raw.appointment,nextActionRule,
      ...(photo?{photo}:{}),...(typeof noticeSent==='boolean'?{noticeSent}:{})}}};
@@ -81,7 +76,7 @@ export async function readTodayOrderSources(auth:AuthorizationSnapshot|TodayOrde
      card.station==='fertig'&&card.handoverMode==='pickup'?withPageReadPhase('action.appointment',()=>readOrderPickupAppointment(auth,card.id)):Promise.resolve(undefined),
     ]);
     if(informed?.code==='OK'&&informed.orderVersion!==card.version)return {orderId,result:{code:'UNAVAILABLE' as const,message:'Der Auftrag wurde während des Lesens geändert. Lade die Auftragskarte erneut.'}};
-    return {orderId,result:{code:'OK' as const,data:{card,records:proof.data,intakePhotoParts:proof.intakePhotoParts,shipping,informed,payment,shipment,appointment}}};
+    return {orderId,result:{code:'OK' as const,data:{card,records:proof.data,intakePhotoParts:proof.intakePhotoParts,intakePhotoFiles:proof.intakePhotoFiles,shipping,informed,payment,shipment,appointment}}};
    }catch(error){console.error('[TODAY_ORDER_RULE_SOURCE_FAILED]',{orderId,name:error instanceof Error?error.name:'UnknownError'});return {orderId,result:{code:'UNAVAILABLE' as const,message:'Auftragskarte konnte nicht sicher geladen werden.'}};}
   }));
   return rows;

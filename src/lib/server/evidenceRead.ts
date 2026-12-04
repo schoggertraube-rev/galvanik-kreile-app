@@ -43,7 +43,7 @@ export type EvidenceReadRecord = {
 };
 
 export type EvidenceReadResult<T> =
-  | { code: "OK"; data: T; intakePhotoParts?: readonly string[] | null }
+  | { code: "OK"; data: T; intakePhotoParts?: readonly string[] | null; intakePhotoFiles?: readonly {id:string;orderId:string;itemId:string;mime:string}[] }
   | { code: "FORBIDDEN"; message: string }
   | { code: "VALIDATION_ERROR"; message: string }
   | { code: "UNAVAILABLE"; message: string };
@@ -288,9 +288,12 @@ export async function readOrderEvidenceBatch(authorization:Pick<AuthorizationSna
   });
   for(const id of orderIds){
    try{
-    const parts=intake===null?null:[...new Set(intake.filter(file=>file.orderId===id).map(file=>file.itemId))];
+    const linked=intake?.filter(file=>file.orderId===id);
+    const parts=linked ? [...new Set(linked.map(file=>file.itemId))] : null;
+    const files=authorization.permissions.includes("perm_op_photos") ? linked?.filter(file=>["image/jpeg","image/png","image/webp"].includes(file.mime))
+      .map(({id,orderId,itemId,mime})=>({id,orderId,itemId,mime})) : undefined;
     result.set(id,{code:'OK',data:rows.filter(row=>row.order_target===id).map(row=>mapRecord(row,authorization,{targetType:'ORDER',targetId:id})),
-     ...(parts===null||parts.length?{intakePhotoParts:parts}:{})});
+     ...(parts===null||parts.length?{intakePhotoParts:parts}:{}),...(files?.length?{intakePhotoFiles:files}:{})});
    }
    catch{result.set(id,{code:'UNAVAILABLE',message:EVIDENCE_READ_COPY.unavailable});}
   }

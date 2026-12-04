@@ -1,7 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import {useEffect,useState} from 'react';
+import {useState} from 'react';
+import {useOrderPartPhoto} from '@/components/attachments/useOrderPartPhoto';
 import type {TodayOrderScheduleRow} from '@/lib/today/todayDashboardPolicy';
 import {TODAY_MODEL_COPY} from '@/ui/situationCatalog';
 import {GlasDialog} from '@/ui/kr/design-final/GlasDialog';
@@ -19,33 +20,11 @@ export function OfficePriorityCard({original,orderId,orderNumber,customerName,on
   onOpenOrder?:(orderId:string)=>void;
   onAddPhoto?:(orderId:string)=>void;
 }) {
-  const [image,setImage]=useState<{receiptId:string;url:string}|null>(null);
+  const src=useOrderPartPhoto(original);
   const [opener,setOpener]=useState<HTMLButtonElement|null>(null);
   const [expanded,setExpanded]=useState(false);
-  const receiptId=original?.receiptId, station=original?.station;
-  useEffect(()=>{
-    if(!receiptId)return;
-    let current=true;
-    async function load() {
-      const actions=await import('@/app/warendurchlauf/actions');
-      if(!current || !receiptId)return;
-      const read=station?actions.getGalvanikHandoffAttachmentOriginalAction:actions.getOrderIntakeAttachmentOriginalAction;
-      const result=await read({receiptId});
-      if(!current || result.code!=='OK')return;
-      const base=process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const url=new URL(result.data.downloadUrl);
-      const prefix=station?'order-station-evidence':'order-intake-evidence';
-      if(base && url.origin===new URL(base).origin && !url.username && !url.password &&
-        url.pathname.startsWith('/storage/v1/object/sign/item-photos/'+prefix+'/v1/') && url.searchParams.get('token')){
-        setImage({receiptId,url:url.href});
-      }
-    }
-    void load().catch(()=>{/* The order and its action remain usable without a photo. */});
-    return ()=>{current=false;};
-  },[receiptId,station]);
-
-  const photo=original && original.receiptId===image?.receiptId ? {
-    src:image.url,alt:original.part,hinweis:[TODAY_MODEL_COPY.photo,orderNumber].filter(Boolean).join(' · '),
+  const photo=original && src ? {
+    src,alt:original.part,hinweis:[TODAY_MODEL_COPY.photo,orderNumber].filter(Boolean).join(' · '),
     onOpen:(button:HTMLButtonElement)=>{setOpener(button);setExpanded(true);},
   }:undefined;
   const title=[customerName,original?.part].filter(Boolean).join(' · ');

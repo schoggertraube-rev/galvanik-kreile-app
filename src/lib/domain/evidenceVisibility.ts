@@ -43,3 +43,29 @@ export function mapEvidenceVisibility(row: EvidenceVisibilityRow): EvidenceVisib
   return {customerVisible:row.customer_visible,version:row.visibility_version,
     eventId:row.visibility_event_id,actorId:row.visibility_actor_id,occurredAt:at?.toISOString() ?? null};
 }
+
+/** Tag, Werkstatt und Auftragskarte verwenden dieselben belegten Positionsfotos. */
+export function orderPartPhotos(
+  auth: Pick<import("@/lib/server/authorization").AuthorizationSnapshot, "permissions">,
+  orderId: string,
+  parts: readonly { id: string; name: string }[],
+  records: readonly import("@/lib/server/evidenceRead").EvidenceReadRecord[],
+  intakeFiles:readonly {id:string;orderId:string;itemId:string;mime:string}[] = [],
+): Array<import("@/lib/types/operationalOrder").OrderPartPhoto & { itemId: string }> {
+  if (!auth.permissions.includes("perm_op_photos")) return [];
+  const images = records.filter(record =>
+    (record.source === "ORDER_STATION_ATTACHMENT" || record.source === "ORDER_INTAKE_ATTACHMENT") &&
+    record.original.state === "VERIFIED" && ["image/jpeg", "image/png", "image/webp"].includes(record.original.mimeType ?? "") &&
+    record.targets.some(target => target.targetType === "ORDER" && target.targetId === orderId));
+  return parts.flatMap(part => [
+    ...images.filter(record=>record.targets.some(target=>target.targetType==="ORDER_ITEM" && target.targetId===part.id))
+      .map(record=>({itemId:part.id,receiptId:record.sourceId,part:part.name,station:record.source==="ORDER_STATION_ATTACHMENT"})),
+    ...intakeFiles.filter(file=>file.orderId===orderId && file.itemId===part.id && ["image/jpeg","image/png","image/webp"].includes(file.mime))
+      .map(file=>({itemId:part.id,receiptId:file.id,part:part.name,station:false,intakeOrderId:orderId})),
+  ]);
+}
+
+export function findOrderPartPhoto(...args: Parameters<typeof orderPartPhotos>): import("@/lib/types/operationalOrder").OrderPartPhoto | undefined {
+  const photo = orderPartPhotos(...args)[0];
+  if (photo) return { receiptId: photo.receiptId, part: photo.part, station: photo.station, ...(photo.intakeOrderId?{intakeOrderId:photo.intakeOrderId}:{}) };
+}
