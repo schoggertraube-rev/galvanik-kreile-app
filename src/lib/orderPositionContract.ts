@@ -15,6 +15,19 @@ export const ORDER_POSITION_SURFACES = [
   { key: "offen", label: "noch zu klären" },
 ] as const;
 
+export const ZINK_LAUFAUSFUEHRUNGEN = {
+  blau_passiviert: { key: "zink_blau", label: "Zink-blau" },
+  gelb_passiviert: { key: "zink_gelb", label: "Zink-gelb" },
+} as const;
+
+export type BadlaufOberflaeche = Exclude<OrderPositionSurface, "offen">
+  | typeof ZINK_LAUFAUSFUEHRUNGEN[keyof typeof ZINK_LAUFAUSFUEHRUNGEN]["key"];
+
+export function badlaufOberflaechenbezeichnung(oberflaeche: BadlaufOberflaeche) {
+  return Object.values(ZINK_LAUFAUSFUEHRUNGEN).find(ausfuehrung => ausfuehrung.key === oberflaeche)?.label
+    ?? orderPositionSurfaceLabel(oberflaeche);
+}
+
 export type OrderPositionUnit = typeof ORDER_POSITION_UNITS[number]["key"];
 export type OrderPositionSurface = typeof ORDER_POSITION_SURFACES[number]["key"];
 /** Shared legacy vocabulary for writes, labels and the future HC9 reader.

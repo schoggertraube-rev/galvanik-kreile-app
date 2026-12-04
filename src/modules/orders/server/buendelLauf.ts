@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { hasAuthorizationArea } from "@/lib/auth/authorizationContract";
-import { ORDER_POSITION_SURFACES, orderPositionSurfaceLabel, type OrderPositionSurface } from "@/lib/orderPositionContract";
+import { ORDER_POSITION_SURFACES, ZINK_LAUFAUSFUEHRUNGEN, badlaufOberflaechenbezeichnung, type BadlaufOberflaeche } from "@/lib/orderPositionContract";
 import type { AuthorizationSnapshot } from "@/lib/server/authorization";
 import type { setOrderItemFinishedInTransaction } from "@/lib/server/commands/orderContentCommand";
 import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
@@ -12,7 +12,14 @@ import { ORDER_BUENDEL_LAUF_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
 import { WORK_TIME_COPY } from "@/ui/werkstattCopy";
 import { fertigtermin } from "../domain/termin";
 
-type LaufOberflaeche = Exclude<OrderPositionSurface, "offen">;
+type LaufOberflaeche = BadlaufOberflaeche;
+const verfahren = sql`private.order_position_surface_read_key(teil.surface_requested)`;
+const laufVerfahren = sql`CASE WHEN ${verfahren} = 'verzinken' THEN
+  CASE teil.execution_requested
+    WHEN 'blau_passiviert' THEN ${ZINK_LAUFAUSFUEHRUNGEN.blau_passiviert.key}
+    WHEN 'gelb_passiviert' THEN ${ZINK_LAUFAUSFUEHRUNGEN.gelb_passiviert.key}
+    ELSE 'verzinken'
+  END ELSE ${verfahren} END`;
 type LaufTeil = { itemId: string; auftragId: string; version: number; auftragsmenge: string };
 type LaufVorschlagszeile = Parameters<typeof fertigtermin>[0] & {
   oberflaeche: LaufOberflaeche;
@@ -32,7 +39,7 @@ const START = "ORDER_BUNDLE_RUN_STARTED_V1";
 const ENDE = "ORDER_BUNDLE_RUN_COMPLETED_V1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-type Lauf = { laufId: string; oberflaeche: LaufOberflaeche; itemIds: string[] };
+type Lauf = { laufId: string; oberflaeche: LaufOberflaeche; itemIds: string[]; ausfuehrungBeruecksichtigt?: true };
 type LaufAuslass = {
   auftragId: string;
   auftragsnummer: string;
@@ -59,12 +66,15 @@ function offeneLaeufe(tenantId: string) {
       )`;
 }
 
-export async function leseOffeneLaeufe(tx: PrivilegedTenantTransaction, tenantId: string) {
-  return tx.execute<Lauf>(sql`
+export async function leseOffeneLaeufe(tx: PrivilegedTenantTransaction, tenantId: string): Promise<Lauf[]> {
+  const laeufe = await tx.execute<Lauf>(sql`
     SELECT daten->>'laufId' AS "laufId", daten->>'oberflaeche' AS oberflaeche,
-      ARRAY(SELECT jsonb_array_elements_text(daten->'itemIds')) AS "itemIds"
+      ARRAY(SELECT jsonb_array_elements_text(daten->'itemIds')) AS "itemIds",
+      (daten->>'ausfuehrungBeruecksichtigt')::boolean AS "ausfuehrungBeruecksichtigt"
     FROM (${offeneLaeufe(tenantId)}) offen ORDER BY "laufId"
   `);
+  return laeufe.map(({ ausfuehrungBeruecksichtigt, ...lauf }) => ausfuehrungBeruecksichtigt
+    ? { ...lauf, ausfuehrungBeruecksichtigt } : lauf);
 }
 
 async function leseOffenenLauf(tx: PrivilegedTenantTransaction, tenantId: string, laufId: string) {
@@ -84,7 +94,7 @@ export async function schlageLaeufeVor(
       SELECT teil.id, teil.quantity, auftrag.id AS auftrag_id,
         auftrag.due_date::date::text AS "dueDate", auftrag.handover_mode AS "handoverMode",
         auftrag.station = 'angenommen' AS "uebergabeFehlt",
-        private.order_position_surface_read_key(teil.surface_requested) AS oberflaeche
+        ${laufVerfahren} AS oberflaeche
       FROM public.items teil
       JOIN public.orders auftrag ON auftrag.tenant_id = teil.tenant_id AND auftrag.id = teil.order_id
       WHERE teil.tenant_id = ${tenantId} AND ${bearbeitbareLaufteile} AND auftrag.station IN ('angenommen', 'galvanik')
@@ -147,15 +157,16 @@ export async function leseBuendelLaufTeile(
   itemIds: readonly string[],
   oberflaeche: LaufOberflaeche,
   sperren = false,
-  option?: { nurOffene: true },
+  option?: { nurOffene: true; historischeAuswahl?: boolean },
 ) {
-  const auswahl = await leseLaufAuswahl(tx, tenantId, itemIds, oberflaeche, sperren);
+  const auswahl = await leseLaufAuswahl(tx, tenantId, itemIds, oberflaeche, sperren, option?.historischeAuswahl);
   if (!auswahl || (!option?.nurOffene && (auswahl.ausgelassen.length || auswahl.auftraege.length < 2))) return null;
   return auswahl;
 }
 
 async function leseLaufAuswahl(
-  tx: PrivilegedTenantTransaction, tenantId: string, itemIds: readonly string[], oberflaeche: LaufOberflaeche, sperren: boolean,
+  tx: PrivilegedTenantTransaction, tenantId: string, itemIds: readonly string[], oberflaeche: LaufOberflaeche,
+  sperren: boolean, historischeAuswahl = false,
 ) {
   if (!itemIds.length || new Set(itemIds).size !== itemIds.length) return null;
   const auswahl = sql.join(itemIds.map(id => sql`${id}::text`), sql`, `);
@@ -173,7 +184,7 @@ async function leseLaufAuswahl(
       FROM unnest(ARRAY[${auswahl}]) WITH ORDINALITY als_gespeichert(id, position)
       JOIN public.items teil ON teil.tenant_id = ${tenantId} AND teil.id = als_gespeichert.id
       JOIN public.orders auftrag ON auftrag.tenant_id = teil.tenant_id AND auftrag.id = teil.order_id
-      WHERE private.order_position_surface_read_key(teil.surface_requested) = ${oberflaeche}
+      WHERE ${historischeAuswahl && oberflaeche === "verzinken" ? verfahren : laufVerfahren} = ${oberflaeche}
       ${sperren ? sql`ORDER BY auftrag.id, teil.id FOR UPDATE OF auftrag, teil` : sql.empty()}
     )
     SELECT "itemId", "auftragId", version, auftragsnummer, grund,
@@ -247,7 +258,8 @@ export async function starteLauf(auth: AuthorizationSnapshot, input: StartEingab
   if (!input || !UUID.test(input.clientEventId) || !Array.isArray(input.itemIds)
     || !input.itemIds.length || input.itemIds.some(id => typeof id !== "string" || !UUID.test(id))
     || new Set(input.itemIds).size !== input.itemIds.length
-    || !ORDER_POSITION_SURFACES.some(surface => surface.key !== "offen" && surface.key === input.oberflaeche)) {
+    || ![...ORDER_POSITION_SURFACES, ...Object.values(ZINK_LAUFAUSFUEHRUNGEN)]
+      .some(surface => surface.key !== "offen" && surface.key === input.oberflaeche)) {
     return { code: "VALIDATION_ERROR" as const };
   }
   return withPrivilegedTenantTransaction(auth, async tx => {
@@ -268,8 +280,11 @@ export async function starteLauf(auth: AuthorizationSnapshot, input: StartEingab
     if (belegt.length) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.itemOccupied };
     const laufId = randomUUID();
     return schreibeLaufEreignis(tx, auth, {
-      id: laufId, typ: START, text: ORDER_BUENDEL_LAUF_COPY.started(orderPositionSurfaceLabel(oberflaeche)),
-      clientEventId, hash, quittung: { laufId, oberflaeche, itemIds: laufteile.itemIds },
+      id: laufId, typ: START, text: ORDER_BUENDEL_LAUF_COPY.started(badlaufOberflaechenbezeichnung(oberflaeche)),
+      clientEventId, hash, quittung: {
+        laufId, oberflaeche, itemIds: laufteile.itemIds,
+        ...(oberflaeche === "verzinken" ? { ausfuehrungBeruecksichtigt: true as const } : {}),
+      },
     });
   });
 }
@@ -307,10 +322,12 @@ export async function beendeLauf(auth: AuthorizationSnapshot, input: EndeEingabe
       const lauf = await leseOffenenLauf(tx, auth.tenantId, laufId);
       if (!lauf) return { code: "NOT_FOUND" as const, message: ORDER_BUENDEL_LAUF_COPY.runNotFound };
       const { oberflaeche, itemIds } = lauf;
-      const laufteile = await leseBuendelLaufTeile(tx, auth.tenantId, itemIds, oberflaeche, true, { nurOffene: true });
+      const laufteile = await leseBuendelLaufTeile(tx, auth.tenantId, itemIds, oberflaeche, true, {
+        nurOffene: true, historischeAuswahl: !lauf.ausfuehrungBeruecksichtigt,
+      });
       if (!laufteile) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.selectionUnavailable };
       const abschliessen = (quittung: LaufAbschluss) => schreibeLaufEreignis(tx, auth, {
-        id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.completed(orderPositionSurfaceLabel(oberflaeche)),
+        id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.completed(badlaufOberflaechenbezeichnung(oberflaeche)),
         clientEventId, hash, quittung,
       });
       if (!laufteile.teile.length) {
@@ -361,7 +378,7 @@ export async function brecheLaufAb(auth: AuthorizationSnapshot, input: { laufId:
     const lauf = await leseOffenenLauf(tx, auth.tenantId, laufId);
     if (!lauf) return { code: "NOT_FOUND" as const, message: ORDER_BUENDEL_LAUF_COPY.runNotFound };
     return schreibeLaufEreignis<LaufAbschluss>(tx, auth, {
-      id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.cancelled(orderPositionSurfaceLabel(lauf.oberflaeche)),
+      id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.cancelled(badlaufOberflaechenbezeichnung(lauf.oberflaeche)),
       clientEventId, hash, quittung: { laufId, abgebrochen: true, buchungsIds: [], fertigMeldenVorschlag: [] },
     });
   });

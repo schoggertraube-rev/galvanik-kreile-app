@@ -701,6 +701,27 @@ test("Bündel-Läufe schlagen ab zwei Aufträgen nur Teile der jeweiligen Oberfl
       termin: { fertigtermin: "2027-05-15", stufe: "im_plan" }, vorausgewaehlt: false },
     expect.objectContaining({ auftragId: dritter.orderId, uebergabeFehlt: true, vorausgewaehlt: false }),
   ]));
+
+  await sql`UPDATE public.items SET execution_requested = 'blau_passiviert'
+    WHERE tenant_id = ${mandant} AND id IN (${zinkteil}, ${zweitesZinkteil})`;
+  await sql`UPDATE public.items SET execution_requested = 'gelb_passiviert'
+    WHERE tenant_id = ${mandant} AND order_id = ${dritter.orderId}`;
+  const passivierungen = await withPrivilegedTenantTransaction({ tenantId: mandant }, tx =>
+    schlageLaeufeVor(tx, mandant, {
+      betriebsruhe: new Set(), versandpufferArbeitstage: 2, knappAbArbeitstagen: 2,
+    }, "2027-05-10"));
+  expect(passivierungen.filter(vorschlag => vorschlag.oberflaeche.startsWith("zink_"))).toEqual([
+    expect.objectContaining({
+      oberflaeche: "zink_blau",
+      teilezahl: "5",
+      auftraege: expect.arrayContaining([
+        expect.objectContaining({ itemIds: [zinkteil] }),
+        expect.objectContaining({ itemIds: [zweitesZinkteil] }),
+      ]),
+    }),
+  ]);
+  expect(await withPrivilegedTenantTransaction({ tenantId: mandant }, tx =>
+    leseBuendelLaufTeile(tx, mandant, [zinkteil, zweitesZinkteil], "verzinken"))).toBeNull();
 });
 
 test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitanteilen ab", async () => {
