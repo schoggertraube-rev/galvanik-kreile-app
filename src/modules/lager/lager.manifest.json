@@ -71,6 +71,7 @@
     "lager.inventur_abschliessen"
   ],
   "migrations": [
+    "20261202104807_s_lag_b3b_01_beleg.sql",
     "20261122153938_s_lag_p1_stammdaten.sql",
     "20261122153940_s_lag_p1_stammbefehle.sql",
     "20261122153942_s_lag_p1_ladezeit.sql",
@@ -169,7 +170,11 @@
     "public.bath_measurements",
     "public.inventory_counts",
     "public.inventory_lines",
-    "public.inventory_count_reasons"
+    "public.inventory_count_reasons",
+    "public.lager_belege",
+    "public.lager_wareneingaenge",
+    "public.lager_wareneingang_positionen",
+    "public.lager_wareneingang_belegzeilen"
   ],
   "events": {
     "emits": [

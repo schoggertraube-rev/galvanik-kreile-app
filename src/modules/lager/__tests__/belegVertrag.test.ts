@@ -63,6 +63,7 @@ describe("Dublettenschlüssel für Lagerbelege (U5)", () => {
     lieferantId: "TEST-L1",
     belegnummer: "LS 1",
     dokumentSha256: sha256("TEST Lagerbeleg"),
+    seiten: null,
   } as const;
 
   it("bildet für gleiche Lieferanten, Arten und normalisierte Nummern den gleichen Schlüssel", () => {
@@ -73,15 +74,25 @@ describe("Dublettenschlüssel für Lagerbelege (U5)", () => {
   });
 
   it("verwendet den Dokument-Hash solange Lieferant oder Nummer fehlen", () => {
-    const erwartet = sha256(`d|${beleg.dokumentSha256}`);
+    const erwartet = sha256(`d|${beleg.dokumentSha256}|0-0`);
     expect(belegSchluessel({ ...beleg, lieferantId: null })).toBe(erwartet);
     expect(belegSchluessel({ ...beleg, belegnummer: null })).toBe(erwartet);
     expect(belegSchluessel({ ...beleg, belegnummer: "  " })).toBe(erwartet);
   });
 
-  it("trennt offene Dublettenfragen und eigenständige Belege über den Eingangsbezug", () => {
-    const itemId = "00000000-0000-4000-8000-000000000001";
-    expect(belegSchluessel({ art: "frage_offen", itemId })).toBe(sha256(`f|${itemId}`));
-    expect(belegSchluessel({ art: "eigener_beleg", itemId })).toBe(sha256(`e|${itemId}`));
+  it("trennt zwei nummernlose Belege aus demselben PDF nach Seitenbereich", () => {
+    const ohneNummer = { ...beleg, belegnummer: null };
+    expect(belegSchluessel({ ...ohneNummer, seiten: { von: 1, bis: 1 } })).toBe(sha256(`d|${beleg.dokumentSha256}|1-1`));
+    expect(belegSchluessel({ ...ohneNummer, seiten: { von: 2, bis: 2 } })).toBe(sha256(`d|${beleg.dokumentSha256}|2-2`));
+  });
+
+  it.each([
+    ["frage_offen", "f"],
+    ["eigener_beleg", "e"],
+  ] as const)("trennt Fachbelege desselben Eingangs bei %s", (art, praefix) => {
+    const belegId = "00000000-0000-4000-8000-000000000001";
+    const zweiterBelegId = "00000000-0000-4000-8000-000000000002";
+    expect(belegSchluessel({ art, belegId })).toBe(sha256(`${praefix}|${belegId}`));
+    expect(belegSchluessel({ art, belegId: zweiterBelegId })).toBe(sha256(`${praefix}|${zweiterBelegId}`));
   });
 });

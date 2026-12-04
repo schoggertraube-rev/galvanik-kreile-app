@@ -121,22 +121,24 @@ export function kennungNormal(wert: string, art: Kennungsart = "lieferant"): str
 }
 
 type BelegSchluesselEingabe =
-  | Readonly<Pick<LagerBeleg, "lieferantId" | "belegart" | "belegnummer" | "dokumentSha256"> & { art: "beleg" }>
-  | Readonly<{ art: "frage_offen" | "eigener_beleg"; itemId: string }>;
+  | Readonly<Pick<LagerBeleg, "lieferantId" | "belegart" | "belegnummer" | "dokumentSha256" | "seiten"> & { art: "beleg" }>
+  | Readonly<{ art: "frage_offen" | "eigener_beleg"; belegId: string }>;
 
 export function belegSchluessel(eingabe: BelegSchluesselEingabe): string {
   const hash = createHash("sha256");
   switch (eingabe.art) {
     case "frage_offen":
-      return hash.update(`f|${eingabe.itemId}`).digest("hex");
+      return hash.update(`f|${eingabe.belegId}`).digest("hex");
     case "eigener_beleg":
-      return hash.update(`e|${eingabe.itemId}`).digest("hex");
+      return hash.update(`e|${eingabe.belegId}`).digest("hex");
     case "beleg": {
       const nummer = kennungNormal(eingabe.belegnummer ?? "");
       if (eingabe.lieferantId && nummer) {
         return hash.update(`n|${eingabe.lieferantId}|${eingabe.belegart}|${nummer}`).digest("hex");
       }
-      return hash.update(`d|${eingabe.dokumentSha256}`).digest("hex");
+      const von = eingabe.seiten?.von ?? 0;
+      const bis = eingabe.seiten?.bis ?? 0;
+      return hash.update(`d|${eingabe.dokumentSha256}|${von}-${bis}`).digest("hex");
     }
   }
 }
