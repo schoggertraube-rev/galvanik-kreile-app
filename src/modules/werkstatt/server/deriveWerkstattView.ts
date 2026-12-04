@@ -24,6 +24,7 @@ function toWorkshopOrderCard(order: WerkstattSurfaceOrder): WorkshopOrderCard {
     dueDate: order.dueDate,
     dueLabel: order.dueLabel,
     dueValue: order.dueValue,
+    kurzfrist: order.kurzfrist,
   };
 }
 

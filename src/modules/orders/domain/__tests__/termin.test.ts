@@ -51,6 +51,16 @@ test('zeigt das Datum, wenn zwischen den Tagen kein Arbeitstag liegt', () => {
     .toMatchObject({risk:'orange', dueValue:'28.11.2026'});
 });
 
+test('nennt den gepufferten Fertigtermin morgen und überspringt dabei kein Wochenende', () => {
+  expect(zeigeFertigtermin(versand, kalender, '2026-11-24', false))
+    .toMatchObject({ kurzfrist: 'Morgen fällig', dueValue: 'Fällig in 1 Arbeitstag' });
+  const montag = { ...abholung, dueDate: '2026-11-30' };
+  const freitags = zeigeFertigtermin(montag, kalender, '2026-11-27', false);
+  expect(freitags.dueValue).toBe('Fällig in 1 Arbeitstag');
+  expect(freitags).not.toHaveProperty('kurzfrist');
+  expect(zeigeFertigtermin(montag, kalender, '2026-11-29', true)).not.toHaveProperty('kurzfrist');
+});
+
 test('lässt eine fehlende Zusage offen und zeigt einen belegten Freigabestopp an', () => {
   const auftrag = {dueDate:null,handoverMode:'pickup'} as const;
   expect(zeigeFertigtermin(auftrag,kalender,'2026-11-25',false))

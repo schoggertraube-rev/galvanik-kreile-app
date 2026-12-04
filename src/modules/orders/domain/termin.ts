@@ -68,5 +68,9 @@ export function zeigeFertigtermin(
       : tage===null || tage===0 ? datumDeutsch.format(new Date(datum+'T00:00:00Z'))
       : tage>0 ? ORDER_TERM_COPY.dueIn(tage) : ORDER_TERM_COPY.overdueSince(-tage);
   }
-  return {risk:risikofarben[stufe], statusText:ORDER_TERM_COPY.status[stufe], dueLabel:ORDER_TERM_COPY.label, dueValue};
+  // Der Versandpuffer und die Betriebsruhe sind im Fertigtermin bereits berücksichtigt.
+  // „Morgen“ bezeichnet genau den nächsten Kalendertag, auch über die Zeitumstellung.
+  const morgen = datum && kalender?.betriebsruhe && Date.parse(datum) - Date.parse(heute) === 86_400_000;
+  return {risk:risikofarben[stufe], statusText:ORDER_TERM_COPY.status[stufe], dueLabel:ORDER_TERM_COPY.label, dueValue,
+    ...(morgen ? {kurzfrist:ORDER_TERM_COPY.dueTomorrow} : {})};
 }

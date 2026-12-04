@@ -43,6 +43,7 @@ export type OperationalOrder = {
   terminStand?: ReturnType<typeof import('@/modules/orders/public').fertigtermin>;
   dueLabel: string;
   dueValue: string;
+  kurzfrist?: string;
   createdAt: string | undefined;
   /** Latest persisted business-event server time; null means no qualified source. */
   serverChangedAt?: string | null;

@@ -15,6 +15,7 @@ export type WerkstattSurfaceOrder = {
   dueDate: string;
   dueLabel: string;
   dueValue: string;
+  kurzfrist?: string;
 };
 
 export type WorkshopOrderCard = Pick<
@@ -33,6 +34,7 @@ export type WorkshopOrderCard = Pick<
   | "dueDate"
   | "dueLabel"
   | "dueValue"
+  | "kurzfrist"
 >;
 
 export type WerkstattHeldGroup = "crit" | "soon";

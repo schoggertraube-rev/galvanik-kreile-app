@@ -263,6 +263,7 @@ function mapOperationalQueueRow(row: QueueRow, tenantId: string, zeigeTermin: Te
     terminStand: priority.terminStand,
     dueLabel: priority.dueLabel,
     dueValue: priority.dueValue,
+    ...("kurzfrist" in priority && priority.kurzfrist ? {kurzfrist:priority.kurzfrist} : {}),
     createdAt: toSafeIsoDate(row.created_at) || undefined,
     ...('server_changed_at' in row ? {serverChangedAt:toSafeIsoDate(row.server_changed_at)||null} : {}),
   };

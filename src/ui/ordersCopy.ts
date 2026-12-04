@@ -52,6 +52,7 @@ export const ORDER_TERM_COPY = {
   },
   blocked: {statusText:"Wartet auf Freigabe", dueLabel:"Wartet auf", dueValue:"Freigabe"},
   dueToday: "Heute fällig",
+  dueTomorrow: "Morgen fällig",
   dueIn: (tage: number) => `Fällig in ${tage} ${tage===1?'Arbeitstag':'Arbeitstagen'}`,
   overdueSince: (tage: number) => `Überfällig seit ${tage} ${tage===1?'Arbeitstag':'Arbeitstagen'}`,
 } as const;

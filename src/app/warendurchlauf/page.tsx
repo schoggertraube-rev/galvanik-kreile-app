@@ -37,6 +37,7 @@ function toWerkstattSurfaceOrder(order: WarendurchlaufOrder): WerkstattSurfaceOr
     dueDate: order.dueDate,
     dueLabel: order.dueLabel,
     dueValue: order.dueValue,
+    kurzfrist: order.kurzfrist,
   };
 }
 
