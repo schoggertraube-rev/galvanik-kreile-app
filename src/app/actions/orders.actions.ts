@@ -851,8 +851,48 @@ export async function getExtraWorkRateReceiptAction(input: {
   return readExtraWorkRateReceipt(authorization.data, input);
 }
 
-export async function getFixedStationOrdersAction(station: "angenommen" | "galvanik"): Promise<WarendurchlaufActionResult<OperationalOrder[]>> {
-  return observeAction<WarendurchlaufActionResult<OperationalOrder[]>>("getFixedStationOrdersAction", subjectForAction("getFixedStationOrdersAction", { station }), async () => {
+type FixedStationOrdersRead =
+  | (Extract<WarendurchlaufActionResult<OperationalOrder[]>, { ok: true }> & {
+    werkstatt?: {
+      freigabebedarf: { auftragIds: string[]; unvollstaendig: boolean } | null | undefined;
+    };
+  })
+  | Extract<WarendurchlaufActionResult<OperationalOrder[]>, { ok: false }>;
+
+async function leseFreigabebedarf(auth: AuthorizationSnapshot, auftraege: OperationalOrder[]) {
+  if (!auftraege.length || auth.packageSwitches?.p3_werkstatt !== true || !auth.permissions.includes("perm_view_prices")
+    || !hasAuthorizationArea(auth, "auftraege") || !hasAuthorizationArea(auth, "preise")) return undefined;
+  try {
+    const [{ readTodayOrderCards }, { mehrarbeitStand },
+      { readWerkstattMehrarbeitInTransaction }, { withPrivilegedTenantTransaction }] = await Promise.all([
+        import("@/lib/server/orderCardRead"), import("@/modules/orders/server-public"),
+        import("@/modules/fundament/server-public"), import("@/lib/server/privilegedDb"),
+      ]);
+    const karten = await readTodayOrderCards(auth, auftraege.map(auftrag => auftrag.id), { mehrarbeitsbasis: true });
+    const nettoJeAuftrag = new Map<string, number>();
+    let unvollstaendig = false;
+    for (const auftrag of auftraege) {
+      const karte = karten.get(auftrag.id);
+      if (karte?.code === "OK" && karte.data.version === auftrag.version && karte.data.mehrarbeitsbasisCent != null) {
+        nettoJeAuftrag.set(auftrag.id, karte.data.mehrarbeitsbasisCent);
+      } else unvollstaendig = true;
+    }
+    return await withPrivilegedTenantTransaction(auth, async tx => {
+      const staende = await mehrarbeitStand(tx, auth, nettoJeAuftrag, readWerkstattMehrarbeitInTransaction);
+      return {
+        auftragIds: staende ? [...staende].filter(([, stand]) => stand.ueberStopp && stand.ueberSpielraum).map(([id]) => id) : [],
+        unvollstaendig: unvollstaendig || !staende,
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function getFixedStationOrdersAction(
+  station: "angenommen" | "galvanik", mitWerkstattBedienstand?: true,
+): Promise<FixedStationOrdersRead> {
+  return observeAction<FixedStationOrdersRead>("getFixedStationOrdersAction", subjectForAction("getFixedStationOrdersAction", { station }), async () => {
     if (station !== "angenommen" && station !== "galvanik") {
       return { ok: false, error: "NOT_AVAILABLE", message: "NOT_AVAILABLE: Generische Stationslisten sind nicht verfügbar." };
     }
@@ -877,7 +917,10 @@ export async function getFixedStationOrdersAction(station: "angenommen" | "galva
 
     try {
       const { readTenantStationOrders } = await import("@/lib/server/orderStationRead");
-      return { ok: true, data: await readTenantStationOrders(authorization.data, station, readBetriebsruheInTransaction) };
+      const orders = await readTenantStationOrders(authorization.data, station, readBetriebsruheInTransaction);
+      if (station !== "galvanik" || mitWerkstattBedienstand !== true) return { ok: true, data: orders };
+      const freigabebedarf = await leseFreigabebedarf(authorization.data, orders.filter(auftrag => auftrag.station === "galvanik"));
+      return { ok: true, data: orders, werkstatt: { freigabebedarf } };
     } catch {
       return { ok: false, error: "QUERY_ERROR", message: "Stationsliste konnte nicht sicher geladen werden." };
     }

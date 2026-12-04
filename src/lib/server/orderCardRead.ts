@@ -5,6 +5,7 @@ import "server-only";
 import {readManualHandoverReceipt,readInvoiceHandoverSource} from './orderHandoverSourcePort';
 
 import { sql } from "drizzle-orm";
+import { invoiceMaterialLineNetCents, invoiceXmlAmount } from "@/lib/domain/invoiceElectronicFields";
 import {readOrderCommercialQuote,readOrderCommercialQuotes,type OrderCommercialQuote} from "./orderQuoteReadPort";
 import { isOrderIntakeFreeTextUnit, isOrderIntakeFreeTextPrice, isOrderContentPrice } from "@/lib/orderPositionContract";
 import { orderPositionQuantityError, orderPositionUnitLabel, orderPositionSurfaceLabel, normaliseOrderPositionSurface } from "@/lib/orderPositionContract";
@@ -763,7 +764,7 @@ function qualifiedItemUnits(items:OrderCardItem[],awardedQuote:OrderCommercialQu
 /** The Today snapshot never reads a login identity or role. The same live
  * permission and tenant checks apply to both a session and the read-only union. */
 type TodayOrderReadAuthorization=Pick<AuthorizationSnapshot,'tenantId'|'permissions'>;
-export type TodayOrderCard=Pick<LiveOrderCard,'id'|'version'|'orderNumber'|'customerId'|'customerName'|'title'|'station'|'dueAt'|'handoverMode'|'items'|'freeze'|'handoverNotice'|'operationalFacts'>;
+export type TodayOrderCard=Pick<LiveOrderCard,'id'|'version'|'orderNumber'|'customerId'|'customerName'|'title'|'station'|'dueAt'|'handoverMode'|'items'|'freeze'|'handoverNotice'|'operationalFacts'> & { mehrarbeitsbasisCent?: number | null };
 function maskOrderPriceFields(authorization:Pick<AuthorizationSnapshot,'permissions'>,card:Pick<LiveOrderCard,'items'|'freeze'>):Pick<LiveOrderCard,'items'|'freeze'>{
  if(authorization.permissions.includes('perm_view_prices'))return {items:card.items,freeze:card.freeze};
  return {
@@ -773,13 +774,25 @@ function maskOrderPriceFields(authorization:Pick<AuthorizationSnapshot,'permissi
 }
 /** Same price mask as the existing live readers, without a database read. */
 export function maskTodayOrderCard(authorization:Pick<AuthorizationSnapshot,'permissions'>,card:TodayOrderCard):TodayOrderCard{
- return {...card,...maskOrderPriceFields(authorization,card)};
+ return {...card,...maskOrderPriceFields(authorization,card),
+  ...(card.mehrarbeitsbasisCent !== undefined && !authorization.permissions.includes('perm_view_prices') ? {mehrarbeitsbasisCent: null} : {})};
+}
+
+function nettoDerGrundpositionen(items: readonly OrderCardItem[]): number | null {
+  let netto = 0;
+  for (const item of items) {
+    if (item.unitPriceCents === null) continue;
+    const zeile = invoiceMaterialLineNetCents(invoiceXmlAmount(item.unitPriceCents) + "00", String(item.quantity));
+    if (zeile === null || !Number.isSafeInteger(netto + zeile)) return null;
+    netto += zeile;
+  }
+  return netto;
 }
 type TodayCardRow={kind:string;order_id:string;position:number;data:unknown};
 /** One snapshot query for the displayed order facts. Both projections use
  * the same current-item, intake/content/price, freeze and handover validators.
  * No actor list, agreement hints, timeline, print queue or assignment menu. */
-export async function readTodayOrderCards(authorization:TodayOrderReadAuthorization,orderIds:readonly string[]):Promise<Map<string,OrderCardReadResult<TodayOrderCard>>>{
+export async function readTodayOrderCards(authorization:TodayOrderReadAuthorization,orderIds:readonly string[],option?:{mehrarbeitsbasis:true}):Promise<Map<string,OrderCardReadResult<TodayOrderCard>>>{
  const diagnosticStarted=Date.now();
  const results=new Map<string,OrderCardReadResult<TodayOrderCard>>();
  if(!canViewOrderCard(authorization)||new Set(orderIds).size!==orderIds.length||orderIds.some(id=>!validId(id))){
@@ -885,8 +898,11 @@ export async function readTodayOrderCards(authorization:TodayOrderReadAuthorizat
       if(activeComplaint instanceof Error)throw activeComplaint;
       const handoverNotice=handover?await withTenantSavepoint(tx,nested=>qualifyHandoverNotice(nested,authorization,queue,handover)):undefined;
       const cardItems=qualifiedItemUnits(items,awardedQuote);
-      results.set(orderId,{code:'OK',data:maskTodayOrderCard(authorization,{id:queue.id,version:queue.version,orderNumber:queue.order_number,customerId:queue.customer_id,customerName:queue.customer_name,title:queue.title,station:queue.station,dueAt:toNullableIso(queue.due_date),handoverMode:queue.handover_mode,
+     results.set(orderId,{code:'OK',data:maskTodayOrderCard(authorization,{id:queue.id,version:queue.version,orderNumber:queue.order_number,customerId:queue.customer_id,customerName:queue.customer_name,title:queue.title,station:queue.station,dueAt:toNullableIso(queue.due_date),handoverMode:queue.handover_mode,
        items:cardItems,freeze,...(handoverNotice?{handoverNotice}:{}),
+       ...(option?.mehrarbeitsbasis && authorization.permissions.includes('perm_view_prices') && {
+         mehrarbeitsbasisCent: awardedQuoteUnavailable ? null : awardedQuote?.totalNetCents ?? nettoDerGrundpositionen(cardItems),
+       }),
        operationalFacts:qualifiedOperationalFacts(origin,items,awardedQuote,awardedQuoteUnavailable,activeComplaint)})});
      }catch(error){failCard(orderId,error);}
     }
