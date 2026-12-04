@@ -5,6 +5,7 @@ import type {CustomerListResponse} from '@/lib/server/customersListRead';
 import type {getCustomerSummaryAction} from '@/app/actions/customers.actions';
 import type {ActionResult} from '@/lib/server/authHelper';
 import {canonicalJson} from '@/lib/domain/canonicalJson';
+import {istOrderItemTeilmeldung,istOrderItemTeilmeldungKorrektur} from '@/lib/orderPositionContract';
 import {isWorkshopRejectionReceipt,type WorkshopRejectionReceipt} from './workshopRejectionContract';
 import {hasCacheScopeMarker,readCacheScopeMarker} from './cacheScopeMarker';
 import type {IntakeFileContext,IntakeOriginalTakeover} from '@/modules/eingang/public';
@@ -89,7 +90,11 @@ export function isPendingWorkshopOriginal(value:unknown):value is PendingWorksho
  }
  if(!uuid(data.orderId)||!uuid(data.itemId)||!uuid(data.clientEventId)||row.id!==data.clientEventId||row.itemId!==data.orderId)return false;
  const keys=Object.keys(data).sort().join(',');
- if(row.command==='item.finished')return keys==='clientEventId,expectedVersion,finished,itemId,orderId'&&Number.isSafeInteger(data.expectedVersion)&&typeof data.finished==='boolean';
+ if(row.command==='item.finished')return Number.isSafeInteger(data.expectedVersion)&&(
+  keys==='clientEventId,expectedVersion,finished,itemId,orderId'&&typeof data.finished==='boolean'
+  || keys==='clientEventId,expectedVersion,itemId,orderId,teilmeldung'&&istOrderItemTeilmeldung(data.teilmeldung)
+  || keys==='clientEventId,expectedVersion,itemId,orderId,teilmeldungKorrektur'&&istOrderItemTeilmeldungKorrektur(data.teilmeldungKorrektur)
+ );
  return row.command==='item.extraWork'&&keys==='active,catalogPositionId,clientEventId,expectedLineVersion,expectedOrderVersion,itemId,lineId,minutes,orderId'&&uuid(data.lineId)&&uuid(data.catalogPositionId)&&Number.isSafeInteger(data.expectedLineVersion)&&Number.isSafeInteger(data.expectedOrderVersion)&&typeof data.minutes==='number'&&Number.isFinite(data.minutes)&&typeof data.active==='boolean';
 }
 export function isPendingFinancialOriginal(entry:PendingWorkshopOriginal):entry is PendingWorkshopOriginal&PendingFinancialCommand{
@@ -738,7 +743,8 @@ export function rejectedWorkshopProjection(entry:PendingWorkshopOriginal):Pendin
 /** PL11:01 producer gate. This is a device reading fence, never server authority.
  * A missing/expired/revoked device stand cannot start a new offline command. */
 export async function capturePendingItemFinished(scope:string,enabled:boolean,input:Extract<PendingWorkshopCommand,{command:'item.finished'}>['input']){
- if(!enabled||input.finished!==true)return {code:'NETWORK_REQUIRED' as const};
+ if(!enabled||(input.finished!==true&&!istOrderItemTeilmeldung(input.teilmeldung)
+  &&!istOrderItemTeilmeldungKorrektur(input.teilmeldungKorrektur)))return {code:'NETWORK_REQUIRED' as const};
  const {readCacheScopeMarker}=await import('./cacheScopeMarker');
  const login=readCacheScopeMarker();if(!login)return {code:'NETWORK_REQUIRED' as const};
  let state:Awaited<ReturnType<typeof readPendingDeviceStand>>;

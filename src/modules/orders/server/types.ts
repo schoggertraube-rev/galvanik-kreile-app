@@ -245,6 +245,15 @@ export type OrderCardModel = {
   items: OrderCardItem[];
   evidence: OrderCardEvidence[];
   intakePhotoParts?: readonly string[] | null;
+  scrapReports?: Array<{itemId: string; quantity: number; total: number | null}> | null;
+  teilmeldungsstaende?: Array<{
+    itemId: string;
+    gesamt: number;
+    gut: number;
+    offen: number;
+    rueckgabe: number;
+    meldungen?: readonly { eventId: string; erfasstAm: string; gut: number; nacharbeit: number; ausschuss: number; rueckgabe: number }[];
+  }> | null;
   frozenAt: string | null;
   totalAmountCents: number | null;
   agreement?: CustomerAgreementRecord | null;

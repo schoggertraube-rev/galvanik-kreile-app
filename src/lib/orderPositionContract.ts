@@ -28,6 +28,42 @@ export function badlaufOberflaechenbezeichnung(oberflaeche: BadlaufOberflaeche) 
     ?? orderPositionSurfaceLabel(oberflaeche);
 }
 
+export type OrderItemTeilmeldung = {
+  gut: number;
+  nacharbeit: number;
+  ausschuss: number;
+  rueckgabe: number;
+  rueckgabegrund?: string;
+  ausschussgrund?: string;
+  gesamtStueckzahl?: number;
+};
+
+export type OrderItemTeilmeldungKorrektur = { meldungId: string; grund: string };
+
+export function istOrderItemTeilmeldungKorrektur(value: unknown): value is OrderItemTeilmeldungKorrektur {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const korrektur = value as Record<string, unknown>;
+  return Object.keys(korrektur).sort().join(",") === "grund,meldungId"
+    && typeof korrektur.meldungId === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(korrektur.meldungId)
+    && typeof korrektur.grund === "string" && korrektur.grund.trim().length > 0;
+}
+
+export function istOrderItemTeilmeldung(value: unknown): value is OrderItemTeilmeldung {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const meldung = value as Record<string, unknown>;
+  const { gut, nacharbeit, ausschuss, rueckgabe, rueckgabegrund, ausschussgrund, gesamtStueckzahl } = meldung;
+  const zahlen = [gut, nacharbeit, ausschuss, rueckgabe];
+  if (!zahlen.every((menge): menge is number => typeof menge === "number" && Number.isSafeInteger(menge) && menge >= 0)) return false;
+  const summe = zahlen.reduce((summe, menge) => summe + menge, 0);
+  return Object.keys(meldung).every(key => ["gut", "nacharbeit", "ausschuss", "rueckgabe", "rueckgabegrund",
+    "ausschussgrund", "gesamtStueckzahl"].includes(key))
+    && Number.isSafeInteger(summe) && summe > 0
+    && (gesamtStueckzahl === undefined || typeof gesamtStueckzahl === "number" && Number.isSafeInteger(gesamtStueckzahl) && gesamtStueckzahl > 0)
+    && (rueckgabe === 0 && rueckgabegrund === undefined || typeof rueckgabegrund === "string" && rueckgabegrund.trim().length > 0)
+    && (ausschuss === 0 && ausschussgrund === undefined || typeof ausschussgrund === "string" && ausschussgrund.trim().length > 0);
+}
+
 export type OrderPositionUnit = typeof ORDER_POSITION_UNITS[number]["key"];
 export type OrderPositionSurface = typeof ORDER_POSITION_SURFACES[number]["key"];
 /** Shared legacy vocabulary for writes, labels and the future HC9 reader.

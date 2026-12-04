@@ -312,8 +312,10 @@ export async function recordPhoneExtraWorkApprovalAction(
 
 export async function freezeOrderAction(input: FreezeOrderInput): Promise<FreezeOrderResult> {
  return observeAction('freezeOrderAction',subjectForAction('freezeOrderAction',input),async()=>{
-  const { freezeOrder } = await import("@/lib/server/commands/orderFreezeCommand");
-  return freezeOrder(input);
+  const [{ freezeOrder }, { leseTeilmeldungsstaende }] = await Promise.all([
+    import("@/lib/server/commands/orderFreezeCommand"), import("@/modules/orders/server-public"),
+  ]);
+  return freezeOrder(input, leseTeilmeldungsstaende);
 
  },readLoggingSettings);
 }
@@ -322,10 +324,10 @@ export async function reopenFrozenOrderAction(
   input: ReopenFrozenOrderInput,
 ): Promise<ReopenFrozenOrderResult> {
  return observeAction('reopenFrozenOrderAction',subjectForAction('reopenFrozenOrderAction',input),async()=>{
-  const { reopenFrozenOrder } = await import(
-    "@/lib/server/commands/orderFreezeCorrectionCommand"
-  );
-  return reopenFrozenOrder(input);
+  const [{ reopenFrozenOrder }, { leseTeilmeldungsstaende }] = await Promise.all([
+    import("@/lib/server/commands/orderFreezeCorrectionCommand"), import("@/modules/orders/server-public"),
+  ]);
+  return reopenFrozenOrder(input, leseTeilmeldungsstaende);
 
  },readLoggingSettings);
 }
@@ -384,13 +386,23 @@ export async function changeOrderContentAction(
  },readLoggingSettings);
 }
 
-async function productionPricingComposition() {
+async function productionPricingComposition(mitTeilmeldung = false) {
   const [{createProductionPricingRetryTask,settleProductionPricingRetryTasks},{recordIntakeTaskEffect},{readCustomerProfile}]=await Promise.all([import('@/modules/tasks/server-public'),import('@/modules/eingang/server-public'),import('@/modules/customers/server-public')]);
   const effect:import('@/modules/tasks/server-public').TaskEffects=(tx,auth,value)=>recordIntakeTaskEffect(tx,auth,value,readCustomerProfile);
   const ports: NonNullable<Parameters<typeof import("@/lib/server/commands/orderContentCommand").setOrderItemFinished>[1]> = {
     failed: async (tx, auth, id) => { await createProductionPricingRetryTask(tx, auth, id, { effect }); },
     settled: async (tx, auth, eventId) => { await settleProductionPricingRetryTasks(tx, auth, eventId, { effect }); },
   };
+  if (mitTeilmeldung) {
+    const [orders, ausschussPorts] = await Promise.all([
+      import("@/modules/orders/server-public"), ausschussBuchungsPorts(),
+    ]);
+    ports.teilmeldung = {
+      readStand: orders.leseTeilmeldungsPosition,
+      sperrendeRechnung: ausschussPorts.sperrendeRechnung,
+      appendAusschuss: (tx, auth, eingabe) => orders.meldeAusschuss(auth, eingabe, ausschussPorts, { tx }),
+    };
+  }
   return ports;
 }
 
@@ -399,7 +411,7 @@ export async function setOrderItemFinishedAction(
 ): Promise<OrderContentResult> {
  return observeAction('setOrderItemFinishedAction',subjectForAction('setOrderItemFinishedAction',input),async()=>{
   const { setOrderItemFinished } = await import("@/lib/server/commands/orderContentCommand");
-  return setOrderItemFinished(input, await productionPricingComposition());
+  return setOrderItemFinished(input, await productionPricingComposition(Boolean(input?.teilmeldung || input?.teilmeldungKorrektur)));
 
  },readLoggingSettings);
 }
@@ -413,24 +425,29 @@ export async function starteBuendelLaufAction(input: Parameters<typeof import("@
   }, readLoggingSettings);
 }
 
+async function ausschussBuchungsPorts(): Promise<Parameters<typeof import("@/modules/orders/server-public").meldeAusschuss>[2]> {
+  const [invoices, tasks, settings, intake, customers, copy] = await Promise.all([
+    import("@/lib/server/commands/immutableInvoiceCommand"), import("@/modules/tasks/server-public"),
+    import("@/modules/fundament/server-public"), import("@/modules/eingang/server-public"),
+    import("@/modules/customers/server-public"), import("@/ui/ordersCopy"),
+  ]);
+  return {
+    sperrendeRechnung: invoices.readOrderScrapInvoiceNumberInTransaction,
+    aktualisiereAnliegen: async (tx, actor, { auftragId, vollstaendig }) => {
+      await tasks.synchronizeFullScrapTask(tx, actor, { orderId: auftragId, vollstaendig, titel: copy.ORDER_SCRAP_COPY.task }, {
+        readChargeScrap: settings.readAusschussBerechnenInTransaction,
+        effect: (writeTx, taskActor, request) => intake.recordIntakeTaskEffect(writeTx, taskActor, request, customers.readCustomerProfile),
+      });
+    },
+  };
+}
+
 export async function meldeAusschussAction(input: Parameters<typeof import("@/modules/orders/server-public").meldeAusschuss>[1]) {
   return observeAction("meldeAusschussAction", subjectForAction("meldeAusschussAction", input), async () => {
     const auth = await resolveAuthorization();
     if (!auth.ok) return { code: "UNAUTHENTICATED" as const, message: auth.message };
-    const [orders, invoices, tasks, settings, intake, customers, copy] = await Promise.all([
-      import("@/modules/orders/server-public"), import("@/lib/server/commands/immutableInvoiceCommand"),
-      import("@/modules/tasks/server-public"), import("@/modules/fundament/server-public"),
-      import("@/modules/eingang/server-public"), import("@/modules/customers/server-public"), import("@/ui/ordersCopy"),
-    ]);
-    return orders.meldeAusschuss(auth.data, input, {
-      sperrendeRechnung: invoices.readOrderScrapInvoiceNumberInTransaction,
-      aktualisiereAnliegen: async (tx, actor, { auftragId, vollstaendig }) => {
-        await tasks.synchronizeFullScrapTask(tx, actor, { orderId: auftragId, vollstaendig, titel: copy.ORDER_SCRAP_COPY.task }, {
-          readChargeScrap: settings.readAusschussBerechnenInTransaction,
-          effect: (writeTx, taskActor, request) => intake.recordIntakeTaskEffect(writeTx, taskActor, request, customers.readCustomerProfile),
-        });
-      },
-    });
+    const [orders, ports] = await Promise.all([import("@/modules/orders/server-public"), ausschussBuchungsPorts()]);
+    return orders.meldeAusschuss(auth.data, input, ports);
   }, readLoggingSettings);
 }
 
@@ -575,7 +592,7 @@ export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<
 
 async function readLiveOrderCardForPage(
   input: { orderId: string },
-): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>> }>> {
+): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>; scrapReports?: import('@/modules/orders/public').OrderCardModel['scrapReports']; teilmeldungsstaende?: import('@/modules/orders/public').OrderCardModel['teilmeldungsstaende'] }>> {
   noStore();
   try {
     const authorization = await resolveOrderCardAuthorization();
@@ -615,7 +632,31 @@ async function readLiveOrderCardForPage(
         leseFertigterminKalender(tx, authorization.data.tenantId, fundament.readBetriebsruheInTransaction));
       return zeigeFertigtermin(auftrag, kalender, heute, gesperrt);
     });
-    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige]=await Promise.all([
+    const mayReadScrap = authorization.data.packageSwitches?.p3_werkstatt === true && hasAuthorizationArea(authorization.data,"auftraege")
+      && authorization.data.permissions.includes("perm_op_status");
+    const scrapRead = mayReadScrap ? withPageReadPhase("cards.ausschuss", async () => {
+      const {withPrivilegedTenantTransaction} = await import("@/lib/server/privilegedDb");
+      const rows = await withPrivilegedTenantTransaction(authorization.data, tx=>orders.leseAusschuss(tx,authorization.data.tenantId,[card.data.id],card.data.version));
+      return rows.map(row => ({itemId:row.itemId,quantity:Number(row.menge),total:row.gesamt===null?null:Number(row.gesamt)}));
+    }).catch(()=>{console.error("[ORDER_CARD_SCRAP_READ_UNAVAILABLE]");return null;}) : undefined;
+    const stueckzahlen = mayReadScrap && card.data.items.length ? withPageReadPhase("cards.teilmeldungen", async () => {
+      const { withPrivilegedTenantTransaction } = await import("@/lib/server/privilegedDb");
+      const staende = await withPrivilegedTenantTransaction(authorization.data, tx =>
+        orders.leseTeilmeldungsstaende(tx, authorization.data.tenantId, card.data.id, card.data.version));
+      return card.data.items.flatMap(item => {
+        const stand = staende.get(item.id);
+        return stand ? [{ itemId: item.id, gesamt: stand.gesamtStueckzahl, offen: stand.offen,
+          gut: stand.abgeschlossen.gut, rueckgabe: stand.abgeschlossen.rueckgabe,
+          meldungen: stand.wirksameBelege.map(({ eventId, erfasstAm, meldung }) => ({
+            eventId, erfasstAm, gut: meldung.gut, nacharbeit: meldung.nacharbeit, ausschuss: meldung.ausschuss, rueckgabe: meldung.rueckgabe,
+          })),
+        }] : [];
+      });
+    }).catch(() => {
+      console.error("[ORDER_CARD_QUANTITY_READ_UNAVAILABLE]");
+      return null;
+    }) : undefined;
+    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige,scrapReports,teilmeldungsstaende]=await Promise.all([
       card.data.handoverNotice?.taskId?(async()=>{const {withPrivilegedTenantTransaction}=await import('@/lib/server/privilegedDb');return withPrivilegedTenantTransaction(authorization.data,tx=>tasks.readOrderHandoverTaskState(tx,authorization.data,{orderId:card.data.id,taskId:card.data.handoverNotice!.taskId!}));})():Promise.resolve(undefined),
       card.data.handoverMode==='shipping'?fundament.readShippingSettings({tenantId:authorization.data.tenantId,actorId:authorization.data.userId,canRead:true}):Promise.resolve(undefined),
       readInvoiceShippingConsequences(authorization.data,{orderId:card.data.id,expectedVersion:card.data.version,manualHandoverEventId:card.data.handoverNotice?.manualEventId},readInvoiceVat,fundament.readShippingSettingsInTransaction),
@@ -627,6 +668,8 @@ async function readLiveOrderCardForPage(
       card.data.station==='fertig'?getPaymentState(authorization.data,input.orderId,readCredit):Promise.resolve(undefined),
       readCacheLoginScope(),
       terminAnzeigeLesen,
+      scrapRead,
+      stueckzahlen,
     ]);
     if(card.data.handoverNotice?.taskId)card.data.handoverNotice.taskState=handoverTask?.status??'nicht_verfuegbar';
     if(shippingSettings){
@@ -647,6 +690,7 @@ async function readLiveOrderCardForPage(
           { shipping:handoverConsequences, payment, shipment:manualShipping }),
         card: { ...card.data, terminAnzeige, ...(actors.code === "OK" ? { actors:actors.actors } : { actorReadError:actors.message }) },
         evidence: evidence.data,
+        scrapReports, teilmeldungsstaende,
         partPhotos: (await import("@/lib/domain/evidenceVisibility")).orderPartPhotos(authorization.data, input.orderId, card.data.items, evidence.data, evidence.intakePhotoFiles),
         intakePhotoParts: evidence.intakePhotoParts,
         customerInformed, printQueue, pickupAppointment,

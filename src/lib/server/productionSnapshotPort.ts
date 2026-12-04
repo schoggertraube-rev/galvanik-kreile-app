@@ -1,6 +1,6 @@
 import 'server-only';
 import {recordObservedFailure} from './actionObservation';
-import {sql} from 'drizzle-orm';
+import {sql,type SQL} from 'drizzle-orm';
 import {createHash} from 'node:crypto';
 import {PRODUCTION_PRICING_RETRY_COPY} from '@/ui/situationCatalog';
 import {hasAuthorizationArea} from '@/lib/auth/authorizationContract';
@@ -129,36 +129,70 @@ export async function appendProductionCompletion(tx:PrivilegedTenantTransaction,
   if(followup)throw followup;
  }
 }
+
+type Gutanteil = { gut: string; gesamt: string };
+
+function produktionsNetto(positionsnetto: SQL, anteil?: Gutanteil) {
+ return anteil ? sql`round((${positionsnetto}) * ${anteil.gut}::numeric / ${anteil.gesamt}::numeric)::bigint`
+   : sql`round(${positionsnetto})::bigint`;
+}
+
 async function appendProductionCompletionWork(tx:PrivilegedTenantTransaction,tenantId:string,orderId:string,eventId:string,itemIds:readonly string[]){
  if(!itemIds.length)return;
- const [occurrence]=await tx.execute<{offline:boolean;at:string}>(sql`SELECT event.payload ? 'offlineOriginal' AS offline,to_char(private.order_production_time_v1(event),'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM public.events event WHERE event.tenant_id=${tenantId} AND event.order_id=${orderId} AND event.id=${eventId}`);
+ const [occurrence]=await tx.execute<{
+  offline:boolean;at:string;type:string;itemId:string|null;version:number;
+  gut:string|null;gesamt:string|null;
+ }>(sql`SELECT event.payload ? 'offlineOriginal' AS offline,
+   to_char(private.order_production_time_v1(event),'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+   event.event_type AS type,event.item_id AS "itemId",event.aggregate_version AS version,
+   event.payload->'meldung'->>'gut' AS gut,event.payload->>'gesamtStueckzahl' AS gesamt
+   FROM public.events event WHERE event.tenant_id=${tenantId} AND event.order_id=${orderId} AND event.id=${eventId}`);
  if(!occurrence)throw Error('PRODUCTION_EVENT_SOURCE_MISSING');
+ let anteil:Gutanteil|undefined;
+ if(occurrence.type==='ORDER_ITEM_QUANTITY_REPORTED_V1'){
+  const {gut,gesamt}=occurrence;
+  if(!gut||!gesamt||!Number.isSafeInteger(Number(gut))||!Number.isSafeInteger(Number(gesamt))
+    ||Number(gut)<1||Number(gut)>Number(gesamt)||itemIds.length!==1||itemIds[0]!==occurrence.itemId){
+   throw Error('PRODUCTION_QUANTITY_SOURCE_INVALID');
+  }
+  anteil={gut,gesamt};
+ }
  const origins=await tx.execute<{source:string|null;nacharbeit_zu:string|null;has_quote:boolean}>(sql`SELECT source,nacharbeit_zu,EXISTS(SELECT 1 FROM private.quote_conversion_receipts receipt WHERE receipt.tenant_id=orders.tenant_id AND receipt.order_id=orders.id) AS has_quote FROM public.orders WHERE tenant_id=${tenantId} AND id=${orderId}`);
  if(origins.length!==1)throw Error('PRODUCTION_ORDER_SOURCE_MISSING');
  const origin=origins[0],rework=origin.source==='REKLAMATION_NACHARBEIT';
  if(rework&&!origin.nacharbeit_zu)throw Error('PRODUCTION_REWORK_SOURCE_MISSING');
  const quote=!rework&&origin.has_quote?await readOrderCommercialQuote(tx,tenantId,orderId):null;
  const rows=await tx.execute<{id:string;quantity:string;unit:string|null;unit_cents:string|null;active:boolean}>(sql`SELECT item.id,item.quantity::text,item.unit,round(item.preis_netto*100)::text AS unit_cents,
- EXISTS(SELECT 1 FROM private.order_production_snapshots positive WHERE positive.tenant_id=item.tenant_id AND positive.valuation='captured' AND positive.item_id=item.id AND positive.direction=1 AND positive.component='base' AND (positive.event_id=${eventId} OR (SELECT created_at FROM public.events WHERE id=positive.event_id)<=(SELECT created_at FROM public.events WHERE id=${eventId}) AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots negative WHERE negative.reverses_event_id=positive.event_id AND negative.item_id=positive.item_id AND negative.component='base' AND (SELECT created_at FROM public.events WHERE id=negative.event_id)<=(SELECT created_at FROM public.events WHERE id=${eventId})))) AS active
+ (EXISTS(SELECT 1 FROM private.order_production_snapshots positive WHERE positive.tenant_id=item.tenant_id AND positive.valuation='captured' AND positive.item_id=item.id AND positive.direction=1 AND positive.component='base' AND (positive.event_id=${eventId} OR NOT ${Boolean(anteil)} AND (SELECT created_at FROM public.events WHERE id=positive.event_id)<=(SELECT created_at FROM public.events WHERE id=${eventId}) AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots negative WHERE negative.reverses_event_id=positive.event_id AND negative.item_id=positive.item_id AND negative.component='base' AND (SELECT created_at FROM public.events WHERE id=negative.event_id)<=(SELECT created_at FROM public.events WHERE id=${eventId}))))
+ OR (${occurrence.type==='ORDER_FROZEN_V1'} AND EXISTS (
+   SELECT 1 FROM public.events teilmeldung WHERE teilmeldung.tenant_id=item.tenant_id AND teilmeldung.order_id=item.order_id
+     AND teilmeldung.item_id=item.id AND teilmeldung.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1'
+     AND teilmeldung.status='success' AND teilmeldung.aggregate_version<=${occurrence.version}
+ ))) AS active
  FROM public.items item WHERE item.tenant_id=${tenantId} AND item.order_id=${orderId} AND item.id=ANY(ARRAY[${sql.join(itemIds.map(id=>sql`${id}`),sql`, `)}]::text[]) ORDER BY item.id`);
  if(rows.length!==new Set(itemIds).size)throw Error('PRODUCTION_ITEM_SOURCE_MISSING');
  for(const item of rows){
-  // Gesamt-Freeze must not count a position already captured by Teil-fertig.
+  // Der Gesamtabschluss übernimmt für belegte Teilmengen die schon gebuchten Gutstücke.
   if(item.active)continue;
   const priced=quote?.positions.find(position=>position.itemId===item.id);
   const historical=occurrence.offline&&!rework?await historicalProductionEvidence(tx,tenantId,orderId,item.id,occurrence.at,item.quantity,Boolean(priced)):null;
-  const net=occurrence.offline&&!rework&&!historical?sql`NULL::bigint`:rework?sql`0::bigint`:priced?sql`round(${priced.lineTotalCents}::numeric*${item.quantity}::numeric/${priced.quantity}::numeric)::bigint`:sql`round(${occurrence.offline?historical?.unitPriceCents??null:item.unit_cents}::numeric*${item.quantity}::numeric)::bigint`;
+  const positionsnetto=priced ? sql`${priced.lineTotalCents}::numeric*${item.quantity}::numeric/${priced.quantity}::numeric`
+    : sql`${occurrence.offline?historical?.unitPriceCents??null:item.unit_cents}::numeric*${item.quantity}::numeric`;
+  const net=occurrence.offline&&!rework&&!historical ? sql`NULL::bigint`
+    : rework ? sql`0::bigint` : produktionsNetto(positionsnetto,anteil);
+  const snapshotMenge=anteil?.gut??item.quantity;
+  const snapshotEinheit=anteil?'stueck':item.unit;
   const source={...(historical?{historicalPriceEventId:historical.historicalPriceEventId,historicalQuantityEventId:historical.historicalQuantityEventId}:{}),...(occurrence.offline&&!rework&&!historical?{offlineUnvalued:true}:{}),...(rework?{kind:'rework',complaintId:origin.nacharbeit_zu}:priced&&quote?{kind:'quote',quoteId:quote.quoteId,edition:quote.edition,position:priced.position}:{kind:'item',itemId:item.id})};
   const saved=await tx.execute<{event_id:string;item_id:string}>(sql`INSERT INTO private.order_production_snapshots(event_id,tenant_id,order_id,item_id,occurred_at,direction,quantity,unit,net_cents,rework,valuation,price_source)
-   SELECT event.id,event.tenant_id,event.order_id,${item.id},private.order_production_time_v1(event),1,${item.quantity}::numeric,${item.unit},${net}::bigint,${rework},'captured',${JSON.stringify(source)}::jsonb FROM public.events event WHERE event.tenant_id=${tenantId} AND event.order_id=${orderId} AND event.id=${eventId} RETURNING event_id,item_id`);
+   SELECT event.id,event.tenant_id,event.order_id,${item.id},private.order_production_time_v1(event),1,${snapshotMenge}::numeric,${snapshotEinheit},${net}::bigint,${rework},'captured',${JSON.stringify(source)}::jsonb FROM public.events event WHERE event.tenant_id=${tenantId} AND event.order_id=${orderId} AND event.id=${eventId} RETURNING event_id,item_id`);
   if(saved.length!==1||saved[0].event_id!==eventId||saved[0].item_id!==item.id)throw Error('PRODUCTION_COMPLETION_NOT_SAVED');
-  if(occurrence.offline&&!rework)await withTenantSavepoint(tx,nested=>appendHistoricalOfflinePricing(nested,tenantId,orderId,eventId,item.id,item.quantity,item.unit,occurrence.at,quote));
+  if(occurrence.offline&&!rework)await withTenantSavepoint(tx,nested=>appendHistoricalOfflinePricing(nested,tenantId,orderId,eventId,item.id,item.quantity,snapshotEinheit,occurrence.at,quote,anteil));
  }
 }
 
 /** PL12:01: supplement only from real recorded prices, in those actual
  * receipts' weeks; never manufacture a pricing event at reconciliation time. */
-async function appendHistoricalOfflinePricing(tx:PrivilegedTenantTransaction,tenantId:string,orderId:string,baseEventId:string,itemId:string,quantity:string,unit:string|null,at:string,quote:OrderCommercialQuote|null){
+async function appendHistoricalOfflinePricing(tx:PrivilegedTenantTransaction,tenantId:string,orderId:string,baseEventId:string,itemId:string,quantity:string,unit:string|null,at:string,quote:OrderCommercialQuote|null,anteil?:Gutanteil){
  const priced=quote?.positions.find(position=>position.itemId===itemId);
  const rows=await tx.execute<{id:string;cents:string|null;occurredAt:string}>(sql`WITH prices AS (
   SELECT event.id,event.created_at,item.value->>'unitPriceCents' AS cents FROM private.order_intake_receipts receipt JOIN public.events event ON event.id=receipt.event_id AND event.tenant_id=receipt.tenant_id AND event.order_id=receipt.order_id CROSS JOIN LATERAL jsonb_array_elements(receipt.items_snapshot) item(value)
@@ -178,11 +212,13 @@ async function appendHistoricalOfflinePricing(tx:PrivilegedTenantTransaction,ten
  for(const row of rows){
   try{
   if(!priced&&row.cents===null)throw Error('OFFLINE_SUPPLEMENT_PRICE_UNVALUED');
-  const amount=priced?sql`round(${priced.lineTotalCents}::numeric*${quantity}::numeric/${priced.quantity}::numeric)::bigint`:sql`round(${row.cents}::numeric*${quantity}::numeric)::bigint`;
+  const positionsnetto=priced ? sql`${priced.lineTotalCents}::numeric*${quantity}::numeric/${priced.quantity}::numeric`
+    : sql`${row.cents}::numeric*${quantity}::numeric`;
+  const amount=produktionsNetto(positionsnetto,anteil);
   const [change]=await tx.execute<{delta:string}>(sql`SELECT ((${amount})-coalesce((SELECT net_cents FROM private.order_production_snapshots WHERE tenant_id=${tenantId} AND event_id=${baseEventId} AND item_id=${itemId} AND component='base' AND direction=1),0)-coalesce((SELECT sum(net_cents) FROM private.order_production_snapshots WHERE tenant_id=${tenantId} AND origin_event_id=${baseEventId} AND item_id=${itemId} AND component='pricing' AND direction=1),0))::text AS delta`);
   if(!change||!Number.isSafeInteger(Number(change.delta)))throw Error('OFFLINE_SUPPLEMENT_DELTA_INVALID');
   const saved=await tx.execute<{event_id:string}>(sql`INSERT INTO private.order_production_snapshots(event_id,tenant_id,order_id,item_id,occurred_at,direction,quantity,unit,net_cents,rework,valuation,price_source,component,origin_event_id)
-   SELECT event.id,${tenantId},${orderId},${itemId},event.created_at,1,${quantity}::numeric,${unit},${change.delta}::bigint,false,'captured',jsonb_build_object('kind','offline_price_receipt','pricingEventId',event.id),'pricing',${baseEventId}
+   SELECT event.id,${tenantId},${orderId},${itemId},event.created_at,1,${anteil?.gut??quantity}::numeric,${unit},${change.delta}::bigint,false,'captured',jsonb_build_object('kind','offline_price_receipt','pricingEventId',event.id),'pricing',${baseEventId}
    FROM public.events event WHERE event.tenant_id=${tenantId} AND event.id=${row.id} RETURNING event_id`);
   if(saved.length!==1||saved[0].event_id!==row.id)throw Error('OFFLINE_SUPPLEMENT_NOT_SAVED');
   }catch(error){throw new ProductionPricingRetryNeeded({phase:'nachtrag',orderId,productionEventId:baseEventId,itemId,pricingEventId:row.id,pricingOccurredAt:row.occurredAt},error);}
@@ -268,18 +304,31 @@ export async function appendProductionPricing(tx:PrivilegedTenantTransaction,ten
  const origins=await tx.execute<{has_quote:boolean}>(sql`SELECT EXISTS(SELECT 1 FROM private.quote_conversion_receipts receipt WHERE receipt.tenant_id=orders.tenant_id AND receipt.order_id=orders.id) AS has_quote FROM public.orders WHERE tenant_id=${tenantId} AND id=${orderId}`);
  if(origins.length!==1)throw Error('PRODUCTION_PRICING_ORDER_MISSING');
  const quote=origins[0].has_quote?await readOrderCommercialQuote(tx,tenantId,orderId):null;
- const rows=await tx.execute<{event_id:string;item_id:string;quantity:string;net_cents:string|null;previous_net:string|null}>(sql`SELECT base.event_id,base.item_id,base.quantity::text,
+ const rows=await tx.execute<{
+  event_id:string;item_id:string;quantity:string;abrechnungsmenge:string;gesamt:string|null;
+  unit_cents:string|null;previous_net:string|null;
+ }>(sql`SELECT base.event_id,base.item_id,base.quantity::text,
+ CASE WHEN original.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1' THEN item.quantity ELSE base.quantity END::text AS abrechnungsmenge,
+ CASE WHEN original.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1' THEN original.payload->>'gesamtStueckzahl' END AS gesamt,
  CASE WHEN base.net_cents IS NULL AND pricing.total IS NULL THEN NULL ELSE coalesce(base.net_cents,0)+coalesce(pricing.total,0) END::text AS previous_net,
- round(round(item.preis_netto*100)::bigint*base.quantity)::text AS net_cents
+ round(item.preis_netto*100)::bigint::text AS unit_cents
  FROM private.order_production_snapshots base JOIN public.items item ON item.tenant_id=base.tenant_id AND item.order_id=base.order_id AND item.id=base.item_id
+ JOIN public.events original ON original.id=base.event_id AND original.tenant_id=base.tenant_id
  LEFT JOIN LATERAL (SELECT sum(p.net_cents)::bigint AS total FROM private.order_production_snapshots p
   WHERE p.tenant_id=base.tenant_id AND p.item_id=base.item_id AND p.origin_event_id=base.event_id AND p.component='pricing' AND p.direction=1) pricing ON true
  WHERE base.tenant_id=${tenantId} AND base.valuation='captured' AND base.order_id=${orderId} AND base.component='base' AND base.direction=1 AND NOT base.rework
- AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots other WHERE other.tenant_id=base.tenant_id AND other.item_id=base.item_id AND other.reverses_event_id=base.event_id AND other.component='base') ORDER BY base.item_id`);
+ AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots other WHERE other.tenant_id=base.tenant_id AND other.item_id=base.item_id AND other.reverses_event_id=base.event_id AND other.component='base')
+ AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots existing
+  WHERE existing.tenant_id=base.tenant_id AND existing.event_id=${eventId} AND existing.item_id=base.item_id
+    AND existing.origin_event_id=base.event_id AND existing.direction=1 AND existing.component='pricing')
+ ORDER BY base.item_id,base.event_id`);
  for(const row of rows){
   const priced=quote?.positions.find(position=>position.itemId===row.item_id);
-  if(!priced&&row.net_cents===null)continue;
-  const amount=priced?sql`round(${priced.lineTotalCents}::numeric*${row.quantity}::numeric/${priced.quantity}::numeric)::bigint`:sql`${row.net_cents}::bigint`;
+  if(!priced&&row.unit_cents===null)continue;
+  const positionsnetto=priced
+    ? sql`${priced.lineTotalCents}::numeric*${row.abrechnungsmenge}::numeric/${priced.quantity}::numeric`
+    : sql`${row.unit_cents}::numeric*${row.abrechnungsmenge}::numeric`;
+  const amount=produktionsNetto(positionsnetto,row.gesamt===null?undefined:{gut:row.quantity,gesamt:row.gesamt});
   const [change]=await tx.execute<{delta:string}>(sql`SELECT ((${amount})-coalesce(${row.previous_net}::bigint,0))::text AS delta`);
   if(!change||!Number.isSafeInteger(Number(change.delta)))throw Error('PRODUCTION_PRICING_DELTA_INVALID');
   if(row.previous_net!==null&&Number(change.delta)===0)continue;
@@ -312,16 +361,33 @@ export async function appendFrozenProductionExtraWork(tx:PrivilegedTenantTransac
 /** Reverse stored completion facts in the existing command transaction.
  * This never recalculates a historical quantity or amount from today's items.
  * Only captured facts participate; pre-adoption events are never reconstructed. */
-export async function appendProductionReversals(tx:PrivilegedTenantTransaction,tenantId:string,eventId:string,itemIds:readonly string[]){
+export async function appendProductionReversals(
+ tx:PrivilegedTenantTransaction,tenantId:string,eventId:string,itemIds:readonly string[],ursprung?:string,
+){
  if(!itemIds.length)return;
- const originals=await tx.execute<{event_id:string;item_id:string;component:string}>(sql`SELECT positive.event_id,positive.item_id,positive.component FROM private.order_production_snapshots positive
+ const originals=await tx.execute<{event_id:string;item_id:string;component:string;origin_event_id:string|null}>(sql`SELECT positive.event_id,positive.item_id,positive.component,positive.origin_event_id FROM private.order_production_snapshots positive
   WHERE positive.tenant_id=${tenantId} AND positive.valuation='captured' AND positive.direction=1 AND (SELECT created_at FROM public.events WHERE id=positive.event_id)<=(SELECT created_at FROM public.events WHERE id=${eventId}) AND positive.item_id=ANY(ARRAY[${sql.join(itemIds.map(id=>sql`${id}`),sql`, `)}]::text[])
-   AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots negative WHERE negative.tenant_id=positive.tenant_id AND negative.reverses_event_id=positive.event_id AND negative.item_id=positive.item_id AND negative.component=positive.component) ORDER BY positive.item_id,positive.component FOR SHARE OF positive`);
+   AND ${ursprung
+    ? sql`(positive.component='base' AND positive.event_id=${ursprung}
+        OR positive.component='pricing' AND positive.origin_event_id=${ursprung})`
+    : sql`NOT EXISTS(SELECT 1 FROM public.events beleg
+        WHERE beleg.tenant_id=positive.tenant_id AND beleg.id=coalesce(positive.origin_event_id,positive.event_id)
+          AND beleg.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1')`}
+   AND NOT EXISTS(SELECT 1 FROM private.order_production_snapshots negative
+     WHERE negative.tenant_id=positive.tenant_id AND negative.reverses_event_id=positive.event_id
+       AND negative.item_id=positive.item_id AND negative.component=positive.component
+       AND negative.origin_event_id IS NOT DISTINCT FROM positive.origin_event_id)
+   ORDER BY positive.item_id,positive.component,positive.event_id,positive.origin_event_id FOR SHARE OF positive`);
+ if(ursprung&&!originals.some(original=>original.component==='base'&&original.event_id===ursprung)){
+  throw Error('PRODUCTION_QUANTITY_REVERSAL_SOURCE_MISSING');
+ }
  for(const original of originals){
   const saved=await tx.execute<{event_id:string;item_id:string}>(sql`INSERT INTO private.order_production_snapshots(event_id,tenant_id,order_id,item_id,occurred_at,direction,quantity,unit,net_cents,rework,valuation,price_source,reverses_event_id,component,origin_event_id)
    SELECT event.id,positive.tenant_id,positive.order_id,positive.item_id,event.created_at,-1,positive.quantity,positive.unit,positive.net_cents,positive.rework,positive.valuation,positive.price_source,positive.event_id,positive.component,positive.origin_event_id
    FROM private.order_production_snapshots positive JOIN public.events event ON event.tenant_id=positive.tenant_id AND event.order_id=positive.order_id AND event.id=${eventId}
-   WHERE positive.tenant_id=${tenantId} AND positive.event_id=${original.event_id} AND positive.item_id=${original.item_id} AND positive.component=${original.component} RETURNING event_id,item_id`);
+   WHERE positive.tenant_id=${tenantId} AND positive.event_id=${original.event_id} AND positive.item_id=${original.item_id}
+     AND positive.component=${original.component} AND positive.direction=1
+     AND positive.origin_event_id IS NOT DISTINCT FROM ${original.origin_event_id}::text RETURNING event_id,item_id`);
   if(saved.length!==1||saved[0].event_id!==eventId||saved[0].item_id!==original.item_id)throw Error('PRODUCTION_REVERSAL_NOT_SAVED');
  }
 }

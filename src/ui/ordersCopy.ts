@@ -90,6 +90,13 @@ export const ORDER_CONTENT_COPY = {
   workTimeChanged: "Die Arbeitszeit wurde inzwischen schon korrigiert. Lade die Buchungen neu.",
 };
 export const ORDER_ITEM_COMPLETION_COPY = {
+  quantityHistory: 'Für diese Position gibt es Teilmeldungen. Ändere den Stand über die Mengenmeldung.',
+  quantityTerms: 'Menge und Einheit sind durch Teilmeldungen belegt.',
+  quantityInvoice: (nummer: string) => `Korrigiere zuerst Rechnung ${nummer} über den Rechnungskorrekturweg.`,
+  quantityReported: 'Teilmengen gemeldet',
+  quantityMissing: 'Diese Teilmeldung ist bereits zurückgenommen oder gehört zu einer anderen Position.',
+  quantityReversed: (gut: number) => gut > 0 ? `Teilmeldung zurückgenommen · Gutmenge ${gut} auf 0` : 'Teilmeldung zurückgenommen',
+  quantityOpen: 'Melde zuerst die offenen Stücke der Positionen.',
   alreadyChanged: 'Der Teilstatus hat sich bereits geändert. Öffne den Auftrag erneut.',
   forbidden: 'Diese Rolle darf den Teilstatus nicht ändern.',
   invalid: 'Teilstatus ist ungültig.',

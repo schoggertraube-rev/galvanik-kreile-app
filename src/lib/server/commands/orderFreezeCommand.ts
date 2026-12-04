@@ -1,10 +1,11 @@
 import "server-only";
 import {ORDER_ITEM_PHOTO_COPY} from '@/ui/situationCatalog';
+import {ORDER_ITEM_COMPLETION_COPY} from '@/ui/ordersCopy';
 
 import { sql } from "drizzle-orm";
 import { assertOrderTransition, ORDER_LIFECYCLE_STATUS } from "@/modules/orders/public";
 import { resolveAuthorization } from "@/lib/server/authorization";
-import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
+import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import {readHandoffIntakeOriginalsInTransaction} from '@/lib/server/orderStationAttachment';
 import {appendProductionCompletion,appendFrozenProductionExtraWork} from '@/lib/server/productionSnapshotPort';
 
@@ -247,7 +248,23 @@ function receiptMatchesIntent(receipt: OrderFrozenReceipt, input: FreezeOrderInp
     && receipt.aggregateVersion === input.expectedVersion + 1;
 }
 
-export async function freezeOrder(input: FreezeOrderInput): Promise<FreezeOrderResult> {
+export type ReadOrderPartClosure = (
+  tx: PrivilegedTenantTransaction, tenantId: string, orderId: string, version: number,
+) => Promise<ReadonlyMap<string, { offen: number }>>;
+
+export async function leseAbschlussTeilmengen(
+  tx: PrivilegedTenantTransaction, tenantId: string, orderId: string, version: number,
+  readPartClosure?: ReadOrderPartClosure,
+) {
+  if (readPartClosure) return readPartClosure(tx, tenantId, orderId, version);
+  const belege = await tx.execute(sql`SELECT 1 FROM public.events
+    WHERE tenant_id=${tenantId} AND order_id=${orderId} AND event_type='ORDER_ITEM_QUANTITY_REPORTED_V1'
+      AND status='success' AND aggregate_version<=${version} LIMIT 1`);
+  if (belege.length) throw Error("ORDER_FREEZE_PART_CLOSURE_PORT_MISSING");
+  return new Map<string, { offen: number }>();
+}
+
+export async function freezeOrder(input: FreezeOrderInput, readPartClosure?: ReadOrderPartClosure): Promise<FreezeOrderResult> {
   if (!isValidInput(input)) {
     return { code: "VALIDATION_ERROR", message: "Ungültiger Fertig-Abschluss." };
   }
@@ -366,6 +383,10 @@ export async function freezeOrder(input: FreezeOrderInput): Promise<FreezeOrderR
         return { code: "VALIDATION_ERROR", message: "Auftragsteile sind nicht fertigsetzbar." };
       }
       const pendingItemCount = itemRows.filter((item) => item.current_station_id === SOURCE_STATION).length;
+      const mengenstaende = await leseAbschlussTeilmengen(tx, authorization.data.tenantId, order.id, order.version, readPartClosure);
+      if ([...mengenstaende.values()].some(stand => stand.offen !== 0)) {
+        return { code: "VALIDATION_ERROR", message: ORDER_ITEM_COMPLETION_COPY.quantityOpen };
+      }
       const missingPhotos=await tx.execute<{id:string}>(sql`SELECT item.id FROM public.items item WHERE item.tenant_id=${authorization.data.tenantId} AND item.order_id=${order.id}
         AND NOT EXISTS(SELECT 1 FROM private.v_evidence_records_v3 photo WHERE photo.tenant_id=item.tenant_id
           AND photo.source_kind='ORDER_STATION_ATTACHMENT' AND photo.integrity_ok=true AND photo.original_state='VERIFIED'

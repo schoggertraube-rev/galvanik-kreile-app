@@ -7,7 +7,8 @@ import {recordObservedFailure} from "@/lib/server/actionObservation";
 
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { normaliseOrderPositionSurface, normaliseOrderPositionUnit, orderPositionQuantityError, orderPositionSurfaceLabel, orderPositionUnitLabel, isOrderContentPrice } from "@/lib/orderPositionContract";
+import { normaliseOrderPositionSurface, normaliseOrderPositionUnit, orderPositionQuantityError, orderPositionSurfaceLabel, orderPositionUnitLabel, isOrderContentPrice, istOrderItemTeilmeldung, istOrderItemTeilmeldungKorrektur, type OrderItemTeilmeldung, type OrderItemTeilmeldungKorrektur } from "@/lib/orderPositionContract";
+import { canonicalJson } from "@/lib/domain/canonicalJson";
 import {
   getAuthorizationActionGrants,
   hasAuthorizationArea,
@@ -52,7 +53,9 @@ export type SetOrderItemFinishedInput = {
   itemId: string;
   expectedVersion: number;
   clientEventId: string;
-  finished: boolean;
+  finished?: boolean;
+  teilmeldung?: OrderItemTeilmeldung;
+  teilmeldungKorrektur?: OrderItemTeilmeldungKorrektur;
 };
 
 export type OrderContentResult =
@@ -60,7 +63,8 @@ export type OrderContentResult =
   | { code: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_ERROR" | "UNAVAILABLE"; message: string };
 
 type OrderRow = { id: string; customer_id: string; version: number; station: string; status: string;title:string };
-type ItemRow = { id: string; catalog_service_id: string | null;unit_price_cents:number|null;vat_rate_basis_points:number|null };
+type ItemRow = { id: string; catalog_service_id: string | null;unit_price_cents:number|null;vat_rate_basis_points:number|null;
+  quantity:string;unit:string|null;hatTeilmeldung:boolean };
 type CatalogRow = { id: string; name: string; surface: string; unit: string; net_price_cents: number; vat_rate_basis_points: number; active: boolean };
 type EventRow = { id: string; user_id: string; aggregate_version: number; created_at: Date | string; payload: unknown; event_type: string; order_id: string };
 
@@ -357,7 +361,14 @@ export async function changeOrderContent(input: ChangeOrderContentInput,readCust
       if (order.version !== input.expectedVersion) return { code: "CONFLICT" as const, message: "Auftrag wurde bereits geändert." };
       if (order.status === "fertig" || order.station === "abgeholt") return { code: "CONFLICT" as const, message: "Ein abgeschlossener Auftrag kann nicht inhaltlich geändert werden." };
 
-      const existing = await tx.execute<ItemRow>(sql`SELECT id, catalog_service_id::text AS catalog_service_id,CASE WHEN preis_netto IS NULL THEN NULL ELSE round(preis_netto*100)::bigint END AS unit_price_cents,vat_rate_basis_points FROM public.items WHERE tenant_id=${auth.data.tenantId} AND order_id=${input.orderId} FOR UPDATE`);
+      const existing = await tx.execute<ItemRow>(sql`
+        SELECT item.id, item.catalog_service_id::text AS catalog_service_id,
+          CASE WHEN item.preis_netto IS NULL THEN NULL ELSE round(item.preis_netto*100)::bigint END AS unit_price_cents,
+          item.vat_rate_basis_points, item.quantity::text, item.unit,
+          EXISTS(SELECT 1 FROM public.events e WHERE e.tenant_id=item.tenant_id AND e.order_id=item.order_id
+            AND e.item_id=item.id AND e.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1' AND e.status='success') AS "hatTeilmeldung"
+        FROM public.items item WHERE item.tenant_id=${auth.data.tenantId} AND item.order_id=${input.orderId} FOR UPDATE
+      `);
       // A hidden price is not an instruction to erase it. Keep the stored
       // monetary columns under the existing order/item locks (R5).
       const canSetPrices=hasAuthorizationArea(auth.data,'preise');
@@ -384,6 +395,10 @@ export async function changeOrderContent(input: ChangeOrderContentInput,readCust
         return !canSetPrices&&current
           ? {...normalized,unitPriceCents:current.unit_price_cents===null?null:Number(current.unit_price_cents),vatRateBasisPoints:current.vat_rate_basis_points as 0|700|1900|null}:normalized;
       });
+      if (existing.some(row => row.hatTeilmeldung && normalized.some(item => item.id === row.id
+        && (item.quantity !== Number(row.quantity) || item.unit !== normaliseOrderPositionUnit(row.unit))))) {
+        return { code: "CONFLICT", message: ORDER_ITEM_COMPLETION_COPY.quantityTerms };
+      }
 
       if(!readCustomer)throw Error('ORDER_CONTENT_CUSTOMER_PORT_REQUIRED');
       const customer=await readCustomer(tx,auth.data.tenantId,order.customer_id);
@@ -414,11 +429,31 @@ export async function changeOrderContent(input: ChangeOrderContentInput,readCust
   }
 }
 
-type ProductionPricingComposition={failed:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,markerId:string)=>Promise<void>;settled:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,eventId:string)=>Promise<void>};
+export type OrderItemTeilmeldungPorts = {
+  readStand: (tx: PrivilegedTenantTransaction, tenantId: string, input: {
+    orderId: string; itemId: string; version: number; gesamtStueckzahl?: number;
+  }) => Promise<{
+    gesamtStueckzahl: number;
+    offen: number;
+    ausschussBasisVersion: number | null;
+    wirksameBelege: readonly { eventId: string; version: number }[];
+    meldungen: ReadonlyMap<string, OrderItemTeilmeldung>;
+  } | null>;
+  sperrendeRechnung: (tx: PrivilegedTenantTransaction, tenantId: string, orderId: string) => Promise<string | null>;
+  appendAusschuss: (tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: {
+    auftragId: string; itemId: string; clientEventId: string; menge: number; gesamtStueck: number; grund: string;
+  }) => Promise<{ code: string; quittung?: { version: number } }>;
+};
+
+type ProductionPricingComposition={teilmeldung?:OrderItemTeilmeldungPorts;failed:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,markerId:string)=>Promise<void>;settled:(tx:PrivilegedTenantTransaction,auth:AuthorizationSnapshot,eventId:string)=>Promise<void>};
 export async function setOrderItemFinished(input: SetOrderItemFinishedInput, composition?: ProductionPricingComposition): Promise<OrderContentResult> {
   if (!validOrderItemFinishInput(input)) return { code: "VALIDATION_ERROR", message: ORDER_ITEM_COMPLETION_COPY.invalid };
   const auth = await authorization("status");
   if (!auth.ok) return auth.result;
+  if ((input.teilmeldung || input.teilmeldungKorrektur) && (!auth.data.active || auth.data.packageSwitches?.p3_werkstatt !== true
+    || !hasAuthorizationArea(auth.data, "auftraege"))) {
+    return { code: "FORBIDDEN", message: ORDER_ITEM_COMPLETION_COPY.forbidden };
+  }
   if (input.offlineOriginal && (input.offlineOriginal.actorId !== auth.data.userId || input.offlineOriginal.clientEventId !== input.clientEventId)) {
     return { code: "CONFLICT", message: ORDER_REQUEST_COPY.intentConflict };
   }
@@ -431,15 +466,20 @@ export async function setOrderItemFinished(input: SetOrderItemFinishedInput, com
 }
 
 function validOrderItemFinishInput(input: SetOrderItemFinishedInput) {
-  return validBase(input) && UUID.test(input.itemId) && typeof input.finished === "boolean"
-    && (input.offlineOriginal === undefined || isOfflineOriginal(input.offlineOriginal));
+  if (!validBase(input) || typeof input.itemId !== "string" || !UUID.test(input.itemId)
+    || (input.offlineOriginal !== undefined && !isOfflineOriginal(input.offlineOriginal))) return false;
+  if (input.teilmeldung !== undefined) {
+    return input.finished === undefined && input.teilmeldungKorrektur === undefined && istOrderItemTeilmeldung(input.teilmeldung);
+  }
+  return input.teilmeldungKorrektur === undefined ? typeof input.finished === "boolean"
+    : input.finished === undefined && istOrderItemTeilmeldungKorrektur(input.teilmeldungKorrektur);
 }
 
 /** Nutzt beim Bündel-Lauf dieselbe Fertigmeldung innerhalb der Lauftransaktion. */
 export function setOrderItemFinishedInTransaction(
   tx: PrivilegedTenantTransaction,
   auth: AuthorizationSnapshot,
-  input: Omit<SetOrderItemFinishedInput, "offlineOriginal">,
+  input: Omit<SetOrderItemFinishedInput, "offlineOriginal" | "teilmeldung" | "teilmeldungKorrektur"> & { finished: boolean },
   composition?: ProductionPricingComposition,
 ): Promise<OrderContentResult> {
   if (!auth.active || !auth.permissions.includes("perm_op_status")) {
@@ -459,7 +499,15 @@ async function writeOrderItemFinished(
   composition?: ProductionPricingComposition,
 ): Promise<OrderContentResult> {
   if (input.offlineOriginal) input = { ...input, offlineOriginal: normalizeOfflineOriginal(input.offlineOriginal) };
-  const requestHash = hash(input);
+  const mengenbefehl = input.teilmeldung || input.teilmeldungKorrektur;
+  const requestHash = mengenbefehl
+    ? createHash("sha256").update(canonicalJson({
+      orderId: input.orderId, itemId: input.itemId, expectedVersion: input.expectedVersion,
+      teilmeldung: input.teilmeldung, teilmeldungKorrektur: input.teilmeldungKorrektur,
+    })).digest("hex")
+    : hash(input);
+  const eventType = input.teilmeldung ? "ORDER_ITEM_QUANTITY_REPORTED_V1"
+    : input.teilmeldungKorrektur ? "ORDER_ITEM_QUANTITY_REVERSED_V1" : "ORDER_ITEM_FINISHED_CHANGED_V1";
   const pricing = async (eventId: string, work: () => Promise<void>): Promise<string | null> => {
     try {
       await work();
@@ -490,7 +538,7 @@ async function writeOrderItemFinished(
   const replay = await tx.execute<EventRow>(sql`SELECT id, user_id::text AS user_id, aggregate_version, created_at, payload, event_type, order_id FROM public.events WHERE tenant_id=${auth.tenantId} AND client_event_id=${input.clientEventId}::uuid LIMIT 2`);
   if (replay.length) {
     const row = replay[0]; const payload = row?.payload as { requestHash?: unknown } | null;
-    if(!(replay.length===1&&row&&row.user_id===auth.userId&&row.event_type==="ORDER_ITEM_FINISHED_CHANGED_V1"&&row.order_id===input.orderId&&payload?.requestHash===requestHash))return {code:"CONFLICT" as const,message:ORDER_REQUEST_COPY.intentConflict};
+    if(!(replay.length===1&&row&&row.user_id===auth.userId&&row.event_type===eventType&&row.order_id===input.orderId&&payload?.requestHash===requestHash))return {code:"CONFLICT" as const,message:ORDER_REQUEST_COPY.intentConflict};
     const hinweis = input.offlineOriginal && input.finished
       ? await pricing(row.id, () => repairProductionCompletionPricing(tx, auth, input.orderId, row.id))
       : null;
@@ -500,17 +548,36 @@ async function writeOrderItemFinished(
   const orders = await tx.execute<OrderRow>(sql`SELECT id, customer_id, version, station, status FROM public.orders WHERE tenant_id=${auth.tenantId} AND id=${input.orderId} FOR UPDATE`);
   const order = orders[0];
   if (orders.length !== 1 || !order) return { code: "NOT_FOUND" as const, message: "Auftrag nicht verfügbar." };
-  const outsideGalvanik = input.finished && order.station !== "galvanik";
+  const outsideGalvanik = (input.finished || mengenbefehl) && order.station !== "galvanik";
   if (!outsideGalvanik) {
     if (order.version !== input.expectedVersion) return { code: "CONFLICT" as const, message: "Auftrag wurde bereits geändert." };
     if (order.status === "fertig" || order.station === "abgeholt") return { code: "CONFLICT" as const, message: "Der Teilstatus ist bereits abgeschlossen." };
   }
   // A fresh request identifier is not a new completion edge. The order lock
   // serializes competing requests; genuine same-key retries returned above.
-  const current = await tx.execute<{ name: string; current_station_id: string }>(sql`SELECT name, current_station_id FROM public.items WHERE tenant_id=${auth.tenantId} AND order_id=${input.orderId} AND id=${input.itemId} FOR UPDATE`);
+  const current = await tx.execute<{ name: string; current_station_id: string; hatTeilmeldung: boolean }>(sql`
+    SELECT item.name, item.current_station_id, EXISTS (
+      SELECT 1 FROM public.events meldung
+      WHERE meldung.tenant_id=item.tenant_id AND meldung.order_id=item.order_id AND meldung.item_id=item.id
+        AND meldung.event_type='ORDER_ITEM_QUANTITY_REPORTED_V1' AND meldung.status='success'
+    ) AS "hatTeilmeldung"
+    FROM public.items item WHERE item.tenant_id=${auth.tenantId} AND item.order_id=${input.orderId} AND item.id=${input.itemId} FOR UPDATE
+  `);
   const item = current[0];
   if (current.length !== 1 || !item) return { code: "NOT_FOUND" as const, message: "Teil nicht verfügbar." };
   if (outsideGalvanik) return { code: "CONFLICT" as const, message: ORDER_ITEM_COMPLETION_COPY.notInGalvanik(item.name) };
+  if (mengenbefehl) {
+    if (input.teilmeldung && item.current_station_id === "fertig") {
+      return { code: "CONFLICT", message: ORDER_ITEM_COMPLETION_COPY.alreadyChanged };
+    }
+    if (!composition?.teilmeldung) throw Error("ORDER_ITEM_QUANTITY_PORTS_MISSING");
+    const rechnung = await composition.teilmeldung.sperrendeRechnung(tx, auth.tenantId, input.orderId);
+    if (rechnung !== null) return { code: "CONFLICT", message: ORDER_ITEM_COMPLETION_COPY.quantityInvoice(rechnung) };
+    return input.teilmeldung
+      ? writeOrderItemQuantity(tx, auth, input, input.teilmeldung, order, requestHash, composition.teilmeldung)
+      : reverseOrderItemQuantity(tx, auth, input, input.teilmeldungKorrektur!, order, requestHash, composition.teilmeldung);
+  }
+  if (item.hatTeilmeldung) return { code: "CONFLICT" as const, message: ORDER_ITEM_COMPLETION_COPY.quantityHistory };
   if ((item.current_station_id === "fertig") === input.finished) return { code: "CONFLICT" as const, message: ORDER_ITEM_COMPLETION_COPY.alreadyChanged };
   const changed = await tx.execute<{ id: string }>(sql`UPDATE public.items SET current_station_id=${input.finished ? "fertig" : order.station} WHERE tenant_id=${auth.tenantId} AND order_id=${input.orderId} AND id=${input.itemId} RETURNING id`);
   if (changed.length !== 1) return { code: "NOT_FOUND" as const, message: "Teil nicht verfügbar." };
@@ -527,6 +594,115 @@ async function writeOrderItemFinished(
     await appendProductionReversals(tx, auth.tenantId, events[0].id, [input.itemId]);
   }
   return { code: "OK", receipt: receipt(events[0]), replayed: false };
+}
+
+async function writeOrderItemQuantity(
+  tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: SetOrderItemFinishedInput,
+  meldung: OrderItemTeilmeldung, order: OrderRow, requestHash: string, ports: OrderItemTeilmeldungPorts,
+): Promise<OrderContentResult> {
+  const { orderId, itemId, clientEventId } = input;
+  const { gut, nacharbeit, ausschuss, rueckgabe } = meldung;
+  const stand = await ports.readStand(tx, auth.tenantId, {
+    orderId, itemId, version: order.version, gesamtStueckzahl: meldung.gesamtStueckzahl,
+  });
+  if (!stand || !Number.isSafeInteger(stand.gesamtStueckzahl) || stand.gesamtStueckzahl <= 0
+    || !Number.isSafeInteger(stand.offen) || stand.offen > stand.gesamtStueckzahl
+    || (meldung.gesamtStueckzahl !== undefined && meldung.gesamtStueckzahl !== stand.gesamtStueckzahl)
+    || gut + nacharbeit + ausschuss + rueckgabe > stand.offen) {
+    return { code: "VALIDATION_ERROR", message: ORDER_ITEM_COMPLETION_COPY.invalid };
+  }
+
+  let version = order.version;
+  if (ausschuss > 0) {
+    const folge = await ports.appendAusschuss(tx, auth, {
+      auftragId: orderId, itemId, clientEventId, menge: ausschuss,
+      gesamtStueck: stand.gesamtStueckzahl, grund: meldung.ausschussgrund!.trim(),
+    });
+    if (folge.code !== "OK" || folge.quittung?.version !== version + 1) {
+      throw Error("ORDER_ITEM_QUANTITY_SCRAP_NOT_SAVED");
+    }
+    version = folge.quittung.version;
+  }
+
+  const event = await appendOrderItemQuantityEvent(tx, auth, input, order, version, {
+    type: "ORDER_ITEM_QUANTITY_REPORTED_V1", description: ORDER_ITEM_COMPLETION_COPY.quantityReported,
+    payload: { requestHash, itemId, gesamtStueckzahl: stand.gesamtStueckzahl,
+    meldung: { gut, nacharbeit, ausschuss, rueckgabe,
+      ...(rueckgabe > 0 ? { rueckgabegrund: meldung.rueckgabegrund!.trim() } : {}),
+      ...(ausschuss > 0 ? { ausschussgrund: meldung.ausschussgrund!.trim() } : {}) },
+    },
+  });
+  if (gut > 0) await appendProductionCompletion(tx, auth.tenantId, orderId, event.id, [itemId]);
+  if (stand.offen === gut + ausschuss + rueckgabe) await schreibeTeilStation(tx, auth, input, "fertig");
+  return { code: "OK", receipt: receipt(event), replayed: false };
+}
+
+async function reverseOrderItemQuantity(
+  tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: SetOrderItemFinishedInput,
+  korrektur: OrderItemTeilmeldungKorrektur, order: OrderRow, requestHash: string, ports: OrderItemTeilmeldungPorts,
+): Promise<OrderContentResult> {
+  const { orderId, itemId, clientEventId } = input;
+  const stand = await ports.readStand(tx, auth.tenantId, { orderId, itemId, version: order.version });
+  const original = stand?.wirksameBelege.find(beleg => beleg.eventId === korrektur.meldungId);
+  const vorher = stand?.meldungen.get(korrektur.meldungId);
+  if (!stand || !original || !vorher) return { code: "CONFLICT", message: ORDER_ITEM_COMPLETION_COPY.quantityMissing };
+  const grund = korrektur.grund.trim();
+  let version = order.version;
+  // Eine spätere absolute Korrektur übernimmt die Ausschussmenge für alle ihr vorausgehenden Meldungen.
+  const ausschussAbzug = (stand.ausschussBasisVersion ?? 0) < original.version ? vorher.ausschuss : 0;
+  if (ausschussAbzug > 0) {
+    const folge = await ports.appendAusschuss(tx, auth, {
+      auftragId: orderId, itemId, clientEventId, menge: -ausschussAbzug, gesamtStueck: stand.gesamtStueckzahl, grund,
+    });
+    if (folge.code !== "OK" || folge.quittung?.version !== version + 1) throw Error("ORDER_ITEM_QUANTITY_SCRAP_NOT_REVERSED");
+    version = folge.quittung.version;
+  }
+  const event = await appendOrderItemQuantityEvent(tx, auth, input, order, version, {
+    type: "ORDER_ITEM_QUANTITY_REVERSED_V1", description: ORDER_ITEM_COMPLETION_COPY.quantityReversed(vorher.gut),
+    payload: { requestHash, itemId, gesamtStueckzahl: stand.gesamtStueckzahl, reversesEventId: original.eventId, grund,
+      vorher, nachher: { gut: 0, nacharbeit: 0, ausschuss: 0, rueckgabe: 0 } },
+  });
+  if (vorher.gut > 0) await appendProductionReversals(tx, auth.tenantId, event.id, [itemId], original.eventId);
+  if (stand.offen + vorher.gut + ausschussAbzug + vorher.rueckgabe > 0) {
+    await schreibeTeilStation(tx, auth, input, order.station);
+  }
+  return { code: "OK", receipt: receipt(event), replayed: false };
+}
+
+async function appendOrderItemQuantityEvent(
+  tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: SetOrderItemFinishedInput, order: OrderRow,
+  version: number, event: { type: string; description: string; payload: object },
+) {
+  const { orderId, itemId, clientEventId } = input;
+  const updated = await tx.execute<{ version: number }>(sql`
+    UPDATE public.orders SET version=version+1
+    WHERE tenant_id=${auth.tenantId} AND id=${orderId} AND version=${version} RETURNING version
+  `);
+  if (updated.length !== 1 || updated[0]?.version !== version + 1) throw Error("ORDER_ITEM_QUANTITY_VERSION_INVALID");
+  const payload = JSON.stringify({
+    ...event.payload,
+    ...(input.offlineOriginal ? { offlineOriginal: input.offlineOriginal,
+      ...(offlineOccurrenceTime(input.offlineOriginal.deviceCapturedAt).geraetezeit_abweichend
+        ? { geraetezeit_abweichend: true } : {}) } : {}),
+  });
+  const events = await tx.execute<EventRow>(sql`
+    INSERT INTO public.events (id, tenant_id, order_id, item_id, event_type, description, payload,
+      status, user_id, station, client_event_id, event_schema_version, aggregate_version)
+    VALUES (${randomUUID()}, ${auth.tenantId}, ${orderId}, ${itemId}, ${event.type},
+      ${event.description}, ${payload}::jsonb, 'success', ${auth.userId}::uuid, ${order.station},
+      ${clientEventId}::uuid, 1, ${updated[0].version})
+    RETURNING id, user_id::text AS user_id, aggregate_version, created_at, payload, event_type, order_id
+  `);
+  if (events.length !== 1 || !events[0]) throw Error("ORDER_ITEM_QUANTITY_EVENT_MISSING");
+  return events[0];
+}
+
+async function schreibeTeilStation(
+  tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: SetOrderItemFinishedInput, station: string,
+) {
+  const items = await tx.execute(sql`UPDATE public.items SET current_station_id=${station}
+    WHERE tenant_id=${auth.tenantId} AND order_id=${input.orderId} AND id=${input.itemId} RETURNING id`);
+  if (items.length !== 1) throw Error("ORDER_ITEM_QUANTITY_ITEM_NOT_UPDATED");
 }
 
 function handoverCustomerEventKey(id:string){const h=createHash('sha256').update('mail-handover-customer:'+id).digest().subarray(0,16);h[6]=(h[6]&15)|80;h[8]=(h[8]&63)|128;const s=h.toString('hex');return `${s.slice(0,8)}-${s.slice(8,12)}-${s.slice(12,16)}-${s.slice(16,20)}-${s.slice(20)}`;}

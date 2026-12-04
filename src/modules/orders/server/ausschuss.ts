@@ -44,10 +44,13 @@ export async function leseAusschuss(
   const ids = sql.join(auftragIds.map(id => sql`${id}::text`), sql`, `);
   return tx.execute<Omit<AusschussQuittung, "menge" | "gesamt"> & {
     menge: string; gesamt: string | null; grund: string; akteur: string; erfasstAm: string;
+    absoluteVersion: number | null;
   }>(sql`
     SELECT DISTINCT ON (order_id, item_id) id AS "eventId", order_id AS "auftragId", item_id AS "itemId",
       payload->>'menge' AS menge, payload->>'gesamt_stueck' AS gesamt, payload->>'grund' AS grund,
       aggregate_version AS version, user_id::text AS akteur,
+      max(aggregate_version) FILTER (WHERE NOT (payload ? 'u5bDelta'))
+        OVER (PARTITION BY order_id, item_id) AS "absoluteVersion",
       to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "erfasstAm"
     FROM public.events WHERE tenant_id = ${tenantId} AND order_id IN (${ids})
       AND event_type = ${MELDUNG} AND status = 'success'
@@ -56,7 +59,12 @@ export async function leseAusschuss(
   `);
 }
 
-export async function meldeAusschuss(auth: AuthorizationSnapshot, eingabe: AusschussEingabe, ports: AusschussPorts) {
+export async function meldeAusschuss(
+  auth: AuthorizationSnapshot,
+  eingabe: AusschussEingabe,
+  ports: AusschussPorts,
+  folgewirkung?: { tx: PrivilegedTenantTransaction },
+) {
   if (!auth.active || auth.packageSwitches?.p3_werkstatt !== true
     || !hasAuthorizationArea(auth, "auftraege") || !auth.permissions.includes("perm_op_status")) {
     return { code: "FORBIDDEN" as const };
@@ -66,11 +74,19 @@ export async function meldeAusschuss(auth: AuthorizationSnapshot, eingabe: Aussc
     || typeof eingabe.clientEventId !== "string" || !UUID.test(eingabe.clientEventId)) {
     return { code: "VALIDATION_ERROR" as const };
   }
-  const { auftragId, itemId, menge, gesamtStueck, clientEventId } = eingabe;
+  const { auftragId, itemId, menge: eingabemenge, gesamtStueck } = eingabe;
+  const originalId = eingabe.clientEventId.toLowerCase();
+  const ableitung = createHash("sha256").update(`orders:u5b:ausschuss:${originalId}:${itemId}`).digest("hex");
+  const clientEventId = folgewirkung
+    ? `${ableitung.slice(0, 8)}-${ableitung.slice(8, 12)}-5${ableitung.slice(13, 16)}-8${ableitung.slice(17, 20)}-${ableitung.slice(20, 32)}`
+    : eingabe.clientEventId;
+  if (!Number.isSafeInteger(eingabemenge) || (folgewirkung && eingabemenge === 0)) {
+    return { code: "VALIDATION_ERROR" as const };
+  }
   const grund = typeof eingabe.grund === "string" ? eingabe.grund.trim() : "";
   if (!grund) return { code: "VALIDATION_ERROR" as const, message: WORK_TIME_COPY.scrapReasonRequired };
-  const hash = createHash("sha256").update(JSON.stringify({ auftragId, itemId, menge, gesamtStueck, grund })).digest("hex");
-  return withPrivilegedTenantTransaction(auth, async tx => {
+  const hash = createHash("sha256").update(JSON.stringify({ auftragId, itemId, menge: eingabemenge, gesamtStueck, grund, ...(folgewirkung ? { folgewirkung: true } : {}) })).digest("hex");
+  const speichern = async (tx: PrivilegedTenantTransaction) => {
     const tenant = auth.tenantId;
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
       'orders:ausschuss:' || ${tenant} || ':' || ${clientEventId.toLowerCase()}, 0))`);
@@ -120,8 +136,19 @@ export async function meldeAusschuss(auth: AuthorizationSnapshot, eingabe: Aussc
       return { code: "STUECKZAHL_FEHLT" as const, message: WORK_TIME_COPY.scrapTotalPiecesRequired(orderPositionUnitLabel(einheit)) };
     }
     const gesamt = String(stueckzahl);
-    if (!Number.isSafeInteger(menge) || menge < 0 || menge > stueckzahl) {
+    const bisher = folgewirkung
+      ? (await leseAusschuss(tx, tenant, [auftragId])).find(meldung => meldung.itemId === itemId)
+      : undefined;
+    const menge = Number(bisher?.menge ?? 0) + eingabemenge;
+    const mengenstand = folgewirkung ? undefined
+      : (await (await import("./teilmeldungen")).leseTeilmeldungsstaende(tx, tenant, auftragId, teil.version)).get(itemId);
+    const maxAusschuss = mengenstand
+      ? mengenstand.gesamtStueckzahl - mengenstand.abgeschlossen.gut - mengenstand.abgeschlossen.rueckgabe : stueckzahl;
+    if (!Number.isSafeInteger(menge) || menge < 0 || menge > maxAusschuss) {
       return { code: "VALIDATION_ERROR" as const, message: WORK_TIME_COPY.scrapQuantityInvalid(gesamt) };
+    }
+    if (mengenstand && (mengenstand.gesamtStueckzahl !== stueckzahl || teil.station !== "galvanik")) {
+      return { code: "CONFLICT" as const, message: WORK_TIME_COPY.itemUnavailable };
     }
 
     const version = teil.version + 1;
@@ -135,10 +162,17 @@ export async function meldeAusschuss(auth: AuthorizationSnapshot, eingabe: Aussc
         client_event_id, correlation_id, event_schema_version, aggregate_version, station, payload, status, created_at
       ) VALUES (${eventId}, ${tenant}, ${auftragId}, ${itemId}, ${MELDUNG},
         ${WORK_TIME_COPY.scrapHistory(menge, gesamt, grund)}, ${auth.userId}::uuid,
-        ${clientEventId}::uuid, ${clientEventId}::uuid, 1, ${version}, ${teil.station},
-        ${JSON.stringify({ hash, menge, gesamt_stueck: stueckzahl, grund })}::jsonb,
+        ${clientEventId}::uuid, ${folgewirkung ? originalId : clientEventId}::uuid, 1, ${version}, ${teil.station},
+        ${JSON.stringify({ hash, menge, gesamt_stueck: stueckzahl, grund,
+          ...(folgewirkung ? { u5bDelta: eingabemenge } : {}) })}::jsonb,
         'success', statement_timestamp() AT TIME ZONE 'UTC') RETURNING id`);
     if (event.length !== 1) throw Error("AUSSCHUSS_EREIGNIS_FEHLT");
+    if (mengenstand) {
+      const station = menge === maxAusschuss ? "fertig" : teil.station;
+      const aktualisiert = await tx.execute(sql`UPDATE public.items SET current_station_id=${station}
+        WHERE tenant_id=${tenant} AND order_id=${auftragId} AND id=${itemId} RETURNING id`);
+      if (aktualisiert.length !== 1) throw Error("AUSSCHUSS_TEILSTAND_FEHLT");
+    }
     const stand = new Map((await leseAusschuss(tx, tenant, [auftragId])).map(meldung => [meldung.itemId, meldung]));
     const vollstaendig = positionen.every(position => {
       const meldung = stand.get(position.itemId);
@@ -148,5 +182,6 @@ export async function meldeAusschuss(auth: AuthorizationSnapshot, eingabe: Aussc
     });
     await ports.aktualisiereAnliegen(tx, auth, { auftragId, clientEventId, vollstaendig });
     return { code: "OK" as const, quittung };
-  });
+  };
+  return folgewirkung ? speichern(folgewirkung.tx) : withPrivilegedTenantTransaction(auth, speichern);
 }

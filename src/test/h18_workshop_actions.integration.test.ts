@@ -183,6 +183,110 @@ afterAll(async () => {
 });
 
 describe("H18 workshop Server Actions against the real replay database", () => {
+  it("U5b: bewertet zwei Teilmeldungen getrennt nach und nimmt jede exakt einmal zurück", async () => {
+    const { changeOrderContentAction, freezeOrderAction, setOrderItemFinishedAction, transitionWareneingangToGalvanikAction } =
+      await import("@/app/actions/orders.actions");
+    const { issueInvoiceAction } = await import("@/app/actions/invoices.actions");
+    const { replayOfflineWorkshopAction } = await import("@/app/actions/offlineWorkshop.actions");
+    const { offlinePartition } = await import("@/lib/server/offlinePartition");
+    const mandant = KREILE_TENANT_SLUG;
+    const full = await createFixture();
+    const { createOrderIntakeAction } = await import("@/app/actions/eingang.actions");
+    const { leseTeilmeldungsstaende } = await import("@/modules/orders/server-public");
+    const { withPrivilegedTenantTransaction } = await import("@/lib/server/privilegedDb");
+    const { ORDER_ITEM_COMPLETION_COPY } = await import("@/ui/ordersCopy");
+    const angelegt = await withSession(full, () => createOrderIntakeAction({
+      geprueft: true, clientEventId: randomUUID(),
+      customer: { mode: "EXISTING", customerId: full.customerId },
+      dueDate: "2027-05-15", termStatus: "bestaetigt", intakeSource: "persoenlich",
+      handoverMode: "pickup", paymentMode: "rechnung", note: "TEST U5b Mengenpreis",
+      items: [{ catalogServiceId: null, name: "TEST U5b Mengenpreis Teil", quantity: 10,
+        material: "Messing", surfaceRequested: "verchromen", executionRequested: "offen",
+        unit: "stueck", unitPriceCents: 1000, vatRateBasisPoints: 1900 }],
+    }));
+    if (angelegt.code !== "OK") throw Error("TEST_U5B_EINGANG: " + angelegt.code);
+    const auftrag = angelegt.receipt;
+    const { orderId } = auftrag;
+    const [teil] = auftrag.items;
+    const itemId = teil.id;
+    const scope = offlinePartition({ tenantId: mandant, userId: full.actorId });
+    const naht = { orderId, itemId };
+    type Eingabe = Parameters<typeof setOrderItemFinishedAction>[0];
+    const replay = (input: Eingabe) => withSession(full, () => replayOfflineWorkshopAction(scope, {
+      kind: "workshop", command: "item.finished", id: input.clientEventId, itemId: orderId,
+      deviceCapturedAt: new Date().toISOString(), input,
+    }));
+    const erfolg = (result: Awaited<ReturnType<typeof setOrderItemFinishedAction>>) => {
+      if (result.code !== "OK") throw Error("TEST_U5B_SPEICHERN: " + result.code + " · " + result.message);
+      return result.receipt;
+    };
+    const buchen = (gut: number, expectedVersion: number) => ({
+      ...naht, expectedVersion, clientEventId: randomUUID(),
+      teilmeldung: { gut, gesamtStueckzahl: 10, nacharbeit: 0, ausschuss: 0, rueckgabe: 0 },
+    });
+    const [paket] = await sql<{enabled:boolean}[]>`SELECT enabled FROM public.feature_flags WHERE id='p3_werkstatt'`;
+    if (!paket) throw Error("TEST_WERKSTATT_SCHALTER_FEHLT");
+    try {
+      await sql`UPDATE public.feature_flags SET enabled=true WHERE id='p3_werkstatt'`;
+      const gestartet = await withSession(full, () => transitionWareneingangToGalvanikAction({
+        orderId, expectedVersion: 1, clientEventId: randomUUID(),
+      }));
+      if (gestartet.code !== "OK") throw Error("TEST_U5B_GALVANIK: " + gestartet.code);
+      const erste = erfolg(await withSession(full, () =>
+        setOrderItemFinishedAction(buchen(3, gestartet.receipt.aggregateVersion))));
+      const offlineZweite = await replay(buchen(2, erste.aggregateVersion));
+      if (offlineZweite.code !== "OK") throw Error("TEST_U5B_OFFLINE: " + offlineZweite.code);
+      const zweite = offlineZweite.receipt;
+      const neuerPreis = await withSession(full, () => changeOrderContentAction({
+        orderId, expectedVersion: zweite.aggregateVersion, clientEventId: randomUUID(), note: null,
+        items: [{ id: itemId, name: teil.name, quantity: 10, catalogServiceId: null, material: "Messing",
+          surface: "verchromen", unit: "stueck", unitPriceCents: 1200, vatRateBasisPoints: 1900 }],
+      }));
+      const preisereignis = erfolg(neuerPreis);
+      const differenzen = await sql`SELECT origin_event_id AS ursprung, net_cents::int AS cents
+        FROM private.order_production_snapshots
+        WHERE tenant_id=${mandant} AND order_id=${orderId} AND item_id=${itemId}
+          AND event_id=${preisereignis.eventId} AND component='pricing' AND direction=1`;
+      expect(differenzen).toHaveLength(2);
+      expect(differenzen).toEqual(expect.arrayContaining([
+        { ursprung: erste.eventId, cents: 600 }, { ursprung: zweite.eventId, cents: 400 },
+      ]));
+
+      const stand = async () => (await sql`SELECT count(*)::int AS buchungen,
+          coalesce(sum(direction * net_cents),0)::int AS cents
+          FROM private.order_production_snapshots WHERE tenant_id=${mandant} AND order_id=${orderId} AND item_id=${itemId}`)[0];
+      expect(await stand()).toEqual({ buchungen: 4, cents: 6000 });
+      const ersteKorrektur = {
+        ...naht, expectedVersion: preisereignis.aggregateVersion, clientEventId: randomUUID(),
+        teilmeldungKorrektur: { meldungId: erste.eventId, grund: "TEST erste Gutmenge berichtigt" },
+      };
+      const ruecknahme = erfolg(await withSession(full, () => setOrderItemFinishedAction(ersteKorrektur)));
+      expect(await stand()).toEqual({ buchungen: 6, cents: 2400 });
+      expect(await replay(ersteKorrektur)).toMatchObject({ code: "OK", replayed: true, receipt: ruecknahme });
+      expect(await stand()).toEqual({ buchungen: 6, cents: 2400 });
+
+      await expect(withSession(full, () => freezeOrderAction({
+        orderId, expectedVersion: ruecknahme.aggregateVersion, clientEventId: randomUUID(), freezeId: randomUUID(),
+      }))).resolves.toEqual({ code: "VALIDATION_ERROR", message: ORDER_ITEM_COMPLETION_COPY.quantityOpen });
+      await expect(withSession(full, () => issueInvoiceAction({
+        orderId, expectedVersion: ruecknahme.aggregateVersion, clientEventId: randomUUID(),
+      }))).resolves.toMatchObject({ code: "VALIDATION_ERROR" });
+
+      const zweiteRuecknahme = erfolg(await withSession(full, () => setOrderItemFinishedAction({
+        ...naht, expectedVersion: ruecknahme.aggregateVersion, clientEventId: randomUUID(),
+        teilmeldungKorrektur: { meldungId: zweite.eventId, grund: "TEST zweite Gutmenge berichtigt" },
+      })));
+      expect(await stand()).toEqual({ buchungen: 8, cents: 0 });
+      const mengenstand = await withPrivilegedTenantTransaction({ tenantId: mandant }, tx =>
+        leseTeilmeldungsstaende(tx, mandant, orderId, zweiteRuecknahme.aggregateVersion));
+      expect(mengenstand.get(itemId)).toMatchObject({ offen: 10, abgeschlossen: { gut: 0 } });
+      expect(await sql`SELECT current_station_id FROM public.items WHERE tenant_id=${mandant} AND id=${itemId}`)
+        .toEqual([{ current_station_id: "galvanik" }]);
+    } finally {
+      await sql`UPDATE public.feature_flags SET enabled=${paket.enabled} WHERE id='p3_werkstatt'`;
+    }
+  });
+
   it("changes payment mode, moves stations and marks a part finished with DB, event and view readback", async () => {
     const fixture = await createFixture();
     const order = await createOrder(fixture, "A", "vorkasse");

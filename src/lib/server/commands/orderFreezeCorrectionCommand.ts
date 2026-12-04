@@ -1,5 +1,6 @@
 import "server-only";
 import {appendProductionReversals} from '@/lib/server/productionSnapshotPort';
+import {leseAbschlussTeilmengen,type ReadOrderPartClosure} from './orderFreezeCommand';
 
 import { sql } from "drizzle-orm";
 import { resolveAuthorization } from "@/lib/server/authorization";
@@ -168,6 +169,7 @@ function receiptMatchesIntent(
 
 export async function reopenFrozenOrder(
   input: ReopenFrozenOrderInput,
+  readPartClosure?: ReadOrderPartClosure,
 ): Promise<ReopenFrozenOrderResult> {
   if (!exactInput(input)) {
     return { code: "VALIDATION_ERROR", message: "Ungültige Freeze-Korrektur." };
@@ -342,6 +344,8 @@ export async function reopenFrozenOrder(
         return { code: "VALIDATION_ERROR", message: "Auftragsteile sind nicht korrekturfähig." };
       }
 
+      const mengenstaende = await leseAbschlussTeilmengen(tx, authorization.data.tenantId, order.id, order.version, readPartClosure);
+      const offeneTeile = itemRows.filter(item => mengenstaende.get(item.id)?.offen !== 0).map(item => item.id);
       const nextVersion = input.expectedVersion + 1;
       assertOrderTransition(SOURCE_STATION, TARGET_STATION);
       const updatedOrders = await tx.execute<{ id: string; version: number }>(sql`
@@ -365,16 +369,17 @@ export async function reopenFrozenOrder(
         return { code: "CONFLICT", message: "Auftrag wurde bereits geändert." };
       }
 
-      if (itemRows.length > 0) {
+      if (offeneTeile.length > 0) {
         const updatedItems = await tx.execute<{ id: string }>(sql`
           UPDATE public.items
           SET current_station_id = ${TARGET_STATION}
           WHERE tenant_id = ${authorization.data.tenantId}
             AND order_id = ${order.id}
+            AND id = ANY(ARRAY[${sql.join(offeneTeile.map(id => sql`${id}`), sql`, `)}]::text[])
             AND current_station_id = ${SOURCE_STATION}
           RETURNING id
         `);
-        if (updatedItems.length !== itemRows.length) throw new Error("ORDER_FREEZE_CORRECTION_ITEM_MISMATCH");
+        if (updatedItems.length !== offeneTeile.length) throw new Error("ORDER_FREEZE_CORRECTION_ITEM_MISMATCH");
       }
 
       const eventRows = await tx.execute<{ event_id: string }>(sql`
