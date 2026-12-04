@@ -93,7 +93,7 @@ export const ORDER_ITEM_COMPLETION_COPY = {
   alreadyChanged: 'Der Teilstatus hat sich bereits geändert. Öffne den Auftrag erneut.',
   forbidden: 'Diese Rolle darf den Teilstatus nicht ändern.',
   invalid: 'Teilstatus ist ungültig.',
-  notInGalvanik: (name: string) => `Teil ${name} ist nicht in der Galvanik.`,
+  notInGalvanik: (name: string) => `Teil ${name} ist nicht in der Galvanik – übergib den Auftrag zuerst mit „In Galvanik“.`,
 };
 export const ORDER_SCRAP_COPY = {
   allParts: "Alle Teile sind Ausschuss. Leg in der Auftragskarte fest, ob du reklamierst oder nacharbeitest.",
@@ -106,8 +106,12 @@ export const ORDER_STATION_COPY:Readonly<Record<string,string>>={wareneingang:'A
 export const ORDER_BUENDEL_LAUF_COPY = {
   started: (oberflaeche: string) => `${oberflaeche}-Lauf gestartet`,
   completed: (oberflaeche: string) => `${oberflaeche}-Lauf abgeschlossen`,
+  cancelled: (oberflaeche: string) => `${oberflaeche}-Lauf abgebrochen – die Teile sind wieder frei.`,
   itemOccupied: "Wähle ein anderes Teil. Dieses Teil gehört bereits zu einem offenen Bündel-Lauf.",
-  itemsNoLongerOpen: "Lade die Werkstatt neu. Mindestens ein Teil des Bündel-Laufs ist nicht mehr offen.",
+  selectionUnavailable: "Lade die Werkstatt neu. Mindestens ein Teil des Bündel-Laufs ist nicht mehr offen.",
+  itemsNoLongerOpen: (auftraege: string) => `Teile aus ${auftraege} sind nicht mehr offen – der Lauf schließt ohne sie ab.`,
+  noOpenParts: "Keine offenen Teile mehr – brich den Lauf ab oder buche die Zeit am Auftrag.",
+  notInGalvanik: (nummer: string) => `Auftrag ${nummer} ist noch nicht in der Galvanik – übergib ihn zuerst mit „In Galvanik“.`,
   runNotFound: "Wähle den Lauf erneut in der Werkstatt. Dieser Bündel-Lauf wurde nicht gefunden.",
 } as const;
 

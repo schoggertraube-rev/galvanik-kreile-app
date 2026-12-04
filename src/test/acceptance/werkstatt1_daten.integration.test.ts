@@ -24,7 +24,7 @@ import { fertigtermin } from "@/modules/orders/public";
 import { hatArbeitszeitAuftragInTransaction, leseBuendelLaufTeile, leseOffeneLaeufe, mehrarbeitStand, schlageLaeufeVor } from "@/modules/orders/server-public";
 import { bookLaufZeit, bookWorkTime, leseArbeitszeitZumAuftrag, readWorkMinutes } from "@/modules/werkstatt/server-public";
 import { KALENDER_COPY } from "@/ui/kalenderCopy";
-import { ORDER_BUENDEL_LAUF_COPY, ORDER_CONTENT_COPY, ORDER_ITEM_COMPLETION_COPY, ORDER_SCRAP_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
+import { ORDER_BUENDEL_LAUF_COPY, ORDER_CONTENT_COPY, ORDER_SCRAP_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
 import { INVOICE_SCRAP_COPY } from "@/ui/accountingCopy";
 import { WORK_TIME_COPY } from "@/ui/werkstattCopy";
 
@@ -677,18 +677,29 @@ test("Bündel-Läufe schlagen ab zwei Aufträgen nur Teile der jeweiligen Oberfl
     }, "2027-05-10"))).find(lauf => lauf.oberflaeche === "verzinken");
   expect(await liesZinklauf()).toBeUndefined();
 
+  const { transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
+  const uebergabe = (orderId: string) => withSession(full, () => transitionWareneingangToGalvanikAction({
+    orderId, expectedVersion: 1, clientEventId: randomUUID(),
+  }));
+  expect(await uebergabe(erster.orderId)).toMatchObject({ code: "OK" });
   const { receipt: zweiter } = await intakeOrderFixture("TEST Zweiter Auftrag im Bündel-Lauf", kunde, "pickup", 3);
   const zweitesZinkteil = zweiter.items[0].id;
   await sql`UPDATE public.items SET surface_requested = 'verzinken'
     WHERE tenant_id = ${mandant} AND order_id = ${zweiter.orderId} AND id = ${zweitesZinkteil}`;
+  expect(await liesZinklauf()).toBeUndefined();
+  expect(await uebergabe(zweiter.orderId)).toMatchObject({ code: "OK" });
+  const { receipt: dritter } = await intakeOrderFixture("TEST Bündel-Lauf wartet im Eingang", kunde);
+  await sql`UPDATE public.items SET surface_requested = 'verzinken'
+    WHERE tenant_id = ${mandant} AND order_id = ${dritter.orderId}`;
   const lauf = await liesZinklauf();
   expect(lauf).toMatchObject({ oberflaeche: "verzinken", teilezahl: "5" });
-  expect(lauf?.auftraege).toHaveLength(2);
+  expect(lauf?.auftraege).toHaveLength(3);
   expect(lauf?.auftraege).toEqual(expect.arrayContaining([
     { auftragId: erster.orderId, itemIds: [zinkteil], teilezahl: "2",
       termin: { fertigtermin: "2027-05-11", stufe: "knapp" }, vorausgewaehlt: true, terminHinweis: ORDER_TERM_COPY.status.knapp },
     { auftragId: zweiter.orderId, itemIds: [zweitesZinkteil], teilezahl: "3",
       termin: { fertigtermin: "2027-05-15", stufe: "im_plan" }, vorausgewaehlt: false },
+    expect.objectContaining({ auftragId: dritter.orderId, uebergabeFehlt: true, vorausgewaehlt: false }),
   ]));
 });
 
@@ -704,7 +715,8 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     WHERE tenant_id = ${mandant} AND id = ${werkstatt.actorId}::uuid`;
   const [schalter] = await sql<{ enabled: boolean }[]>`SELECT enabled FROM public.feature_flags WHERE id = 'p3_werkstatt'`;
   if (!schalter) throw Error("TEST_WERKSTATT_SCHALTER_FEHLT");
-  const { starteBuendelLaufAction, beendeBuendelLaufAction, transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
+  const { starteBuendelLaufAction, beendeBuendelLaufAction, brecheBuendelLaufAbAction,
+    setOrderItemFinishedAction, transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
   const itemIds = [erster.items[0].id, zweiter.items[0].id];
   const start = { oberflaeche: "verchromen", itemIds, clientEventId: randomUUID() } as const;
   const offeneLaeufe = () => withPrivilegedTenantTransaction({ tenantId: mandant }, tx => leseOffeneLaeufe(tx, mandant));
@@ -718,6 +730,15 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     expect(await offeneLaeufe()).toEqual(ohneLauf);
 
     await sql`UPDATE public.feature_flags SET enabled = true WHERE id = 'p3_werkstatt'`;
+    const uebergabe = (orderId: string) => withSession(full, () => transitionWareneingangToGalvanikAction({
+      orderId, expectedVersion: 1, clientEventId: randomUUID(),
+    }));
+    expect(await uebergabe(erster.orderId)).toMatchObject({ code: "OK" });
+    expect(await withSession(werkstatt, () => starteBuendelLaufAction(start))).toEqual({
+      code: "CONFLICT", message: ORDER_BUENDEL_LAUF_COPY.notInGalvanik(zweiter.orderNumber),
+    });
+    expect(await offeneLaeufe()).toEqual(ohneLauf);
+    expect(await uebergabe(zweiter.orderId)).toMatchObject({ code: "OK" });
     const anfragen = [start, { ...start, clientEventId: randomUUID() }];
     const starts = await withSession(werkstatt, () => Promise.all(anfragen.map(anfrage => starteBuendelLaufAction(anfrage))));
     const erfolgreich = starts.findIndex(antwort => antwort.code === "OK");
@@ -726,7 +747,15 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     expect(starts[1 - erfolgreich]).toMatchObject({ code: "CONFLICT", message: ORDER_BUENDEL_LAUF_COPY.itemOccupied });
     expect(await withSession(werkstatt, () => starteBuendelLaufAction(anfragen[erfolgreich]))).toEqual(gebucht);
     expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
-    const { laufId } = gebucht.quittung;
+    const abbruch = { laufId: gebucht.quittung.laufId, clientEventId: randomUUID() };
+    const abgebrochen = await withSession(werkstatt, () => brecheBuendelLaufAbAction(abbruch));
+    expect(abgebrochen).toEqual({ code: "OK", quittung: { laufId: abbruch.laufId, abgebrochen: true,
+      buchungsIds: [], fertigMeldenVorschlag: [] } });
+    expect(await withSession(werkstatt, () => brecheBuendelLaufAbAction(abbruch))).toEqual(abgebrochen);
+    expect(await offeneLaeufe()).toEqual(ohneLauf);
+    const erneut = await withSession(werkstatt, () => starteBuendelLaufAction({ ...start, clientEventId: randomUUID() }));
+    if (erneut.code !== "OK") throw Error("TEST_BUENDEL_LAUF_NACH_ABBRUCH_FEHLT");
+    const { laufId } = erneut.quittung;
     const ende = { laufId, station: "galvanik", minuten: 10, clientEventId: randomUUID() };
     const zeilen = () => sql`SELECT auftrag_id, dauer_minuten, station_kuerzel, kostenstelle_kuerzel
       FROM public.arbeitszeit_buchung WHERE tenant_id = ${mandant} AND lauf_id = ${laufId}::uuid`;
@@ -736,7 +765,7 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
     expect(await withSession(werkstatt, () => beendeBuendelLaufAction(ende))).toEqual({ code: "FORBIDDEN" });
     expect(await zeilen()).toEqual([]);
     expect(await teilstand()).toEqual(vorher);
-    expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
+    expect(await offeneLaeufe()).toContainEqual(erneut.quittung);
     await sql`UPDATE public.feature_flags SET enabled = true WHERE id = 'p3_werkstatt'`;
 
     expect(await withSession(werkstatt, () => beendeBuendelLaufAction({ ...ende, minuten: 9 })))
@@ -745,33 +774,23 @@ test("Ein Bündel-Lauf reserviert Teile und schließt genau einmal mit Zeitantei
       .toEqual({ code: "STATION", message: WORK_TIME_COPY.stationMissing });
     expect(await zeilen()).toEqual([]);
     expect(await teilstand()).toEqual(vorher);
-    expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
+    expect(await offeneLaeufe()).toContainEqual(erneut.quittung);
 
-    const uebergabe = (orderId: string) => withSession(full, () => transitionWareneingangToGalvanikAction({
-      orderId, expectedVersion: 1, clientEventId: randomUUID(),
-    }));
-    expect(await uebergabe(erster.orderId)).toMatchObject({ code: "OK" });
-    const vorAbschlussversuch = await teilstand();
-    expect(await withSession(werkstatt, () => beendeBuendelLaufAction(ende))).toEqual({
-      code: "CONFLICT",
-      message: ORDER_ITEM_COMPLETION_COPY.notInGalvanik("TEST TEST Lauf zweiter Auftrag Teil"),
-    });
-    expect(await zeilen()).toEqual([]);
-    expect(await teilstand()).toEqual(vorAbschlussversuch);
-    expect(await offeneLaeufe()).toContainEqual(gebucht.quittung);
-
-    expect(await uebergabe(zweiter.orderId)).toMatchObject({ code: "OK" });
+    const [erstversion] = await sql<{ version: number }[]>`
+      SELECT version FROM public.orders WHERE tenant_id = ${mandant} AND id = ${erster.orderId}`;
+    expect(await withSession(werkstatt, () => setOrderItemFinishedAction({ orderId: erster.orderId, itemId: itemIds[0],
+      finished: true, expectedVersion: erstversion.version, clientEventId: randomUUID() }))).toMatchObject({ code: "OK" });
     const komplett = await withSession(werkstatt, () => beendeBuendelLaufAction(ende));
-    expect(komplett).toMatchObject({ code: "OK", quittung: { fertigMeldenVorschlag: [erster.orderId, zweiter.orderId] } });
+    expect(komplett).toMatchObject({ code: "OK", quittung: { fertigMeldenVorschlag: [zweiter.orderId], ausgelassen: [
+      { auftragId: erster.orderId, auftragsnummer: erster.orderNumber, itemId: itemIds[0], grund: "fertig" },
+    ] } });
     expect(await withSession(werkstatt, () => beendeBuendelLaufAction(ende))).toEqual(komplett);
     expect(await withSession(werkstatt, () => beendeBuendelLaufAction({ ...ende, minuten: 11 }))).toMatchObject({ code: "CONFLICT" });
-    expect(await zeilen()).toEqual(expect.arrayContaining([
-      { auftrag_id: erster.orderId, dauer_minuten: 1, station_kuerzel: "galvanik", kostenstelle_kuerzel: "TEST-LAUF" },
-      { auftrag_id: zweiter.orderId, dauer_minuten: 9, station_kuerzel: "galvanik", kostenstelle_kuerzel: "TEST-LAUF" },
-    ]));
-    expect(await zeilen()).toHaveLength(2);
+    expect(await zeilen()).toEqual([
+      { auftrag_id: zweiter.orderId, dauer_minuten: 10, station_kuerzel: "galvanik", kostenstelle_kuerzel: "TEST-LAUF" },
+    ]);
     expect(await teilstand()).toEqual([...itemIds].sort().map(id => ({ id, current_station_id: "fertig" })));
-    expect(await offeneLaeufe()).not.toContainEqual(gebucht.quittung);
+    expect(await offeneLaeufe()).toEqual(ohneLauf);
   } finally {
     await sql`UPDATE public.feature_flags SET enabled = ${schalter.enabled} WHERE id = 'p3_werkstatt'`;
     await setzeWerkstattKostenstellen(kostenstellen);
@@ -889,6 +908,13 @@ test("Arbeitszeitkorrekturen bleiben im Journal und fließen in die Auftragssumm
 
     const { receipt: { orderId: neunTeile, items: neunLaufteile } } = await intakeOrderFixture("Werkstatt neun Teile", kunde, "pickup", 9);
     const { receipt: { orderId: einTeil, items: einzelneLaufteile } } = await intakeOrderFixture("Werkstatt ein Teil", kunde);
+    const { transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
+    for (const orderId of [auftrag, neunTeile, einTeil]) {
+      const [stand] = await sql<{ version: number }[]>`SELECT version FROM public.orders WHERE tenant_id = ${mandant} AND id = ${orderId}`;
+      expect(await withSession(full, () => transitionWareneingangToGalvanikAction({
+        orderId, expectedVersion: stand.version, clientEventId: randomUUID(),
+      }))).toMatchObject({ code: "OK" });
+    }
     const liesLauf = (itemIds: readonly string[]) => withPrivilegedTenantTransaction({ tenantId: mandant },
       tx => leseBuendelLaufTeile(tx, mandant, itemIds, "verchromen"));
     const laufBuchen = (input: Parameters<typeof bookLaufZeit>[2]) => withSession(werkstatt, async () => {

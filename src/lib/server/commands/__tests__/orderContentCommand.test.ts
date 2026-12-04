@@ -118,7 +118,7 @@ describe("order content command", () => {
     await expect(setOrderItemFinished({
       orderId: "TEST-order-1", itemId, expectedVersion: 1, clientEventId, finished: true,
       offlineOriginal: { actorId: actor, clientEventId, deviceCapturedAt: "2026-12-01T05:00:00Z" },
-    })).resolves.toEqual({ code: "CONFLICT", message: "Teil TEST Halter ist nicht in der Galvanik." });
+    })).resolves.toEqual({ code: "CONFLICT", message: "Teil TEST Halter ist nicht in der Galvanik – übergib den Auftrag zuerst mit „In Galvanik“." });
     expect(execute).toHaveBeenCalledTimes(4);
   });
 });

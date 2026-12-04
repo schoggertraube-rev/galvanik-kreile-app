@@ -55,6 +55,7 @@
     "@/modules/orders/server-public#leseOffeneLaeufe",
     "@/modules/orders/server-public#starteLauf",
     "@/modules/orders/server-public#beendeLauf",
+    "@/modules/orders/server-public#brecheLaufAb",
     "@/modules/orders/server-public#leseAusschuss",
     "@/modules/orders/server-public#leseMehrarbeitBuchungenInTransaction",
     "@/modules/orders/server-public#mehrarbeitStand",

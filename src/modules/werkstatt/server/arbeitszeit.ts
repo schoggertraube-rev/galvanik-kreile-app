@@ -241,7 +241,7 @@ export type LaufEingabe = {
 export type LaufAntwort = { code: "OK"; buchungsIds: string[] } | { code: Zeitfehler; message?: string };
 
 export function verteileLaufMinuten(auftraege: readonly LaufAuftrag[], minuten: number) {
-  if (auftraege.length < 2 || new Set(auftraege.map(auftrag => auftrag.auftragId)).size !== auftraege.length
+  if (!auftraege.length || new Set(auftraege.map(auftrag => auftrag.auftragId)).size !== auftraege.length
     || !Number.isSafeInteger(minuten) || minuten <= 0 || minuten > 2_147_483_647) return null;
   const teile: { auftragId: string; ziffern: string; nachkommastellen: number }[] = [];
   let stellen = 0;

@@ -33,7 +33,7 @@ it('nennt das Teil bei Ablehnung vor der Galvanik und bewahrt die Offline-Fertig
  const label='Vorbereitung',customer=await customerFixture(label),created=await intakeOrderFixture(label,customer);
  const orderId=created.receipt.orderId,itemId=created.receipt.items[0].id;
  const input={orderId,itemId,expectedVersion:1,clientEventId:randomUUID(),finished:true};
- const message='Teil TEST Vorbereitung Teil ist nicht in der Galvanik.';
+ const message='Teil TEST Vorbereitung Teil ist nicht in der Galvanik – übergib den Auftrag zuerst mit „In Galvanik“.';
  expect(await withSession(full,()=>setOrderItemFinishedAction(input))).toMatchObject({code:'CONFLICT',message});
 
  const original={kind:'workshop' as const,command:'item.finished' as const,id:input.clientEventId,itemId:orderId,deviceCapturedAt:new Date().toISOString(),input};

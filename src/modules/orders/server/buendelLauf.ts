@@ -20,12 +20,12 @@ type LaufVorschlagszeile = Parameters<typeof fertigtermin>[0] & {
   itemIds: string[];
   auftragsmenge: string;
   laufmenge: string;
+  uebergabeFehlt: boolean;
 };
 
-const offeneLaufteile = sql`
+const bearbeitbareLaufteile = sql`
   teil.current_station_id IS DISTINCT FROM 'fertig'
-  AND auftrag.station IN ('angenommen', 'galvanik') AND auftrag.status <> 'storniert'
-  AND teil.quantity > 0
+  AND auftrag.status <> 'storniert' AND teil.quantity > 0
 `;
 
 const START = "ORDER_BUNDLE_RUN_STARTED_V1";
@@ -33,7 +33,13 @@ const ENDE = "ORDER_BUNDLE_RUN_COMPLETED_V1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type Lauf = { laufId: string; oberflaeche: LaufOberflaeche; itemIds: string[] };
-type LaufAbschluss = { laufId: string; buchungsIds: string[]; fertigMeldenVorschlag: string[] };
+type LaufAuslass = {
+  auftragId: string;
+  auftragsnummer: string;
+  itemId: string;
+  grund: "fertig" | "storniert" | "menge0" | "nicht_in_galvanik";
+};
+type LaufAbschluss = { laufId: string; buchungsIds: string[]; fertigMeldenVorschlag: string[]; ausgelassen?: LaufAuslass[]; abgebrochen?: true };
 type StartEingabe = { oberflaeche: LaufOberflaeche; itemIds: string[]; clientEventId: string };
 type EndeEingabe = { laufId: string; station: string; minuten: number; clientEventId: string };
 type LaufabschlussPorts = {
@@ -61,6 +67,12 @@ export async function leseOffeneLaeufe(tx: PrivilegedTenantTransaction, tenantId
   `);
 }
 
+async function leseOffenenLauf(tx: PrivilegedTenantTransaction, tenantId: string, laufId: string) {
+  const [lauf] = await tx.execute<{ daten: Lauf }>(sql`SELECT daten FROM (${offeneLaeufe(tenantId)}) offen
+    WHERE daten->>'laufId' = ${laufId}`);
+  return lauf?.daten;
+}
+
 export async function schlageLaeufeVor(
   tx: PrivilegedTenantTransaction,
   tenantId: string,
@@ -71,21 +83,22 @@ export async function schlageLaeufeVor(
     WITH teile AS (
       SELECT teil.id, teil.quantity, auftrag.id AS auftrag_id,
         auftrag.due_date::date::text AS "dueDate", auftrag.handover_mode AS "handoverMode",
+        auftrag.station = 'angenommen' AS "uebergabeFehlt",
         private.order_position_surface_read_key(teil.surface_requested) AS oberflaeche
       FROM public.items teil
       JOIN public.orders auftrag ON auftrag.tenant_id = teil.tenant_id AND auftrag.id = teil.order_id
-      WHERE teil.tenant_id = ${tenantId} AND ${offeneLaufteile}
+      WHERE teil.tenant_id = ${tenantId} AND ${bearbeitbareLaufteile} AND auftrag.station IN ('angenommen', 'galvanik')
         AND NOT EXISTS (SELECT 1 FROM (${offeneLaeufe(tenantId)}) lauf WHERE (lauf.daten->'itemIds') ? teil.id)
     ), auftraege AS (
-      SELECT oberflaeche, auftrag_id AS "auftragId", "dueDate", "handoverMode",
+      SELECT oberflaeche, auftrag_id AS "auftragId", "dueDate", "handoverMode", "uebergabeFehlt",
         array_agg(id ORDER BY id) AS "itemIds", sum(quantity) AS menge
       FROM teile WHERE oberflaeche <> 'offen'
-      GROUP BY oberflaeche, auftrag_id, "dueDate", "handoverMode"
+      GROUP BY oberflaeche, auftrag_id, "dueDate", "handoverMode", "uebergabeFehlt"
     ), laeufe AS (
-      SELECT oberflaeche, sum(menge)::text AS laufmenge
-      FROM auftraege GROUP BY oberflaeche HAVING count(*) >= 2
+      SELECT oberflaeche, (sum(menge) FILTER (WHERE NOT "uebergabeFehlt"))::text AS laufmenge
+      FROM auftraege GROUP BY oberflaeche HAVING count(*) FILTER (WHERE NOT "uebergabeFehlt") >= 2
     )
-    SELECT oberflaeche, "auftragId", "dueDate", "handoverMode", "itemIds",
+    SELECT oberflaeche, "auftragId", "dueDate", "handoverMode", "uebergabeFehlt", "itemIds",
       auftraege.menge::text AS auftragsmenge, laeufe.laufmenge
     FROM auftraege JOIN laeufe USING (oberflaeche)
     ORDER BY oberflaeche, "auftragId"
@@ -99,12 +112,13 @@ export async function schlageLaeufeVor(
       teilezahl: string;
       termin: ReturnType<typeof fertigtermin>;
       vorausgewaehlt: boolean;
+      uebergabeFehlt?: true;
       terminHinweis?: string;
     }[];
   }>();
   for (const zeile of zeilen) {
     const termin = fertigtermin(zeile, kalender, heute);
-    const vorausgewaehlt = termin?.stufe === "knapp" || termin?.stufe === "ueberfaellig";
+    const vorausgewaehlt = !zeile.uebergabeFehlt && (termin?.stufe === "knapp" || termin?.stufe === "ueberfaellig");
     const fehlt = termin?.fehlendeEinstellungen;
     const terminHinweis = fehlt?.length
       ? ORDER_TERM_COPY.settingsMissing(fehlt.length === 2 ? ORDER_TERM_COPY.settings.both : ORDER_TERM_COPY.settings[fehlt[0]])
@@ -118,6 +132,7 @@ export async function schlageLaeufeVor(
       teilezahl: zeile.auftragsmenge,
       termin,
       vorausgewaehlt,
+      ...(zeile.uebergabeFehlt ? { uebergabeFehlt: true as const } : {}),
       ...(terminHinweis ? { terminHinweis } : {}),
     });
     laeufe.set(zeile.oberflaeche, lauf);
@@ -132,30 +147,56 @@ export async function leseBuendelLaufTeile(
   itemIds: readonly string[],
   oberflaeche: LaufOberflaeche,
   sperren = false,
+  option?: { nurOffene: true },
+) {
+  const auswahl = await leseLaufAuswahl(tx, tenantId, itemIds, oberflaeche, sperren);
+  if (!auswahl || (!option?.nurOffene && (auswahl.ausgelassen.length || auswahl.auftraege.length < 2))) return null;
+  return auswahl;
+}
+
+async function leseLaufAuswahl(
+  tx: PrivilegedTenantTransaction, tenantId: string, itemIds: readonly string[], oberflaeche: LaufOberflaeche, sperren: boolean,
 ) {
   if (!itemIds.length || new Set(itemIds).size !== itemIds.length) return null;
   const auswahl = sql.join(itemIds.map(id => sql`${id}::text`), sql`, `);
-  const teile = await tx.execute<LaufTeil>(sql`
+  const zeilen = await tx.execute<Omit<LaufTeil, "auftragsmenge"> & {
+    auftragsnummer: string; grund: LaufAuslass["grund"] | null; auftragsmenge: string | null;
+  }>(sql`
     WITH ausgewaehlt AS (
       SELECT teil.id AS "itemId", teil.order_id AS "auftragId", teil.quantity, auftrag.version,
+        auftrag.order_number AS auftragsnummer,
+        CASE WHEN auftrag.status = 'storniert' THEN 'storniert'
+          WHEN teil.current_station_id = 'fertig' THEN 'fertig'
+          WHEN teil.quantity <= 0 THEN 'menge0'
+          WHEN auftrag.station IS DISTINCT FROM 'galvanik' THEN 'nicht_in_galvanik' END AS grund,
         als_gespeichert.position
       FROM unnest(ARRAY[${auswahl}]) WITH ORDINALITY als_gespeichert(id, position)
       JOIN public.items teil ON teil.tenant_id = ${tenantId} AND teil.id = als_gespeichert.id
       JOIN public.orders auftrag ON auftrag.tenant_id = teil.tenant_id AND auftrag.id = teil.order_id
-      WHERE ${offeneLaufteile} AND private.order_position_surface_read_key(teil.surface_requested) = ${oberflaeche}
+      WHERE private.order_position_surface_read_key(teil.surface_requested) = ${oberflaeche}
       ${sperren ? sql`ORDER BY auftrag.id, teil.id FOR UPDATE OF auftrag, teil` : sql.empty()}
     )
-    SELECT "itemId", "auftragId", version, sum(quantity) OVER (PARTITION BY "auftragId")::text AS auftragsmenge
+    SELECT "itemId", "auftragId", version, auftragsnummer, grund,
+      (sum(quantity) FILTER (WHERE grund IS NULL) OVER (PARTITION BY "auftragId"))::text AS auftragsmenge
     FROM ausgewaehlt ORDER BY position
   `);
-  if (teile.length !== itemIds.length) return null;
+  if (zeilen.length !== itemIds.length) return null;
+  const teile: LaufTeil[] = [];
+  const ausgelassen: LaufAuslass[] = [];
   const auftraege = new Map<string, string>();
-  for (const teil of teile) auftraege.set(teil.auftragId, teil.auftragsmenge);
-  if (auftraege.size < 2) return null;
+  for (const { itemId, auftragId, version, auftragsnummer, grund, auftragsmenge } of zeilen) {
+    if (grund) ausgelassen.push({ itemId, auftragId, auftragsnummer, grund });
+    else {
+      if (auftragsmenge === null) throw Error("BUENDEL_LAUF_MENGE_FEHLT");
+      teile.push({ itemId, auftragId, version, auftragsmenge });
+      auftraege.set(auftragId, auftragsmenge);
+    }
+  }
   return {
     itemIds: teile.map(teil => teil.itemId),
     auftraege: [...auftraege].map(([auftragId, teile]) => ({ auftragId, teile })),
     teile,
+    ausgelassen,
   };
 }
 
@@ -215,8 +256,12 @@ export async function starteLauf(auth: AuthorizationSnapshot, input: StartEingab
     const hash = anfrageHash({ oberflaeche, itemIds });
     const wiederholt = await laufQuittung<Lauf>(tx, auth, clientEventId, START, hash);
     if (wiederholt) return wiederholt;
-    const laufteile = await leseBuendelLaufTeile(tx, auth.tenantId, itemIds, oberflaeche, true);
-    if (!laufteile) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.itemsNoLongerOpen };
+    const laufteile = await leseLaufAuswahl(tx, auth.tenantId, itemIds, oberflaeche, true);
+    const uebergabeFehlt = laufteile?.ausgelassen.find(teil => teil.grund === "nicht_in_galvanik");
+    if (uebergabeFehlt) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.notInGalvanik(uebergabeFehlt.auftragsnummer) };
+    if (!laufteile || laufteile.ausgelassen.length || laufteile.auftraege.length < 2) {
+      return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.selectionUnavailable };
+    }
     const auswahl = sql.join(itemIds.map(id => sql`${id}::text`), sql`, `);
     const belegt = await tx.execute(sql`SELECT 1 FROM (${offeneLaeufe(auth.tenantId)}) lauf
       WHERE (lauf.daten->'itemIds') ?| ARRAY[${auswahl}] LIMIT 1`);
@@ -252,18 +297,26 @@ export async function beendeLauf(auth: AuthorizationSnapshot, input: EndeEingabe
   if (!station || typeof station !== "string" || station.trim() !== station) {
     return { code: "STATION" as const, message: WORK_TIME_COPY.stationMissing };
   }
+  if (!Number.isSafeInteger(minuten) || minuten < 0) return { code: "DAUER" as const, message: WORK_TIME_COPY.invalidDuration };
   try {
     return await withPrivilegedTenantTransaction(auth, async tx => {
       await sperreMandantenlaeufe(tx, auth.tenantId);
       const hash = anfrageHash({ laufId, station, minuten });
       const wiederholt = await laufQuittung<LaufAbschluss>(tx, auth, clientEventId, ENDE, hash);
       if (wiederholt) return wiederholt;
-      const [lauf] = await tx.execute<{ daten: Lauf }>(sql`SELECT daten FROM (${offeneLaeufe(auth.tenantId)}) offen
-        WHERE daten->>'laufId' = ${laufId}`);
+      const lauf = await leseOffenenLauf(tx, auth.tenantId, laufId);
       if (!lauf) return { code: "NOT_FOUND" as const, message: ORDER_BUENDEL_LAUF_COPY.runNotFound };
-      const { oberflaeche, itemIds } = lauf.daten;
-      const laufteile = await leseBuendelLaufTeile(tx, auth.tenantId, itemIds, oberflaeche, true);
-      if (!laufteile) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.itemsNoLongerOpen };
+      const { oberflaeche, itemIds } = lauf;
+      const laufteile = await leseBuendelLaufTeile(tx, auth.tenantId, itemIds, oberflaeche, true, { nurOffene: true });
+      if (!laufteile) return { code: "CONFLICT" as const, message: ORDER_BUENDEL_LAUF_COPY.selectionUnavailable };
+      const abschliessen = (quittung: LaufAbschluss) => schreibeLaufEreignis(tx, auth, {
+        id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.completed(orderPositionSurfaceLabel(oberflaeche)),
+        clientEventId, hash, quittung,
+      });
+      if (!laufteile.teile.length) {
+        if (minuten > 0) return { code: "DAUER" as const, message: ORDER_BUENDEL_LAUF_COPY.noOpenParts };
+        return abschliessen({ laufId, buchungsIds: [], fertigMeldenVorschlag: [], ausgelassen: laufteile.ausgelassen });
+      }
       const anteile = ports.verteileMinuten(laufteile.auftraege, minuten);
       if (!anteile) return { code: "DAUER" as const, message: WORK_TIME_COPY.invalidDuration };
       if (!anteile.zuordnung) return { code: "DAUER" as const, message: WORK_TIME_COPY.buendelLaufMindestdauer(anteile.mindestdauer) };
@@ -287,13 +340,29 @@ export async function beendeLauf(auth: AuthorizationSnapshot, input: EndeEingabe
       `);
       const nochOffen = new Set(offeneAuftraege.map(auftrag => auftrag.auftragId));
       const fertigMeldenVorschlag = laufteile.auftraege.map(auftrag => auftrag.auftragId).filter(id => !nochOffen.has(id));
-      return schreibeLaufEreignis(tx, auth, {
-        id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.completed(orderPositionSurfaceLabel(oberflaeche)),
-        clientEventId, hash, quittung: { laufId, buchungsIds: zeit.buchungsIds, fertigMeldenVorschlag },
-      });
+      return abschliessen({ laufId, buchungsIds: zeit.buchungsIds, fertigMeldenVorschlag, ausgelassen: laufteile.ausgelassen });
     });
   } catch (error) {
     if (error instanceof LaufFertigmeldungFehlgeschlagen) return error.antwort;
     throw error;
   }
+}
+
+export async function brecheLaufAb(auth: AuthorizationSnapshot, input: { laufId: string; clientEventId: string }) {
+  if (!hatLaufrecht(auth)) return { code: "FORBIDDEN" as const };
+  if (!input || !UUID.test(input.laufId) || !UUID.test(input.clientEventId)) return { code: "VALIDATION_ERROR" as const };
+  const laufId = input.laufId.toLowerCase();
+  const { clientEventId } = input;
+  const hash = anfrageHash({ laufId, abgebrochen: true });
+  return withPrivilegedTenantTransaction(auth, async tx => {
+    await sperreMandantenlaeufe(tx, auth.tenantId);
+    const wiederholt = await laufQuittung<LaufAbschluss>(tx, auth, clientEventId, ENDE, hash);
+    if (wiederholt) return wiederholt;
+    const lauf = await leseOffenenLauf(tx, auth.tenantId, laufId);
+    if (!lauf) return { code: "NOT_FOUND" as const, message: ORDER_BUENDEL_LAUF_COPY.runNotFound };
+    return schreibeLaufEreignis<LaufAbschluss>(tx, auth, {
+      id: randomUUID(), typ: ENDE, text: ORDER_BUENDEL_LAUF_COPY.cancelled(orderPositionSurfaceLabel(lauf.oberflaeche)),
+      clientEventId, hash, quittung: { laufId, abgebrochen: true, buchungsIds: [], fertigMeldenVorschlag: [] },
+    });
+  });
 }

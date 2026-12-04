@@ -473,6 +473,15 @@ export async function beendeBuendelLaufAction(input: Parameters<typeof import("@
   }, readLoggingSettings);
 }
 
+export async function brecheBuendelLaufAbAction(input: Parameters<typeof import("@/modules/orders/server-public").brecheLaufAb>[1]) {
+  return observeAction("brecheBuendelLaufAbAction", subjectForAction("brecheBuendelLaufAbAction", input), async () => {
+    const auth = await resolveAuthorization();
+    if (!auth.ok) return { code: "UNAUTHENTICATED" as const, message: auth.message };
+    const { brecheLaufAb } = await import("@/modules/orders/server-public");
+    return brecheLaufAb(auth.data, input);
+  }, readLoggingSettings);
+}
+
 export async function configureExtraWorkCatalogPositionAction(
   input: ConfigureExtraWorkCatalogInput,
 ): Promise<ConfigureExtraWorkCatalogResult> {

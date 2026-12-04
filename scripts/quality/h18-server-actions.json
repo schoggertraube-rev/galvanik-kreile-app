@@ -1,7 +1,10 @@
 {
   "version": 1,
-  "inventorySha256": "72ff46d2226d0bb0e56ebe0344769f34fc026c52cedb7122f7fd883abfc7f0d5",
+  "inventorySha256": "d3d8bff58c08866db1138583041b6eeeb4e7d88a2def5011f7f2cf391773c454",
   "testedWriteActions": {
+    "src/app/actions/orders.actions.ts#brecheBuendelLaufAbAction": [
+      "src/test/acceptance/werkstatt1_daten.integration.test.ts"
+    ],
     "src/app/actions/orders.actions.ts#readDelayedWorkOrdersAction": [
       "src/test/acceptance/werkstatt1_daten.integration.test.ts"
     ],

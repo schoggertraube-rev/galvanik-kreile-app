@@ -51,7 +51,12 @@ export function zeigeFertigtermin(
   auftrag: AuftragsTermin, kalender: TerminKalender | null, heute: string, blocked: boolean,
   vorberechneterTermin = kalender && fertigtermin(auftrag, kalender, heute),
 ) {
-  if (blocked) return {risk:'blocked' as const,...ORDER_TERM_COPY.blocked};
+  if (blocked) {
+    const stand: typeof ORDER_TERM_COPY.blocked & { risk: 'blocked'; kurzfrist?: never } = {
+      risk: 'blocked', ...ORDER_TERM_COPY.blocked,
+    };
+    return stand;
+  }
   const termin = vorberechneterTermin;
   const stufe = termin?.stufe ?? 'unbekannt';
   let dueValue: string = ORDER_TERM_COPY.notRecorded;
