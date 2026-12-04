@@ -8,7 +8,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import type { AppSession } from "@/lib/server/appSession";
 
@@ -43,7 +43,7 @@ async function withReminderCalendar<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } finally {
     if (previous) await sql`UPDATE public.company_settings
-      SET betriebsruhe=${previous.ruhe}::jsonb,termin_knapp_arbeitstage=${previous.knapp}
+      SET betriebsruhe=${previous.ruhe}::text::jsonb,termin_knapp_arbeitstage=${previous.knapp}
       WHERE id=${fixture.id}`;
     else await sql`DELETE FROM public.company_settings WHERE id=${fixture.id}`;
   }
@@ -122,6 +122,11 @@ async function withSession<T>(fixture: Fixture, work: () => Promise<T>): Promise
 async function createFixture(label: string): Promise<Fixture> {
   const actorId = randomUUID();
   const targetId = randomUUID();
+  onTestFinished(async () => {
+    // Belege behalten ihre Urheber. Testzugänge gehören nach dem Test nicht in die Personenauswahl.
+    await sql`UPDATE public.app_users SET active = false WHERE tenant_id = ${KREILE_TENANT_SLUG}
+      AND id IN (${actorId}::uuid, ${targetId}::uuid) AND active`;
+  });
   const customerId = randomUUID();
   const suffix = `${label}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const updatedAt = new Date(Date.now() - 5_000).toISOString();
@@ -361,6 +366,10 @@ describe("H18 settings Server Actions against the real replay database", () => {
       SELECT updated_at FROM public.app_users WHERE id = ${fixture.targetId}::uuid
     `;
     expect(before).toBeDefined();
+    onTestFinished(async () => {
+      await sql`UPDATE public.app_users SET active = false WHERE tenant_id = ${KREILE_TENANT_SLUG}
+        AND id = ${created.user.id}::uuid AND active`;
+    });
 
     const { saveManagedUserAction } = await import("@/app/actions/settings.actions");
     await expect(withSession(fixture, () => saveManagedUserAction({

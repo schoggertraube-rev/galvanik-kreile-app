@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import type { AppSession } from "@/lib/server/appSession";
 
@@ -77,6 +77,10 @@ async function withSession<T>(fixture: Fixture, work: () => Promise<T>): Promise
 
 async function createFixture(areas:string[]=['eingang', 'auftraege', 'kunden', 'preise','zahlungen','buchhaltung', 'kassieren', 'entscheiden']): Promise<Fixture> {
   const actorId = randomUUID();
+  onTestFinished(async () => {
+    await sql`UPDATE public.app_users SET active = false WHERE tenant_id = ${KREILE_TENANT_SLUG}
+      AND id = ${actorId}::uuid AND active`;
+  });
   const customerId = randomUUID();
   const updatedAt = new Date(Date.now() - 5_000).toISOString();
   await sql.begin(async (transaction) => {
