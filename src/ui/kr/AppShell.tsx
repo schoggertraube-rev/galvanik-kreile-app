@@ -121,7 +121,12 @@ export function AppShell(p: AppShellProps) {
 }
 export interface SeitenKopfProps { titel: string; werkzeug?: ReactNode; }
 const TageskopfZiel=createContext<HTMLDivElement|null>(null);
-export const useTageskopfZiel=()=>useContext(TageskopfZiel);
+export function useTageskopfZiel() {
+  const ziel = useContext(TageskopfZiel);
+  // Eine nachgeladene Seite kann noch hydrieren, obwohl der Rahmen sein Portal bereits kennt.
+  const hydriert = useHydrated();
+  return hydriert ? ziel : null;
+}
 /** Genau EINE Überschrift je Seite (G5). Keine Overline, keine Unterzeile. */
 export function SeitenKopf({ titel, werkzeug }: SeitenKopfProps) {
   return <div className="kr-seite-kopf"><h1 className="kr-seite-titel">{titel}</h1>{werkzeug && <div className="kr-seite-werkzeug">{werkzeug}</div>}</div>;

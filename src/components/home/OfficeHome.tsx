@@ -27,7 +27,7 @@ export function OfficeHome({ authorization }: { authorization: AuthorizationSnap
 function TodayPrimary({source,authorization}:{source:ReturnType<typeof loadOfficeHome>;authorization:AuthorizationSnapshot}){
  const model=use(source);
  const today=('dashboard'in model&&model.dashboard.calendar?.today)||readTodayCalendar().today;
- const weekControl=<Suspense fallback={<Button art="leise" text={TODAY_WEEK_COPY.title} aria-label={PAGE_READ_COPY.loading} disabled/>}>
+ const weekControl=<Suspense key="wochenleistung" fallback={<Button art="leise" text={TODAY_WEEK_COPY.title} aria-label={PAGE_READ_COPY.loading} disabled/>}>
    <TodayProductionWeekSlot authorization={authorization} today={today}/>
   </Suspense>;
  return <OfficeHomeClient model={model} weekControl={weekControl} ports={ports} />;
