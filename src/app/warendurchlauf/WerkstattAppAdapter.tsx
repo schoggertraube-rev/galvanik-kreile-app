@@ -18,7 +18,15 @@ export function WerkstattAppAdapter({
 }) {
   usePageView();
   const router = useRouter();
-  useEffect(()=>{const refresh=()=>router.refresh();window.addEventListener("kreile:intake-changed",refresh);return()=>window.removeEventListener("kreile:intake-changed",refresh);},[router]);
+  useEffect(() => {
+    const refresh = () => router.refresh();
+    window.addEventListener("kreile:intake-changed", refresh);
+    window.addEventListener("kreile-sync-orders", refresh);
+    return () => {
+      window.removeEventListener("kreile:intake-changed", refresh);
+      window.removeEventListener("kreile-sync-orders", refresh);
+    };
+  }, [router]);
   const openQuote=useOverlayStore(state=>state.openQuote);
   const openOrder = useOverlayStore((state) => state.openOrder);
 

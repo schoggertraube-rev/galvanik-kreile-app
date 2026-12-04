@@ -147,6 +147,16 @@ afterEach(() => {
 });
 
 describe("W2C-B2M5J unavailable UI", () => {
+  it("liest nach einer bestätigten Auftragsänderung den Werkstattbestand erneut", async () => {
+    const { default: WarendurchlaufIndex } = await import("../page");
+    const mounted = render(await WarendurchlaufIndex());
+    window.dispatchEvent(new Event("kreile-sync-orders"));
+    expect(ports.refreshRoute).toHaveBeenCalledTimes(1);
+    mounted.unmount();
+    window.dispatchEvent(new Event("kreile-sync-orders"));
+    expect(ports.refreshRoute).toHaveBeenCalledTimes(1);
+  });
+
   it("renders only the truthful station-loading status while the initial station read is pending", async () => {
     let resolveStationOrders!: (value: { ok: true; data: [] }) => void;
     const deferredStationOrders = new Promise<{ ok: true; data: [] }>(
