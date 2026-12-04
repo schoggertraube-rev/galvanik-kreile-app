@@ -52,7 +52,7 @@ Sie ersetzt nicht das handwerkliche Können, sondern beseitigt die organisatoris
 
 | Bereich | Ziel |
 |---|---|
-| Auftrag | digitale Auftragskarte mit Status, Fotos, Positionen, Lagerort |
+| Auftrag | digitale Auftragskarte mit Status, Fotos und Positionen |
 | Kunde | perfekte Kundenkartei mit Historie, Preisen, Reklamationen, Präferenzen |
 | Teil | jedes Teil oder Teilset erhält QR-Code / Barcode |
 | Lager | jeder Regalplatz, Kasten oder Wagen erhält Standort-ID |
@@ -414,7 +414,6 @@ Das heutige Auftragsbuch wird nicht einfach digital kopiert, sondern operativ er
 | Kurzbeschreibung | Stoßstange Opel Rekord C, 2 Hörner, 2 Halter |
 | gewünschte Oberfläche | Chrom hochglanz |
 | Status | In Schleiferei |
-| aktueller Lagerort | R2-F3-Kiste07 |
 | Priorität | Normal |
 | zugesagter Termin | 2026-07-15 |
 | Risikostatus | Rot |
@@ -1156,7 +1155,7 @@ Sicherheit: mittel
 | Neuer Wareneingang | Auftrag + Teile erfassen |
 | Auftragsbuch | Liste aller Aufträge |
 | Auftragsdetail | vollständige Auftragskarte |
-| Teiledetail | Fotos, Status, Lagerort |
+| Teiledetail | Fotos und Status |
 | Kundenkartei | Kundenprofil und Historie |
 | Produktionsboard | Stationen und Prioritäten |
 | Tagesplan | konkrete Aufgaben heute |
