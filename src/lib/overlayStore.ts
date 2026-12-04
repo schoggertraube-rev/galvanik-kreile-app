@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 
+export type OrderOverlayFocus = 'photos' | 'surface' | 'work-time' | 'extra-work' | 'extra-work-approval' | 'report' | 'goods-out';
 export type OverlayType =
   | { type: 'quote'; id: string }
-  | { type: 'order'; id: string;focus?:'photos'|'surface'; itemId?:string }
+  | { type: 'order'; id: string; focus?: OrderOverlayFocus; itemId?:string }
   | { type: 'customer'; id: string; prefill?: unknown }
   | { type: 'item'; orderId: string; itemId: string }
   | { type: 'invoice'; id: string }
@@ -12,7 +13,7 @@ interface OverlayState {
   stack: OverlayType[];
 
   openQuote: (id: string) => void;
-  openOrder: (id: string,focus?:'photos'|'surface',itemId?:string) => void;
+  openOrder: (id: string, focus?: OrderOverlayFocus, itemId?:string) => void;
   openCustomer: (id: string,prefill?:unknown) => void;
   openItem: (orderId: string, itemId: string) => void;
   openInvoice: (id: string) => void;

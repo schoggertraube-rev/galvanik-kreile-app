@@ -7,25 +7,29 @@ import styles from './Auftragskopf.module.css';
 
 export interface AuftragskopfProps {
   titelId: string;
+  kompakt?: boolean;
   titel: string;
   bild?: { src: string; alt: string; label?: string; onOeffnen?: () => void };
   termin?: string;
+  terminTon?: 'plan' | 'frist' | 'sperre' | 'neutral';
+  children?: ReactNode;
   verweise?: ReadonlyArray<{ id: string; label: string; href: string }>;
   hinweis?: { symbol?: ReactNode; text: string; ton: 'frist' | 'sperre' | 'neutral' };
   fortschritt?: { wert: number; maximum: number; text: string };
   schliessen?: ReactNode;
 }
 
-export function Auftragskopf({ titelId, titel, bild, termin, verweise, hinweis, fortschritt, schliessen }: AuftragskopfProps) {
+export function Auftragskopf({ titelId, titel, bild, termin, terminTon, children, verweise, hinweis, fortschritt, schliessen, kompakt }: AuftragskopfProps) {
   const auftragsbild = bild && <Image src={bild.src} alt={bild.alt} width={82} height={82} unoptimized />;
-  return <header className={styles.kopf}>
+  return <header className={styles.kopf} data-kompakt={kompakt||undefined}>
     <div className={styles.identitaet}>
       {bild && (bild.onOeffnen ? <button type="button" className={styles.bild} aria-label={bild.label} onClick={bild.onOeffnen}>{auftragsbild}</button>
         : <span className={styles.bild}>{auftragsbild}</span>)}
       <div className={styles.wortblock}>
         <h2 id={titelId} className={styles.titel}>{titel}</h2>
-        {termin && <span className={styles.termin}>{termin}</span>}
+        {termin && <span className={styles.termin} data-ton={terminTon}>{termin}</span>}
         {!!verweise?.length && <div className={styles.verweise}>{verweise.map(verweis => <a key={verweis.id} href={verweis.href}>{verweis.label}</a>)}</div>}
+        {children && <div className={styles.verweise}>{children}</div>}
       </div>
       {schliessen && <div className={styles.schliessen}>{schliessen}</div>}
     </div>

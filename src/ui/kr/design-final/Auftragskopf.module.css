@@ -1,4 +1,15 @@
 .kopf { display: grid; gap: var(--kr-arbeit-auftragsabstand); min-inline-size: var(--kr-arbeit-null); color: var(--kr-arbeit-tinte); }
+.kopf:not([data-kompakt]):has(.verweise > button) { padding: clamp(.8rem, 2.4vw, 1.45rem); }
+.kopf[data-kompakt] { gap:6px; padding:0; }
+.kopf[data-kompakt] .identitaet { gap:15px; border-block-end:1px solid #b8ced880; }
+.kopf[data-kompakt] .verweise { column-gap:12px; row-gap:0; }
+.kopf[data-kompakt] .verweise > button { font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.kopf[data-kompakt] .hinweis { align-items:center; min-height:44px; padding:8px 14px; }
+.kopf .titel { font-family: var(--gb-ui-schrift); text-wrap: pretty; }
+.verweise > button { display: inline-flex; align-items: center; gap: .35rem; min-block-size: var(--kr-arbeit-touch); padding: 0; border: 0; background: transparent; color: var(--kr-arbeit-link); font: inherit; font-weight: 650; cursor: pointer; touch-action: manipulation; }
+.verweise > button:disabled { opacity: var(--kr-arbeit-inaktiv); }
+.verweise > button svg { inline-size: 1rem; block-size: 1rem; }
+.verweise > span { color: var(--kr-arbeit-neben); font-size: var(--kr-arbeit-klein); }
 .identitaet { display: grid; align-items: start; grid-template-columns: minmax(var(--kr-arbeit-null), var(--kr-arbeit-spalte)) auto; gap: var(--kr-arbeit-abstand); }
 .identitaet:has(> .bild) { grid-template-columns: var(--kr-arbeit-auftragsfoto) minmax(var(--kr-arbeit-null), var(--kr-arbeit-spalte)) auto; }
 .bild { display: block; appearance: none; inline-size: var(--kr-arbeit-voll); aspect-ratio: var(--kr-arbeit-quadrat); padding: var(--kr-arbeit-null); border: none; border-radius: var(--kr-arbeit-rund-karte); overflow: hidden; background: var(--kr-arbeit-bildgrund); box-shadow: var(--kr-arbeit-bildkante); }
@@ -12,6 +23,16 @@ button.bild { cursor: pointer; }
 .hinweis { display: flex; gap: var(--kr-arbeit-abstand); align-items: baseline; padding: var(--kr-arbeit-auftragshinweis); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-neutral-grund); }
 .hinweis[data-ton="frist"] { border-color: var(--kr-arbeit-goldkante); background: var(--kr-arbeit-goldgrund); color: var(--kr-arbeit-goldtinte); }
 .hinweis[data-ton="sperre"] { border-color: var(--kr-arbeit-rotkante); background: var(--kr-arbeit-rotchip); color: var(--kr-arbeit-rottinte); }
+/* Termin und Warnband verwenden dieselbe Einstufung des Auftrags. */
+.kopf[data-kompakt] .termin[data-ton='neutral'] { color:var(--kr-arbeit-neben); border-color:var(--kr-arbeit-neutral-kante); background:var(--kr-arbeit-leseglas); }
+.kopf[data-kompakt] .termin[data-ton='frist'] { color:var(--kr-arbeit-goldtinte); border-color:var(--kr-arbeit-goldkante); background:var(--kr-arbeit-goldgrund); }
+.kopf[data-kompakt] .termin[data-ton='sperre'] { color:var(--kr-arbeit-rottinte); border-color:var(--kr-arbeit-rotkante); background:var(--gb-risiko-glas); }
+.kopf[data-kompakt] .hinweis:is([data-ton='frist'],[data-ton='sperre']) {
+  font-weight:600;
+  box-shadow:inset 3px 0 currentColor,inset 0 1px rgba(255,255,255,.82);
+}
+.kopf[data-kompakt] .hinweis[data-ton='frist'] { background:linear-gradient(112deg,var(--kr-arbeit-goldgrund),color-mix(in srgb,var(--kr-arbeit-goldgrund) 56%,transparent)); }
+.kopf[data-kompakt] .hinweis[data-ton='sperre'] { background:var(--gb-risiko-glas); }
 .hinweis svg { display: block; inline-size: var(--kr-arbeit-symbol); block-size: var(--kr-arbeit-symbol); }
 .fortschritt { display: grid; gap: var(--kr-arbeit-abstand); color: var(--kr-arbeit-neben); font-size: var(--kr-arbeit-klein); font-weight: var(--kr-arbeit-fett); }
 .fortschritt progress { appearance: none; inline-size: var(--kr-arbeit-voll); block-size: var(--kr-arbeit-fortschritt-hoehe); border: none; border-radius: var(--kr-arbeit-rund-voll); background: var(--kr-arbeit-fortschritt-grund); }

@@ -22,6 +22,7 @@ export const WORKSHOP_TEMPLATE_COPY = {
 } as const;
 
 export const WORK_TIME_COPY = {
+  dauer: (minuten: number) => `${minuten < 0 ? "−" : ""}${Math.floor(Math.abs(minuten) / 60)}:${String(Math.abs(minuten) % 60).padStart(2, "0")} h`,
   invalidInput: "Gib die Arbeitszeit erneut ein. Die Eingabe ist ungültig.",
   itemUnavailable: "Die gewählte Position fehlt in diesem Auftrag. Wähle eine Position daraus.",
   backdateReasonRequired: "Gib einen Grund an, um Arbeitszeit für einen früheren Tag zu buchen.",

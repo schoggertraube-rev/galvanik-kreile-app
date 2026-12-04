@@ -573,6 +573,9 @@
     ],
     "src/app/actions/takt.actions.ts#starteTaktJobNeu": [
       "src/test/acceptance/s38b_takt_outage.integration.test.ts"
+    ],
+    "src/app/actions/orders.actions.ts#getOrderWorkshopToolsAction": [
+      "src/test/h18_workshop_actions.integration.test.ts"
     ]
   },
   "writeActionOverrides": {

@@ -47,6 +47,71 @@ const card: OrderCardModel = {
 };
 
 describe("Orders V1.1 one-surface truth", () => {
+  it("bindet die Ausschussregler an die gespeicherte Position und meldet erst mit Grund", async () => {
+    const reportScrap = vi.fn().mockResolvedValue({ ok: true });
+    const item = { ...card.items[0], unit: "stueck" };
+    render(<OrderCardView state={{ kind: "data", card: { ...card, items: [item], scrapReports: [] } }}
+      actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} reportScrap={reportScrap}/>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ausschuss für Haltewinkel melden" }));
+    const reduzieren = screen.getByRole("button", { name: "Haltewinkel: Ausschuss verringern" });
+    const erhoehen = screen.getByRole("button", { name: "Haltewinkel: Ausschuss erhöhen" });
+    const menge = screen.getByRole("spinbutton", { name: "Haltewinkel: Ausschuss einstellen" });
+    expect(reduzieren).toBeDisabled();
+    fireEvent.click(erhoehen);
+    fireEvent.click(erhoehen);
+    expect(menge).toHaveValue(2);
+    expect(erhoehen).toBeDisabled();
+    fireEvent.click(reduzieren);
+    const buchen = screen.getByRole("button", { name: "Ausschuss melden" });
+    expect(buchen).toBeDisabled();
+    expect(reportScrap).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Grund"), { target: { value: "TEST Oberflächenfehler" } });
+    fireEvent.click(buchen);
+    await waitFor(() => expect(reportScrap).toHaveBeenCalledExactlyOnceWith(item.id, 1, 2, "TEST Oberflächenfehler"));
+  });
+
+  it("bucht an der Ost-Karte nur offene Stücke mit einem gemeinsamen Positionsaufruf", async () => {
+    const item = { ...card.items[0], quantity: 4, unit: "stueck" };
+    const onReportPosition = vi.fn().mockResolvedValue(true);
+    const onToggleItemFinished = vi.fn();
+    render(<OrderCardView state={{ kind: "data", card: {
+      ...card, station: "galvanik", items: [item], scrapReports: [{ itemId: item.id, quantity: 1, total: 4 }],
+      teilmeldungsstaende: [{ itemId: item.id, gesamt: 4, gut: 1, offen: 2, rueckgabe: 0 }],
+    } }} actions={{
+      ...actions, itemStatus: { visible: true, enabled: true, reason: null }, onReportPosition, onToggleItemFinished,
+    }} onClose={vi.fn()} onOpenCustomer={vi.fn()}/>);
+
+    expect(screen.getByText("4 Stück · 2 schon gemeldet")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: `${item.name}: Gutmenge erhöhen` }));
+    fireEvent.click(screen.getByRole("button", { name: `${item.name}: Nacharbeit erhöhen` }));
+    expect(screen.getByRole("button", { name: `${item.name}: Gutmenge erhöhen` })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "1 gut, 1 in Nacharbeit melden" }));
+    await waitFor(() => expect(onReportPosition).toHaveBeenCalledExactlyOnceWith(
+      item.id, { gut: 1, nacharbeit: 1, ausschuss: 0, rueckgabe: 0, gesamtStueckzahl: 4 },
+    ));
+    expect(onToggleItemFinished).not.toHaveBeenCalled();
+  });
+
+  it("hält am Handy alle Auftragsaktionen über das vorhandene Mehr-Menü erreichbar", () => {
+    const width = window.innerWidth;
+    const photo = vi.fn();
+    const enabled = { visible: true, enabled: true, reason: null };
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+      render(<OrderCardView state={{ kind: "data", card }} onClose={vi.fn()} onOpenCustomer={vi.fn()}
+        actions={{ ...actions, handoff: enabled, freeze: enabled, photo: enabled, onOpenPhoto: photo }} />);
+      const dock = screen.getByRole("button", { name: "Mehr" });
+      fireEvent.click(dock);
+      const more = within(screen.getByRole("dialog", { name: "Mehr zum Auftrag" }));
+      fireEvent.click(more.getByRole("button", { name: "Foto +" }));
+      expect(photo).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("dialog", { name: "Mehr zum Auftrag" })).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
+  });
+
   it.each(["invoice", "payment"] as const)("holds %s while the order is from the device and keeps customer navigation active", (action) => {
     const openCustomer = vi.fn();
     const props = {
@@ -81,6 +146,7 @@ describe("Orders V1.1 one-surface truth", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}
       actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", {name:"Positionen"}));
     const first = screen.getByText("Haltewinkel").closest(".kr-teil");
     const second = screen.getByText("TEST zweites Teil").closest(".kr-teil");
     expect(first?.querySelector(".kr-bild svg")).toBeInTheDocument();
@@ -210,12 +276,29 @@ describe("Orders V1.1 one-surface truth", () => {
     render(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={openCustomer} state={{ kind: "data", card }} />);
     expect(document.querySelector('[data-spec-id="auftrag"]')).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Auftragskarte A-2026-0042" })).toHaveTextContent("A-2026-0042");
-    expect(screen.getByText("Teile")).toBeInTheDocument();
-    expect(screen.getAllByText("angenommen").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading",{name:"Teile fertig melden"})).toBeVisible();
+    expect(screen.getByText("Ware da").closest("li")).toHaveAttribute("data-complete");
+    fireEvent.click(screen.getByRole("tab",{name:"Positionen"}));
+    expect(screen.getByText("Teile")).toBeVisible();
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Positionen");
+    expect(screen.queryByRole("heading",{name:"Teile fertig melden"})).not.toBeInTheDocument();
     expect(screen.getByText("Galvanik")).toBeInTheDocument();
     expect(screen.getByText(/Vorkasse · Rechnung noch nicht ausgestellt/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Muster GmbH/ }));
     expect(openCustomer).toHaveBeenCalledWith("customer-1");
+  });
+
+  it("hält bei bezahlter Vorkasse die Werkstattstation und den überfälligen Termin getrennt erkennbar", () => {
+    if (card.payment.kind !== "available") throw new Error("Testauftrag braucht einen Zahlungsstand");
+    const terminAnzeige = { risk: "red", statusText: "Kritisch / Überfällig", dueLabel: "Termin", dueValue: "Überfällig seit 2 Arbeitstagen" } as const;
+    render(<OrderCardView state={{ kind: "data", card: { ...card, station: "galvanik", terminAnzeige,
+      payment: { kind: "available", value: { ...card.payment.value, status: "bezahlt" } } } }}
+      actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()}/>);
+    expect(screen.getByText("Galvanik").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByText("Teile fertig").closest("li")).not.toHaveAttribute("data-complete");
+    expect(screen.getByText("Vorkasse", { selector: "li *" }).closest("li")).toHaveAttribute("data-complete");
+    expect(screen.getByText(terminAnzeige.dueValue).closest("[data-ton]")).toHaveAttribute("data-ton", "sperre");
+    expect(screen.getByText(/Liefertermin ·/)).toHaveAttribute("data-ton", "sperre");
   });
 
   it("keeps implementation details out of the visible empty card copy", () => {
@@ -248,6 +331,7 @@ describe("Orders V1.1 one-surface truth", () => {
   it("requires a reason and exposes the persisted due-date history", () => {
     const onChangeDueDate = vi.fn();
     render(<OrderCardView actions={{ ...actions, onChangeDueDate }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card }} />);
+    fireEvent.click(screen.getByRole("tab",{name:"Verlauf"}));
     expect(screen.getByText(/Kundenwunsch/)).toHaveTextContent("Rolf Kreile");
     fireEvent.click(screen.getByRole("button", { name: "Termin ändern" }));
     const reason = screen.getByLabelText("Grund der Änderung");
@@ -275,6 +359,7 @@ describe("Orders V1.1 one-surface truth", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Laufzettel drucken" }));
     expect(onPrintLabel).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("tab",{name:"Verlauf"}));
     expect(screen.getByText("Laufzettel gedruckt")).toBeInTheDocument();
   });
 
@@ -332,6 +417,7 @@ describe("Orders V1.1 one-surface truth", () => {
 
     view.rerender(<OrderCardView actions={actions} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: paidCard }} />);
     expect(screen.queryByRole("dialog", { name: "Zahlung bestätigen" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab",{name:"Verlauf"}));
     expect(screen.getByText("Zahlung bestätigt · Bar")).toBeVisible();
   });
 
@@ -424,6 +510,7 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(onCallCustomer).toHaveBeenCalledOnce();
     expect(onOpenPhoto).toHaveBeenCalledOnce();
 
+    fireEvent.click(screen.getByRole("tab",{name:"Positionen"}));
     fireEvent.click(screen.getByRole("button", { name: "Teil bearbeiten" }));
     fireEvent.change(screen.getByLabelText("Menge"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Teil speichern" }));
@@ -446,6 +533,7 @@ describe("Orders V1.1 one-surface truth", () => {
       onSaveContent,
     }} onClose={vi.fn()} onOpenCustomer={vi.fn()} state={{ kind: "data", card: { ...card, catalog: [] } }} />);
 
+    fireEvent.click(screen.getByRole("tab",{name:"Positionen"}));
     fireEvent.click(screen.getByRole("button", { name: "Teil hinzufügen" }));
     fireEvent.change(screen.getByLabelText("Teil / Bezeichnung"), { target: { value: "TEST Sonderteil" } });
     fireEvent.change(screen.getByLabelText("Oberfläche"), { target: { value: "Vernickeln" } });
@@ -691,6 +779,27 @@ it('books extra work from the actual part and activity catalog',async()=>{
  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith({itemId:'item-1',catalogPositionId:'TEST-polieren',minutes:30}));
 });
 
+it('öffnet Material am gespeicherten Mehrarbeitsbeleg und kehrt einmal zur gewählten Tätigkeit zurück',async()=>{
+ const open=vi.fn((receiptId?:string)=><p>{receiptId}</p>);
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()}
+   onOpenMaterial materialBookingPanel={open} templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,
+   extraWork:{totalCents:2500,hourlyRateCents:7500,stepMinutes:15,maxMinutes:240,marginCents:null,stopCents:null,
+     items:[{id:'item-1',name:'TEST Teil',lines:[{lineId:'TEST-Zeile',receiptId:'TEST-Beleg',catalogPositionId:'TEST-A',minutes:30,lineVersion:1,amountCents:2500}]}],
+     catalog:[{id:'TEST-A',name:'TEST Tätigkeit',standardMinutes:15}]},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit/}));
+ const extra=within(screen.getByRole('dialog',{name:'Mehrarbeit'}));
+ const duration=extra.getByRole('spinbutton');
+ fireEvent.change(duration,{target:{value:'45'}});
+ fireEvent.click(extra.getByRole('button',{name:'Zusatzmaterial buchen'}));
+ const modal=within(await screen.findByRole('dialog',{name:'Material'}));
+ expect(modal.getByText('TEST-Beleg')).toBeVisible();
+ expect(open).toHaveBeenCalledWith('TEST-Beleg');
+ const back=modal.getAllByRole('button',{name:'Zurück zur Mehrarbeit'});
+ expect(back).toHaveLength(1);
+ fireEvent.click(back[0]);
+ expect(within(await screen.findByRole('dialog',{name:'Mehrarbeit'})).getByRole('spinbutton')).toHaveValue(45);
+});
+
 it('offers the existing customer request path when actual extra work exceeds the actual quote margin',()=>{
  const request=vi.fn();
  render(<OrderCardView state={{kind:'data',card}} actions={{...actions,onOpenStatusMail:request}} onOpenCustomer={vi.fn()} onClose={vi.fn()}
@@ -701,4 +810,37 @@ it('offers the existing customer request path when actual extra work exceeds the
  fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit über 81.*Muster GmbH anfragen/}));
  expect(request).toHaveBeenCalledOnce();
  expect(screen.queryByRole('dialog',{name:'Mehrarbeit'})).not.toBeInTheDocument();
+});
+
+it("belegt eine telefonische Kundenantwort mit der gewählten Position und derselben Kennung beim Retry", async () => {
+  const record = vi.fn()
+    .mockResolvedValueOnce({ ok: false, message: "TEST: Bestätigung fehlt" })
+    .mockResolvedValueOnce({ ok: true });
+  const item = card.items[0];
+  const line = { lineId: "test-mehrarbeit", catalogPositionId: "test-polieren", minutes: 45, lineVersion: 3, amountCents: 5625 };
+  render(<OrderCardView state={{ kind: "data", card }} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()}
+    initialTool="extra-work-approval" onRecordExtraWorkReply={record}
+    templateTools={{ identity: { customerName: card.customerName, orderNumber: card.orderNumber, title: card.title },
+      imageCount: 0, workTime: null, quote: null, extraWork: {
+        totalCents: 5625, hourlyRateCents: 7500, stepMinutes: 15, maxMinutes: 240, marginCents: 2000, stopCents: 5000,
+        items: [{ id: item.id, name: item.name, lines: [line] }],
+        catalog: [{ id: line.catalogPositionId, name: "TEST Polieren", standardMinutes: 30 }],
+      },
+    }} />);
+  const dialog = within(await screen.findByRole("dialog", { name: "Telefonische Kundenantwort" }));
+  const save = dialog.getByRole("button", { name: "Antwort speichern" });
+  expect(save).toBeDisabled();
+  fireEvent.click(dialog.getByRole("checkbox", { name: /Haltewinkel.*TEST Polieren/ }));
+  fireEvent.change(dialog.getByRole("spinbutton", { name: /Freigegebener Nettobetrag/ }), { target: { value: "12.50" } });
+  fireEvent.change(dialog.getByRole("textbox", { name: "Antwort festhalten" }), { target: { value: "TEST telefonische Teilfreigabe" } });
+  expect(save).toBeEnabled();
+  const form = (save as HTMLButtonElement).form!;
+  fireEvent.submit(form);
+  expect(await dialog.findByRole("alert")).toHaveTextContent("TEST: Bestätigung fehlt");
+  expect(record).toHaveBeenCalledExactlyOnceWith({ positions: [{ lineId: line.lineId, lineVersion: 3 }],
+    approvedNetAmountCents: 1250, confirmationText: "TEST telefonische Teilfreigabe", clientEventId: expect.any(String) });
+  fireEvent.submit(form);
+  expect(await dialog.findByRole("status")).toHaveTextContent("Antwort gespeichert.");
+  expect(record).toHaveBeenCalledTimes(2);
+  expect(record.mock.calls[1]).toEqual(record.mock.calls[0]);
 });

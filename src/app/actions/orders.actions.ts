@@ -592,7 +592,7 @@ export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<
 
 async function readLiveOrderCardForPage(
   input: { orderId: string },
-): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>; scrapReports?: import('@/modules/orders/public').OrderCardModel['scrapReports']; teilmeldungsstaende?: import('@/modules/orders/public').OrderCardModel['teilmeldungsstaende'] }>> {
+): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>; scrapReports?: import('@/modules/orders/public').OrderCardModel['scrapReports']; teilmeldungsstaende?: import('@/modules/orders/public').OrderCardModel['teilmeldungsstaende']; extraWorkReceipts?: {id:string;version:number;receiptId:string}[] }>> {
   noStore();
   try {
     const authorization = await resolveOrderCardAuthorization();
@@ -656,7 +656,13 @@ async function readLiveOrderCardForPage(
       console.error("[ORDER_CARD_QUANTITY_READ_UNAVAILABLE]");
       return null;
     }) : undefined;
-    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige,scrapReports,teilmeldungsstaende]=await Promise.all([
+    const extraReceipts = hasAuthorizationArea(authorization.data,"auftraege") && card.data.items.some(item=>item.extraWork.length)
+      ? withPageReadPhase("cards.mehrarbeitBelege", async()=>{
+          const {withPrivilegedTenantTransaction}=await import("@/lib/server/privilegedDb");
+          const contracts=await withPrivilegedTenantTransaction(authorization.data,tx=>orders.leseMehrarbeitBuchungenInTransaction(tx,authorization.data.tenantId,[card.data.id]));
+          return (contracts.get(card.data.id)?.positionen??[]).map(row=>({id:row.id,version:row.version,receiptId:row.buchungsId}));
+        }).catch(()=>{console.error("[ORDER_EXTRA_WORK_RECEIPT_SOURCE_UNAVAILABLE]");return undefined;}) : undefined;
+    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige,scrapReports,teilmeldungsstaende,extraWorkReceipts]=await Promise.all([
       card.data.handoverNotice?.taskId?(async()=>{const {withPrivilegedTenantTransaction}=await import('@/lib/server/privilegedDb');return withPrivilegedTenantTransaction(authorization.data,tx=>tasks.readOrderHandoverTaskState(tx,authorization.data,{orderId:card.data.id,taskId:card.data.handoverNotice!.taskId!}));})():Promise.resolve(undefined),
       card.data.handoverMode==='shipping'?fundament.readShippingSettings({tenantId:authorization.data.tenantId,actorId:authorization.data.userId,canRead:true}):Promise.resolve(undefined),
       readInvoiceShippingConsequences(authorization.data,{orderId:card.data.id,expectedVersion:card.data.version,manualHandoverEventId:card.data.handoverNotice?.manualEventId},readInvoiceVat,fundament.readShippingSettingsInTransaction),
@@ -670,6 +676,7 @@ async function readLiveOrderCardForPage(
       terminAnzeigeLesen,
       scrapRead,
       stueckzahlen,
+      extraReceipts,
     ]);
     if(card.data.handoverNotice?.taskId)card.data.handoverNotice.taskState=handoverTask?.status??'nicht_verfuegbar';
     if(shippingSettings){
@@ -690,7 +697,7 @@ async function readLiveOrderCardForPage(
           { shipping:handoverConsequences, payment, shipment:manualShipping }),
         card: { ...card.data, terminAnzeige, ...(actors.code === "OK" ? { actors:actors.actors } : { actorReadError:actors.message }) },
         evidence: evidence.data,
-        scrapReports, teilmeldungsstaende,
+        scrapReports, teilmeldungsstaende, extraWorkReceipts,
         partPhotos: (await import("@/lib/domain/evidenceVisibility")).orderPartPhotos(authorization.data, input.orderId, card.data.items, evidence.data, evidence.intakePhotoFiles),
         intakePhotoParts: evidence.intakePhotoParts,
         customerInformed, printQueue, pickupAppointment,

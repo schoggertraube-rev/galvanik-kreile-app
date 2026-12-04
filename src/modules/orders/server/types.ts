@@ -179,6 +179,8 @@ export type OrderCardActionPorts = {
     }>;
   }) => void | Promise<void>;
   onToggleItemFinished?: (itemId: string, finished: boolean) => void | Promise<void>;
+  onReportPosition?: (itemId: string, meldung: import("@/lib/orderPositionContract").OrderItemTeilmeldung) => Promise<boolean>;
+  onReversePositionReport?: (itemId: string, korrektur: import("@/lib/orderPositionContract").OrderItemTeilmeldungKorrektur) => Promise<boolean>;
   onOpenStatusMail?: () => void;
   onCallCustomer?: () => void;
   onOpenPhoto?: () => void;
@@ -254,6 +256,7 @@ export type OrderCardModel = {
     rueckgabe: number;
     meldungen?: readonly { eventId: string; erfasstAm: string; gut: number; nacharbeit: number; ausschuss: number; rueckgabe: number }[];
   }> | null;
+  partPhotos?: Array<import("@/lib/types/operationalOrder").OrderPartPhoto & { itemId: string }>;
   frozenAt: string | null;
   totalAmountCents: number | null;
   agreement?: CustomerAgreementRecord | null;

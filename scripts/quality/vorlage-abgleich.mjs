@@ -51,6 +51,27 @@ function katalogtext(pfad, name, eingabe) {
 function auftragsBeschriftung(text) {
   const karte = "src/modules/orders/ui/OrderCardView.tsx";
   const original = "src/modules/orders/ui/OrderStationAttachmentPanel.tsx";
+  const menge = /^(.+): (Gutmenge|Nacharbeit) (einstellen|erhöhen|verringern)$/u.exec(text);
+  if (menge) {
+    const [, teil, gruppe, aktion] = menge;
+    const gut = gruppe === "Gutmenge";
+    const { feld, format } = {
+      einstellen: { feld: "set", format: gut ? "setGood" : "setRework" },
+      erhöhen: { feld: "mehr", format: gut ? "increaseGood" : "increaseRework" },
+      verringern: { feld: "weniger", format: gut ? "decreaseGood" : "decreaseRework" },
+    }[aktion];
+    const kopplung = new RegExp(
+      '\\{key:"' + (gut ? "gut" : "nacharbeit") + '"[^}]*\\b' + feld + ":copy\\." + format + "\\b",
+      "u",
+    );
+    const adapter = datei("src/app/orders/OrderCardAppAdapter.tsx");
+    return katalogtext("src/ui/ordersCopy.ts", format, teil) === text
+      && kopplung.test(datei(karte))
+      && datei(karte).includes("aria-label={feld." + feld + "(item.name)}")
+      && datei(karte).includes("onSubmit(item.id,{...menge")
+      && adapter.includes("speichereTeilmengen(itemId, { teilmeldung })")
+      && adapter.includes("setOrderItemFinishedAction(input)");
+  }
   const labels = [
     [/^Bild (.+) groß ansehen$/u, "showImage", karte, "aria-label={ORDER_CARD_TEMPLATE_COPY.showImage(photo.part)}"],
     [/^Foto zu (.+) hinzufügen$/u, "addPhoto", karte, "aria-label={ORDER_CARD_TEMPLATE_COPY.addPhoto(item.name)}"],

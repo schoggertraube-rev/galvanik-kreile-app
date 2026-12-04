@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+import { Fotobetrachter } from "@/ui/kr/design-final/Fotobetrachter";
 import {
   useCallback,
   useEffect,
@@ -28,7 +30,7 @@ import type {
 } from "@/lib/server/orderStationAttachment";
 import type { EvidenceReadRecord } from "@/lib/server/evidenceRead";
 import {INTAKE_FILE_CONTEXT_COPY} from '@/ui/eingangCopy';
-import { ORDER_CARD_PHOTO_COPY } from "@/ui/ordersCopy";
+import { ORDER_CARD_PHOTO_COPY, ORDER_CARD_TEMPLATE_COPY } from "@/ui/ordersCopy";
 
 const BUCKET_ID = "item-photos";
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
@@ -72,7 +74,7 @@ type FileIntent = {
   fileBytes: number;
   contentSha256: string;
 };
-type DownloadGrant = { url: string; expiresAt: number };
+type DownloadGrant = { url: string; expiresAt: number; fotoId?: string };
 type RestartSelection = {
   reservationId: string;
   intentKey: string;
@@ -90,6 +92,7 @@ export type OrderStationAttachmentPanelProps = {
   expectedVersion: number;
   items: AttachmentItem[];
   ports: OrderStationAttachmentPorts;
+  bildwunsch?: { orderId: string; version: number; itemId: string; aufnahme?:true } | null;
 };
 
 type MetadataResult = OrderStationAttachmentResult<{
@@ -345,6 +348,7 @@ export function OrderStationAttachmentPanel({
   expectedVersion,
   items,
   ports,
+  bildwunsch,
 }: OrderStationAttachmentPanelProps) {
   const panelKey = JSON.stringify([
     orderId,
@@ -358,6 +362,7 @@ export function OrderStationAttachmentPanel({
       expectedVersion={expectedVersion}
       items={items}
       ports={ports}
+      bildwunsch={bildwunsch}
     />
   );
 }
@@ -367,6 +372,7 @@ function OrderStationAttachmentPanelInner({
   expectedVersion,
   items,
   ports,
+  bildwunsch,
 }: OrderStationAttachmentPanelProps) {
   const itemIdentity = attachmentItemsIdentity(items);
   const initialItemId = items.length === 1 ? items[0].id : "";
@@ -384,6 +390,8 @@ function OrderStationAttachmentPanelInner({
   const [restartSelection, setRestartSelection] =
     useState<RestartSelection | null>(null);
   const [download, setDownload] = useState<DownloadGrant | null>(null);
+  const [galerieId, setGalerieId] = useState<string | null>(null);
+  const letzterBildwunsch = useRef<typeof bildwunsch>(null);
   const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const metadataSequence = useRef(0);
@@ -1099,7 +1107,7 @@ function OrderStationAttachmentPanelInner({
         setMessage("Private Downloadfreigabe ist abgelaufen.");
         return;
       }
-      setDownload({ url: signed.toString(), expiresAt });
+      setDownload({ url: signed.toString(), expiresAt, fotoId: receipt.receiptId! });
       setMessage("Privater Download ist kurzzeitig verfügbar.");
     } catch {
       if (workflowIsCurrent(scope))
@@ -1110,6 +1118,7 @@ function OrderStationAttachmentPanelInner({
   };
 
   const selectItem = (itemId: string) => {
+    setGalerieId(null);
     invalidateScope(itemId);
     setSelectedItemId(itemId);
   };
@@ -1133,7 +1142,7 @@ function OrderStationAttachmentPanelInner({
       }
       const expiresAt=startedAt+ORIGINAL_DOWNLOAD_SECONDS*1000;
       if(nowMs()>=expiresAt){setMessage('Private Downloadfreigabe ist abgelaufen.');return;}
-      setDownload({url:signed.toString(),expiresAt});
+      setDownload({url:signed.toString(),expiresAt,fotoId:ACCEPTED_MIME.has(file.mime as OrderStationAttachmentMime)?file.id:undefined});
       setMessage('Privater Download ist kurzzeitig verfügbar.');
     }catch{
       if(workflowIsCurrent(scope))setMessage('Originaldownload ist derzeit nicht verfügbar.');
@@ -1144,6 +1153,52 @@ function OrderStationAttachmentPanelInner({
     ...receipts.map(receipt=>({source:'historical' as const,at:receipt.verifiedAt??receipt.reservedAt,receipt})),
     ...intakeFiles.map(file=>({source:'intake' as const,at:file.at,file})),
   ].sort((left,right)=>Date.parse(right.at)-Date.parse(left.at));
+  const fotos = documents.flatMap<{ id: string; beleg: (typeof documents)[number] }>(beleg => {
+    if (beleg.source === "intake") return ports.openIntake && ACCEPTED_MIME.has(beleg.file.mime as OrderStationAttachmentMime)
+      ? [{id: beleg.file.id, beleg}] : [];
+    return beleg.receipt.state === "FINALIZED" && beleg.receipt.receiptId ? [{id: beleg.receipt.receiptId, beleg}] : [];
+  });
+  const bildposition = fotos.findIndex(foto => foto.id === galerieId);
+  function waehleFoto(position: number) {
+    const foto = fotos[position];
+    if (!foto || busy || !scopeReady || !serverCanOperate) return;
+    setGalerieId(foto.id);
+    if (download?.fotoId === foto.id && download.expiresAt > nowMs()) return;
+    if (foto.beleg.source === "intake") void downloadIntakeOriginal(foto.beleg.file);
+    else void downloadOriginal(foto.beleg.receipt);
+  }
+
+  // Das Teilebild kommt aus der bestehenden Originalfreigabe der gewählten Position.
+  // Erst der Tipp liest das private Original. Wechsel von Position, Version oder Recht verwirft die Freigabe.
+  useEffect(() => {
+    if (!bildwunsch || letzterBildwunsch.current === bildwunsch || busy ||
+        bildwunsch.orderId !== orderId || bildwunsch.version !== expectedVersion ||
+        !items.some(item => item.id === bildwunsch.itemId)) return;
+    // Die Zielposition muss vor Fokus oder Originalabruf im geöffneten Register gerendert sein.
+    const frame = requestAnimationFrame(() => {
+      if (selectedItemId !== bildwunsch.itemId) {
+        selectItem(bildwunsch.itemId);
+        return;
+      }
+      if (!scopeReady || panelState !== "ready") return;
+      letzterBildwunsch.current = bildwunsch;
+      if (!serverCanOperate) return;
+      if (bildwunsch.aufnahme) {
+        const label = fileInput.current?.closest("label");
+        label?.scrollIntoView?.({ block: "center" });
+        label?.focus();
+      } else {
+        waehleFoto(0);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  const sichtbaresFoto = scopeReady && panelState === "ready" && serverCanOperate && download?.fotoId && selectedItem
+    ? download : null;
+  const fotoAufnahme = bildwunsch?.aufnahme && bildwunsch.orderId === orderId
+    && bildwunsch.version === expectedVersion && bildwunsch.itemId === selectedItemId;
+  const bildtitel = `Teilefoto · ${selectedItem?.name ?? ""}`;
+  const bildfehler = () => { setDownload(null); setMessage("Das Teilefoto konnte nicht geladen werden."); };
 
   return (
     <section
@@ -1159,6 +1214,13 @@ function OrderStationAttachmentPanelInner({
         <h4 className="text-sm font-semibold">Übergabeoriginal</h4>
       </div>
 
+      {bildposition >= 0 && scopeReady && serverCanOperate && panelState === "ready" && <Fotobetrachter
+        titel={bildtitel} anzahl={fotos.length} position={bildposition} laedt={busy}
+        src={sichtbaresFoto?.fotoId === galerieId ? sichtbaresFoto?.url : undefined}
+        meldung={message} waehlen={waehleFoto} schliessen={() => setGalerieId(null)} bildfehler={bildfehler} />}
+      {sichtbaresFoto && bildposition < 0 && <button data-teilefoto="vorschau" type="button" aria-label={ORDER_CARD_PHOTO_COPY.vergroessern(bildtitel)}
+        onClick={() => setGalerieId(sichtbaresFoto.fotoId ?? null)}><Image src={sichtbaresFoto.url} alt={bildtitel} unoptimized
+          width={900} height={675} referrerPolicy="no-referrer" onError={bildfehler} /></button>}
       {items.length === 0 ? (
         <div
           className="flex items-center gap-2 text-xs text-destructive"
@@ -1372,7 +1434,7 @@ function OrderStationAttachmentPanelInner({
         panelState === "ready" &&
         serverCanOperate && (
           <label
-            className={`mt-3 flex items-center justify-center gap-2 rounded-md border border-dashed border-border p-2 text-xs ${canUpload ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
+            tabIndex={-1} className={`mt-3 flex items-center justify-center gap-2 rounded-md border border-dashed border-border p-2 text-xs ${canUpload ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
           >
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -1389,6 +1451,8 @@ function OrderStationAttachmentPanelInner({
               className="sr-only"
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              capture={fotoAufnahme ? "environment" : undefined}
+              aria-label={fotoAufnahme ? ORDER_CARD_TEMPLATE_COPY.takePhoto(selectedItem.name) : undefined}
               disabled={!canUpload}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
