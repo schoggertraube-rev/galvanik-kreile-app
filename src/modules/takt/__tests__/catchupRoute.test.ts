@@ -5,12 +5,13 @@ const scheduled = vi.hoisted(() => ({callbacks: [] as (() => Promise<unknown>)[]
 const catchup = vi.hoisted(() => vi.fn());
 const home = vi.hoisted(() => vi.fn());
 const revision = vi.hoisted(() => vi.fn());
+const authorization = vi.hoisted(() => vi.fn());
 vi.mock('next/server', () => ({after: (callback: () => Promise<unknown>) => scheduled.callbacks.push(callback)}));
 vi.mock('../server-public', () => ({holeTaktNach: catchup}));
 vi.mock('@/app/actions/orders.actions', () => ({readTodayHomeRevision: revision, readTodayHomePart: vi.fn()}));
 vi.mock('@/lib/server/authBootstrap', () => ({readCacheLoginScope: vi.fn(async () => 'test-scope')}));
 vi.mock('@/lib/server/authorization', () => ({
-  resolveAuthorization: vi.fn(async () => ({ok: true, data: {tenantId: 'test-tenant'}})),
+  resolveAuthorization: authorization,
   hasAnyAuthorizationArea: vi.fn(() => true),
 }));
 vi.mock('@/lib/server/officeHomeRead', () => ({loadOfficeHome: home}));
@@ -25,9 +26,20 @@ beforeEach(() => {
   catchup.mockReset();
   home.mockReset();
   revision.mockReset();
+  authorization.mockReset().mockResolvedValue({ok: true, data: {tenantId: 'test-tenant'}});
   home.mockResolvedValue({dashboard: {code: 'OK'}, modelRead: {revision: 'a'.repeat(64)}});
   catchup.mockResolvedValue(true);
 });
+
+it.each([['AUTHORIZATION_UNAVAILABLE',503],['NO_SESSION',401],['INVALID_SESSION',401]])(
+  'reports %s without reading a private dashboard', async(reason,status)=>{
+    authorization.mockResolvedValue({ok:false,reason});
+    const response=await GET(new Request('https://example.test/api/heute/modell?nur=veraltet'));
+    expect(response.status).toBe(status);
+    expect(home).not.toHaveBeenCalled();
+    expect(catchup).not.toHaveBeenCalled();
+  },
+);
 
 it('antwortet vor dem Nachholen mit unverändertem Modell und ETag', async () => {
   const response = await GET(new Request('https://example.test/api/heute/modell?nur=veraltet'));

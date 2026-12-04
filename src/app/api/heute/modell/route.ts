@@ -26,7 +26,7 @@ export async function GET(request:Request){
  if(query.get('nur')!=='veraltet'||[...query.keys()].some(key=>key!=='nur'&&key!=='bereich')||query.getAll('nur').length!==1||query.getAll('bereich').length>1||part!==null&&!['week','notices','counts'].includes(part))return new Response(null,{status:400,headers:responseHeaders});
  try{return await withPageReadBudget(async()=>{
   const auth=await resolveAuthorization();
-  if(!auth.ok)return new Response(null,{status:401,headers:responseHeaders});
+  if(!auth.ok)return new Response(null,{status:auth.reason==='AUTHORIZATION_UNAVAILABLE'?503:401,headers:responseHeaders});
   if(!hasAnyAuthorizationArea(auth.data))return new Response(null,{status:403,headers:responseHeaders});
   const conditional=request.headers.get('If-None-Match');
   if(conditional&&/^"[a-f0-9]{64}"$/.test(conditional)&&request.headers.get('X-Kreile-Login-Scope')===await readCacheLoginScope()){

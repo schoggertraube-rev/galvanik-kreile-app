@@ -31,7 +31,7 @@ async function ownDraftForUpdate(tx:PrivilegedTenantTransaction,auth:Authorizati
 }
 async function authorizeDraft(art?: "eingang" | "kunde") {
   const auth=await resolveAuthorization();
-  if(!auth.ok)return {code:"UNAUTHENTICATED" as const,message:"Sitzung konnte nicht geprüft werden."};
+  if(!auth.ok)return {code:auth.reason==="AUTHORIZATION_UNAVAILABLE"?"UNAVAILABLE" as const:"UNAUTHENTICATED" as const,message:"Sitzung konnte nicht geprüft werden."};
   if(art ? !hasAuthorizationArea(auth.data,art==="kunde"?"kunden":"eingang")
     : !hasAuthorizationArea(auth.data,"kunden")&&!hasAuthorizationArea(auth.data,"eingang"))
     return {code:"FORBIDDEN" as const,message:"Erfassung ist nicht freigegeben."};

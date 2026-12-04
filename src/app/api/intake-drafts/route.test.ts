@@ -9,6 +9,7 @@ beforeEach(()=>reader.mockReset());
 describe('GET /api/intake-drafts',()=>{
   it.each([
     ['UNAUTHENTICATED',401],
+    ['UNAVAILABLE',503],
     ['FORBIDDEN',403],
   ] as const)('keeps %s denied with HTTP %i',async(code,status)=>{
     const result={code,message:'TEST denied'};

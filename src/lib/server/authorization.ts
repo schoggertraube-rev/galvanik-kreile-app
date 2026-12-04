@@ -1,5 +1,5 @@
 import {cache} from 'react';
-import {withAuthorizationReadBudget} from '@/db/readBudget';
+import {PageReadTimeout,withAuthorizationReadBudget} from '@/db/readBudget';
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import {PACKAGE_SWITCHES,mapPackageSwitchRows} from '@/modules/fundament/public';
 import type {PackageSwitchValues} from '@/modules/fundament/public';
@@ -223,7 +223,10 @@ async function resolveSignedSessionAuthorization(session: AppSession): Promise<A
       recordObservedFailure('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
       console.error('AUTHORIZATION_COMPANY_ROWS_DUPLICATE');
     } else {
-      console.error("resolveAuthorization database error:", err);
+      const code = cause instanceof PageReadTimeout ? "PAGE_READ_TIMEOUT"
+        : cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string" && /^[0-9A-Z]{5}$/.test(cause.code)
+          ? cause.code : "AUTH_DB_ERROR";
+      console.error("[AUTHORIZATION_READ_FAILED]", { code });
     }
     return {
       ok: false,
