@@ -10,7 +10,8 @@ it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('real service worker preserves 
  const session='TEST-sw-'+randomUUID();
  const server=createServer((req,res)=>{
   if(req.url==='/sw.js'){res.setHeader('Content-Type','text/javascript');res.end(readFileSync('public/sw.js'));return;}
-  if(req.url==='/_next/static/TEST.js'){res.setHeader('Content-Type','text/javascript');res.end('/* TEST public compiled asset */');return;}
+  if(req.url==='/kreile-offline-queue.js'){res.setHeader('Content-Type','text/javascript');res.end(readFileSync('public/kreile-offline-queue.js'));return;}
+  if(req.url==='/_next/static/TEST.js'){res.setHeader('Content-Type','text/javascript');res.setHeader('Cache-Control','public, max-age=31536000, immutable');res.end('/* TEST public compiled asset */');return;}
   if(req.url==='/api/TEST-private'){res.setHeader('Content-Type','application/json');res.end('{"TESTbalance":123}');return;}
   if(req.url==='/manifest.webmanifest'){res.setHeader('Content-Type','application/manifest+json');res.end('{}');return;}
   if(req.url?.startsWith('/icons/')){res.setHeader('Content-Type','image/png');res.end(Buffer.from([1]));return;}

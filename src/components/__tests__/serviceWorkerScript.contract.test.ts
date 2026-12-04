@@ -9,7 +9,7 @@ const staticAssets = [
   "/icons/icon-512.png",
 ];
 
-type NetworkOutcome = { kind: "response"; status: 200 | 401 | 403 | 500 } | { kind: "reject" };
+type NetworkOutcome = { kind: "response"; status: 200 | 401 | 403 | 500; headers?: HeadersInit } | { kind: "reject" };
 
 type Metrics = {
   addAll: string[][];
@@ -54,7 +54,7 @@ function loadWorker({ network = { kind: "response", status: 200 }, cachedRespons
     fetch: async () => {
       metrics.selfFetch += 1;
       if (network.kind === "reject") throw new Error("network offline");
-      return new Response(JSON.stringify({ status: network.status }), { status: network.status });
+      return new Response(JSON.stringify({ status: network.status }), { status: network.status, headers: network.headers });
     },
     indexedDB: {
       open: () => {
@@ -206,12 +206,26 @@ describe("service worker containment contract", () => {
   });
 
   it("serves a cached immutable build asset without touching API or login storage", async () => {
-    const {handlers,metrics}=loadWorker({cachedResponse:new Response('TEST immutable build',{headers:{'content-type':'text/javascript'}})});
+    const {handlers,metrics}=loadWorker({cachedResponse:new Response('TEST immutable build',{headers:{'content-type':'text/javascript','cache-control':'public, max-age=31536000, immutable'}})});
     const request=fetchEvent('https://werkstatt.example/_next/static/TEST/app.js');
     handlers.get('fetch')?.(request.event as never);
     expect(await (await request.responsePromise())?.text()).toBe('TEST immutable build');
     expect(metrics.selfFetch).toBe(0);expect(metrics.indexedDbOpen).toBe(0);
   });
+
+  it.each(["no-cache, must-revalidate", "no-store", "", "private, immutable", "max-age=0, immutable"])(
+    "fetches mutable chunks again even when a previous worker cached them (%s)", async (policy) => {
+      const headers = { "content-type": "application/javascript", "cache-control": policy };
+      const { handlers, metrics } = loadWorker({
+        cachedResponse: new Response("TEST veraltete Vorschau", { headers }),
+        network: { kind: "response", status: 200, headers },
+      });
+      const request = fetchEvent("https://werkstatt.example/_next/static/chunks/webpack.js");
+      handlers.get("fetch")?.(request.event as never);
+      expect(await (await request.responsePromise())?.json()).toEqual({ status: 200 });
+      expect(metrics).toMatchObject({ selfFetch: 1, cachePut: 0, indexedDbOpen: 0 });
+    },
+  );
 
   it("has source-level guards against API caching, synthetic responses, and fallbacks", () => {
     const { source } = loadWorker();
