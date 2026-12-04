@@ -714,6 +714,7 @@
         "setExtraWorkHourlyRateAction",
         "getLiveOrderCardAction",
         "getExtraWorkMasterDataAction",
+        "getOrderWorkshopToolsAction",
         "getOrderFrozenReceiptAction",
         "getOrderFreezeCorrectionReceiptAction",
         "getOrderTaskAssignmentReceiptAction",
