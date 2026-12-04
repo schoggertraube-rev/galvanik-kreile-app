@@ -1,5 +1,26 @@
 export const WORKSHOP_QUOTE_COPY={title:'KV-Ware',filters:{all:'Alle',expected:'Ware erwartet',blocked:'Gesperrt',here:'Ware im Haus'},empty:'Keine KV-Ware in dieser Auswahl.',limited:'Anzeige auf die 100 zuletzt geänderten offenen KVs beschränkt.',open:'KV öffnen',state:(kind:'expected'|'blocked'|'here',locations:string[],reason:string|null)=>kind==='expected'?'Ware erwartet':(kind==='blocked'?'gesperrt':'Ware im Haus')+(locations.length?' · '+locations.join(' / '):'')+(reason?' · '+reason:'')};
 
+export const WORKSHOP_TEMPLATE_COPY = {
+  stationPicker: "Station wählen",
+  all: "Alle",
+  incoming: "Eingangslager",
+  galvanic: "Galvanik",
+  outgoing: "Ausgangslager",
+  stationMissing: "Station nicht erfasst",
+  orders: "Werkstattaufträge",
+  noOrders: "Keine Aufträge in dieser Station.",
+  workTime: "Arbeitszeit",
+  extraWork: "Mehrarbeit",
+  openOrder: "Auftrag öffnen",
+  showBundle: "Diese Aufträge zeigen",
+  showAll: "Alle Aufträge zeigen",
+  bundleMobile: "Bündeln",
+  bundleLabel: (surface: string, count: number) => `${surface}: ${count} Aufträge gemeinsam ansehen`,
+  bundleText: (surface: string, count: number) => `${surface}-Lauf starten · ${count} Aufträge`,
+  bundleStatus: (surface: string, count: number) => `${count} Aufträge mit ${surface}`,
+  count: (label: string, count: number) => `${label} · ${count}`,
+} as const;
+
 export const WORK_TIME_COPY = {
   invalidInput: "Gib die Arbeitszeit erneut ein. Die Eingabe ist ungültig.",
   itemUnavailable: "Die gewählte Position fehlt in diesem Auftrag. Wähle eine Position daraus.",

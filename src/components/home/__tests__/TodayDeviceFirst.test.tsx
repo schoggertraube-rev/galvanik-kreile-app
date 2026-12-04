@@ -8,7 +8,7 @@ import { Suspense, use } from 'react';
 
 const stubs = vi.hoisted(() => ({
   read: vi.fn(), report: vi.fn(), openOrder: vi.fn(), openInvoice: vi.fn(), listInbox: vi.fn(),
-  readDrafts: vi.fn(async () => ({ code: 'OK', drafts: [] })), canReadPayments: true,
+  readNote: vi.fn(async () => ({ code: 'OK', note: {day:'2026-11-30',text:'',version:0,completed:false} })), canReadPayments: true,
 }));
 vi.mock('@/lib/auth/PermissionsContext', () => ({ usePermissions: () => ({
   offlineScope: 'TEST-device', offline24h: true, role: 'meister', loading: false,
@@ -21,7 +21,7 @@ vi.mock('@/lib/overlayStore', () => ({ useOverlayStore: (selector: (state: typeo
 vi.mock('@/components/layout/GlobalCreateFlow', () => ({ requestGlobalCreate: vi.fn() }));
 vi.mock('@/modules/eingang/public', () => ({ IntakeDraftList: () => null }));
 vi.mock('@/app/actions/eingang.actions', () => ({ discardIntakeDraftAction: vi.fn() }));
-vi.mock('@/app/actions/today.actions', () => ({ readTodayOwnNoteAction: stubs.readDrafts, saveTodayOwnNotesAction: vi.fn() }));
+vi.mock('@/app/actions/today.actions', () => ({ readTodayOwnNoteAction: stubs.readNote, saveTodayOwnNotesAction: vi.fn() }));
 vi.mock('@/app/actions/communications.actions', () => ({ listOutlookInboxAction: stubs.listInbox, confirmInvoiceHandoverAction: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
@@ -68,7 +68,7 @@ it('zeigt den Gerätestand während des Server-Streams mit gesperrten Befehlen u
   expect(screen.getByRole('button', { name: 'Oberfläche zuordnen' })).toBeDisabled();
   fireEvent.click(mail);
   expect(stubs.listInbox).not.toHaveBeenCalled();
-  expect(stubs.readDrafts).not.toHaveBeenCalled();
+  expect(stubs.readNote).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Auftrag öffnen' }));
   fireEvent.click(screen.getByRole('button', { name: 'Geld einfordern' }));
   expect(stubs.openOrder).toHaveBeenCalledWith('TEST-order');

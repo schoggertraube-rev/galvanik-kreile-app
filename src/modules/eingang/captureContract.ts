@@ -50,7 +50,7 @@ export type IntakeCaptureResult = { code: "OK"; capture: IntakeCapture }
 export type EingangVorschlagOption={vorschlagId:string;knopf:string;satz:string;grund:string};
 export type EingangVorschlag={
   satz:string|null;haupt:EingangVorschlagOption|null;oder:readonly EingangVorschlagOption[];
-  frage:{satz:string;kandidaten:Array<EingangVorschlagOption&{kunde:string}>}|null;anliegenRest:readonly string[];
+  frage:{satz:string;kandidaten:Array<EingangVorschlagOption&{kunde:string;ort?:string}>}|null;anliegenRest:readonly string[];
 };
 export type EingangVorschlagResult={code:'OK';vorschlag:EingangVorschlag;oeffne?:'kv-vorbereiten'|'aufgabe'}|{code:'CONFLICT';message:string;vorschlag?:EingangVorschlag}|
   {code:'UNAUTHENTICATED'|'FORBIDDEN'|'VALIDATION_ERROR'|'NOT_FOUND'|'UNAVAILABLE'|'INVOICE_REVIEW_REQUIRED';message:string};

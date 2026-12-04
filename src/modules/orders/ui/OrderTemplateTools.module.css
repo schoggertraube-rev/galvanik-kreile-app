@@ -1,0 +1,52 @@
+.aside { display: grid; gap: var(--kr-arbeit-abstand); min-inline-size: 0; }
+.images { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--kr-arbeit-abstand); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); }
+.images p { margin: 0; font-weight: var(--kr-arbeit-fett); }
+.images button, .links button { appearance: none; min-block-size: var(--kr-arbeit-touch); border: 0; background: transparent; color: var(--kr-arbeit-link); font: inherit; font-weight: var(--kr-arbeit-fett); cursor: pointer; text-align: start; }
+.metric { appearance: none; display: grid; gap: var(--kr-arbeit-eng); min-block-size: var(--kr-arbeit-touch); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: start; cursor: pointer; }
+.metric small { color: var(--kr-arbeit-neben); }
+.metric b { font-size: var(--kr-arbeit-auftragstitel); }
+.links { display: grid; gap: var(--kr-arbeit-eng); }
+.links button { padding-inline: var(--kr-arbeit-zeilenpolster); border-block-start: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
+.images button:disabled, .links button:disabled { opacity: var(--kr-arbeit-inaktiv); cursor: default; }
+.aside button:focus-visible { outline: var(--kr-arbeit-fokusring); outline-offset: var(--kr-arbeit-fokusabstand); }
+.record { display: grid; gap: var(--kr-arbeit-auftragsabstand); min-inline-size: 0; }
+.recordSummary { padding: var(--kr-arbeit-auftragshinweis); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); }
+.recordSummary p { margin-block-end: 0; color: var(--kr-arbeit-neben); }
+.recordColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--kr-arbeit-auftragsabstand); }
+.recordColumns > section { min-inline-size: 0; }
+.recordColumns h3 { margin-block-start: 0; }
+.recordList { display: grid; gap: var(--kr-arbeit-eng); }
+.recordList button { appearance: none; display: grid; grid-template-columns: auto minmax(0,1fr); gap: var(--kr-arbeit-abstand); align-items: center; min-block-size: var(--kr-arbeit-touch); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: start; cursor: pointer; }
+.recordList button span:last-child { display: grid; min-inline-size: 0; }
+.recordList small { color: var(--kr-arbeit-neben); overflow-wrap: anywhere; }
+.recordHistory { display: grid; gap: var(--kr-arbeit-abstand); margin: 0; padding: 0; list-style: none; }
+.recordHistory li { display: grid; gap: var(--kr-arbeit-eng); padding-block: var(--kr-arbeit-zeilenpolster); border-block-end: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); }
+.recordHistory time { color: var(--kr-arbeit-neben); font-size: var(--kr-arbeit-klein); }
+.timeDialog { display: grid; gap: var(--kr-arbeit-auftragsabstand); }
+.timeDialog > p { margin: 0; color: var(--kr-arbeit-neben); }
+.timePresets { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--kr-arbeit-touch), 1fr)); gap: var(--kr-arbeit-abstand); }
+.timePresets button { min-block-size: var(--kr-arbeit-touch); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; font-weight: 700; cursor: pointer; }
+.timePresets button[aria-pressed="true"] { border-color: var(--kr-arbeit-blau); background: var(--kr-arbeit-statusgrund); color: var(--kr-arbeit-blau); }
+.timeExact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--kr-arbeit-touch), 7rem) auto; align-items: center; gap: var(--kr-arbeit-abstand); }
+.timeExact input { min-block-size: var(--kr-arbeit-touch); inline-size: 100%; border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: end; }
+.timeRange { inline-size: 100%; accent-color: var(--kr-arbeit-blau); }
+.extraDialog { display: grid; gap: var(--kr-arbeit-auftragsabstand); }
+.extraSummary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--kr-arbeit-abstand); }
+.extraSummary > div { display: grid; gap: var(--kr-arbeit-eng); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); }
+.extraSummary strong { font-size: var(--kr-arbeit-auftragstitel-klein); }
+.extraSummary small { color: var(--kr-arbeit-neben); }
+.extraSelect { display: grid; gap: var(--kr-arbeit-eng); font-weight: 700; }
+.extraSelect select { min-block-size: var(--kr-arbeit-touch); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; }
+.extraCatalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--kr-arbeit-abstand); margin: 0; padding: 0; border: 0; }
+.extraCatalog legend { grid-column: 1 / -1; margin-block-end: var(--kr-arbeit-abstand); font-weight: 700; }
+.extraCatalog button { display: grid; gap: var(--kr-arbeit-eng); min-block-size: var(--kr-arbeit-touch); padding: var(--kr-arbeit-zeilenpolster); border: var(--kr-arbeit-linie) solid var(--kr-arbeit-neutral-kante); border-radius: var(--kr-arbeit-rund-karte); background: var(--kr-arbeit-leseglas); color: var(--kr-arbeit-tinte); font: inherit; text-align: start; cursor: pointer; }
+.extraCatalog button[aria-pressed="true"] { border-color: var(--kr-arbeit-blau); background: var(--kr-arbeit-statusgrund); }
+.extraCatalog small { color: var(--kr-arbeit-neben); }
+
+@media (max-width: 699px) {
+  .aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .images, .links { grid-column: 1 / -1; }
+  .metric b { font-size: var(--kr-arbeit-auftragstitel-klein); }
+  .recordColumns { grid-template-columns: minmax(0, 1fr); }
+  .extraSummary, .extraCatalog { grid-template-columns: minmax(0, 1fr); }
+}

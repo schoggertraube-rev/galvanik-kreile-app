@@ -27,18 +27,18 @@ describe("SearchDialog", () => {
   it("focuses on open and waits for two characters", async () => {
     const search = vi.fn();
     render(<SearchDialog debounceMs={1} onOpenChange={vi.fn()} onSelect={vi.fn()} open search={search} />);
-    const input = screen.getByPlaceholderText("Suchen oder tun");
+    const input = screen.getByPlaceholderText("Suchen");
     expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "x" } });
     await act(() => vi.runAllTimersAsync());
     expect(search).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "Suchen oder tun" }).parentElement?.parentElement).toBe(document.body);
+    expect(screen.getByRole("dialog", { name: "Suche" }).parentElement?.parentElement).toBe(document.body);
   });
 
   it("states checked sources, timestamp and safe alternatives without forbidden not-found wording", async () => {
     const search = vi.fn().mockResolvedValue(ok([], "Unbekannt"));
     render(<SearchDialog debounceMs={1} onOpenChange={vi.fn()} onSelect={vi.fn()} open search={search} />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "Unbekannt" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "Unbekannt" } });
     await act(() => vi.runAllTimersAsync());
     expect(screen.getByText(/Kein Treffer für „Unbekannt“/)).toBeInTheDocument();
     expect(screen.getByText(/durchsucht: Auftragsbestand, Kundenstamm/i)).toBeInTheDocument();
@@ -50,7 +50,7 @@ describe("SearchDialog", () => {
     const search = vi.fn().mockResolvedValue(ok([ORDER_HIT, second], "Auftrag"));
     const onSelect = vi.fn();
     render(<SearchDialog debounceMs={1} onOpenChange={vi.fn()} onSelect={onSelect} open search={search} />);
-    const input = screen.getByPlaceholderText("Suchen oder tun");
+    const input = screen.getByPlaceholderText("Suchen");
     fireEvent.change(input, { target: { value: "Auftrag" } });
     await act(() => vi.runAllTimersAsync());
     expect(screen.getAllByText(/Treffer über Auftragsnummer/)[0]).toHaveTextContent("A-2026-0042");
@@ -63,7 +63,7 @@ describe("SearchDialog", () => {
   it("states incomplete coverage instead of presenting a capped result as complete", async () => {
     const search = vi.fn().mockResolvedValue(ok([ORDER_HIT], "Auftrag", true));
     render(<SearchDialog debounceMs={1} onOpenChange={vi.fn()} onSelect={vi.fn()} open search={search} />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "Auftrag" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "Auftrag" } });
     await act(() => vi.runAllTimersAsync());
     expect(screen.getByText(/Weitere Treffer möglich/)).toBeInTheDocument();
   });
@@ -72,7 +72,7 @@ describe("SearchDialog", () => {
     const stale = deferred<SearchTenantResult>(); const current = deferred<SearchTenantResult>();
     const search = vi.fn().mockImplementationOnce(() => stale.promise).mockImplementationOnce(() => current.promise);
     render(<SearchDialog debounceMs={1} onOpenChange={vi.fn()} onSelect={vi.fn()} open search={search} />);
-    const input = screen.getByPlaceholderText("Suchen oder tun");
+    const input = screen.getByPlaceholderText("Suchen");
     fireEvent.change(input, { target: { value: "alt" } }); await act(() => vi.runAllTimersAsync());
     fireEvent.change(input, { target: { value: "neu" } }); await act(() => vi.runAllTimersAsync());
     await act(async () => current.resolve(ok([ORDER_HIT], "neu")));
@@ -86,6 +86,6 @@ describe("SearchDialog", () => {
     fireEvent.keyDown(document, { ctrlKey: true, key: "k" }); expect(onOpenChange).toHaveBeenLastCalledWith(true);
     rerender(<SearchDialog onOpenChange={onOpenChange} onSelect={vi.fn()} open search={vi.fn()} />);
     fireEvent.keyDown(document, { key: "Escape" }); expect(onOpenChange).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByRole("dialog", { name: "Suchen oder tun" }).parentElement!); expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("dialog", { name: "Suche" }).parentElement!); expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 });

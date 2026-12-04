@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const invoicePorts=vi.hoisted(()=>({truth:vi.fn(),summaries:vi.fn()}));
+vi.mock('@/app/actions/invoices.actions',()=>({getInvoiceTruthAction:invoicePorts.truth,getInvoiceSummariesAction:invoicePorts.summaries}));
+
 vi.mock("@/app/orders/OrderCardAppAdapter", () => ({
   OrderCardAppAdapter: ({ orderId, onOpenCustomer, onClose }: { orderId: string; onOpenCustomer: (id: string) => void; onClose: () => void }) => (
     <div data-testid="mock-order-card"><span>{orderId}</span><button onClick={() => onOpenCustomer("customer-1")}>Kunde öffnen</button><button onClick={onClose}>Zurück</button></div>
@@ -26,10 +29,17 @@ beforeEach(() => useOverlayStore.setState({ stack: [], orderStack: [] }));
 describe("P3 shared entity overlay/backstack", () => {
   it("opens the stored invoice through the existing PDF route on the same stack", async () => {
     const invoiceId="64e0b9cd-cc03-44e1-b45e-1f8cbd87ecad";
+    invoicePorts.truth.mockResolvedValue({code:'OK',data:[{invoiceId,invoiceNumber:'R-2026-0102',customerId:'customer-1',customerName:'TEST Süd',orderId:'order-1',status:'issued',netAmountCents:15630,vatRateBasisPoints:1900,vatGroups:[],vatAmountCents:2970,grossAmountCents:18600,dueDate:'2026-12-10',overdue:false,overdueAsOf:'2026-12-03',overdueDays:0,issuedAt:'2026-11-18T10:00:00Z',paymentStatus:'offen',paidAmountCents:0,openAmountCents:18600}]});
+    invoicePorts.summaries.mockResolvedValue({code:'OK',data:[{invoiceId,invoiceNumber:'R-2026-0102',orderId:'order-1',orderNumber:'A-2026-0115',customerId:'customer-1',customerName:'TEST Süd',status:'issued',aggregateVersion:1,orderVersion:2,netAmountCents:15630,vatRateBasisPoints:1900,vatGroups:[],vatAmountCents:2970,grossAmountCents:18600,serviceDate:'2026-11-17',dueDate:'2026-12-10',issuedAt:'2026-11-18T10:00:00Z',originalPdfRef:`invoice://${invoiceId}/original`,originalPdfSha256:'a'.repeat(64),cancelledAt:null,cancelledBy:null,cancelReason:null,cancellationPdfRef:null,cancellationPdfSha256:null}]});
     render(<EntityOverlayStack />);
     act(() => useOverlayStore.getState().openInvoice(invoiceId));
-    expect(await screen.findByRole("dialog",{name:"Rechnung"})).toBeVisible();
-    expect(screen.getByTitle("Rechnung")).toHaveAttribute("src",`/api/invoices/${invoiceId}/pdf?kind=original&disposition=inline`);
+    expect(await screen.findByRole("dialog",{name:"Rechnung R-2026-0102"})).toBeVisible();
+    expect(screen.getByText('Zahlung offen')).toBeInTheDocument();
+    expect(screen.getByText('Netto 156,30 € · Umsatzsteuer 29,70 € · Summe 186,00 €')).toBeInTheDocument();
+    expect(screen.getByRole('link',{name:'Original R-2026-0102 ansehen'})).toHaveAttribute('href',`/api/invoices/${invoiceId}/pdf?kind=original&disposition=inline`);
+    fireEvent.click(screen.getByRole('button',{name:'A-2026-0115'}));
+    expect(await screen.findByTestId('mock-order-card')).toHaveTextContent('order-1');
+    fireEvent.click(screen.getByRole('button',{name:'Zurück'}));
     fireEvent.click(screen.getByRole("button",{name:"Schließen"}));
     await waitFor(()=>expect(useOverlayStore.getState().stack).toHaveLength(0));
   });

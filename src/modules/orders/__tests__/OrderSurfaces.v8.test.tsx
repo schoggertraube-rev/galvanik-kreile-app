@@ -69,6 +69,14 @@ describe("Orders V1.1 one-surface truth", () => {
       expect(button).not.toHaveAttribute("aria-busy");
     }
   });
+  it("focuses the scanned position when the order finishes loading", () => {
+    const props = { actions, onClose: vi.fn(), onOpenCustomer: vi.fn(), initialItemId: "item-2" };
+    const view = render(<OrderCardView {...props} state={{kind:"loading"}}/>);
+    const items = [...card.items, {...card.items[0], id:"item-2", position:2, name:"TEST QR-Position"}];
+    view.rerender(<OrderCardView {...props} state={{kind:"data", card:{...card,items}}}/>);
+    expect(screen.getByText("TEST QR-Position").closest(".kr-teil")).toHaveFocus();
+  });
+
   it("shows the secured intake photo only on its linked part", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}
@@ -642,4 +650,55 @@ it('shows the approved pending completion without a success receipt or blocking 
  expect(screen.getByText(message)).toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Termin ändern'})).not.toBeDisabled();
  expect(screen.queryByText('Teil ist fertig.')).not.toBeInTheDocument();
+});
+
+it('loads the actual record only after opening the record sheet',async()=>{
+ const readRecord=vi.fn(async()=>({code:'OK' as const,data:{heading:'Vorgangsakte',subtitle:'TEST Kunde · TEST Teil',number:'TEST-A-42',summary:'TEST aktueller Grund',references:[{id:'TEST-ref',kind:'kv',title:'TEST Unterlage',detail:'TEST-KV-1',target:{type:'kv',id:'TEST-ref'}}],history:[{id:'TEST-event',at:'2026-12-03T08:00:00Z',actor:'TEST Ada',text:'TEST Ereignis',reason:null}],missingSources:['TEST Fotos sind gerade nicht lesbar']}}));
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()} readRecord={readRecord}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,extraWork:{totalCents:0,hourlyRateCents:null,stepMinutes:null,maxMinutes:null,marginCents:null,stopCents:null,items:[],catalog:[]},quote:null}}/>);
+ expect(readRecord).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Vorgangsakte'}));
+ expect(await screen.findByText('TEST Unterlage')).toBeInTheDocument();
+ expect(screen.getByText(/TEST Ereignis/)).toBeInTheDocument();
+ expect(screen.getByText('TEST Fotos sind gerade nicht lesbar')).toBeInTheDocument();
+ expect(readRecord).toHaveBeenCalledOnce();
+});
+
+it('books work time with the actual station quick choices',async()=>{
+ const book=vi.fn(async()=>({ok:true as const}));
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()} onBookWorkTime={book}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,
+     workTime:{todayMinutes:15,totalMinutes:75,plannedMinutes:120,stepMinutes:15,quickMinutes:[30,60,120],maxMinutes:480},
+     extraWork:{totalCents:0,hourlyRateCents:null,stepMinutes:null,maxMinutes:null,marginCents:null,stopCents:null,items:[],catalog:[]},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Arbeitszeit heute/}));
+ expect(screen.getByRole('dialog',{name:'Arbeitszeit für heute eintragen'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'2 Std.'}));
+ fireEvent.click(screen.getByRole('button',{name:'Arbeitszeit sofort buchen'}));
+ await waitFor(()=>expect(book).toHaveBeenCalledExactlyOnceWith(120));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Arbeitszeit für heute eintragen'})).not.toBeInTheDocument());
+});
+
+it('books extra work from the actual part and activity catalog',async()=>{
+ const save=vi.fn(async()=>({ok:true as const}));
+ render(<OrderCardView state={{kind:'data',card}} actions={actions} onOpenCustomer={vi.fn()} onClose={vi.fn()} onSaveExtraWork={save}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,
+     extraWork:{totalCents:0,hourlyRateCents:7500,stepMinutes:15,maxMinutes:240,marginCents:2400,stopCents:7200,
+       items:[{id:'item-1',name:'Haltewinkel',lines:[]}],catalog:[{id:'TEST-polieren',name:'TEST Polieren',standardMinutes:30}]},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit/}));
+ expect(screen.getByRole('dialog',{name:'Mehrarbeit'})).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:/TEST Polieren/})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(screen.getByRole('button',{name:'Mehrarbeit buchen'}));
+ await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith({itemId:'item-1',catalogPositionId:'TEST-polieren',minutes:30}));
+});
+
+it('offers the existing customer request path when actual extra work exceeds the actual quote margin',()=>{
+ const request=vi.fn();
+ render(<OrderCardView state={{kind:'data',card}} actions={{...actions,onOpenStatusMail:request}} onOpenCustomer={vi.fn()} onClose={vi.fn()}
+   templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,
+     extraWork:{totalCents:8100,hourlyRateCents:7500,stepMinutes:15,maxMinutes:240,marginCents:6000,stopCents:18000,
+       items:[{id:'item-1',name:'Haltewinkel',lines:[]}],catalog:[{id:'TEST-polieren',name:'TEST Polieren',standardMinutes:30}]},quote:null}}/>);
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit/}));
+ fireEvent.click(screen.getByRole('button',{name:/Mehrarbeit über 81.*Muster GmbH anfragen/}));
+ expect(request).toHaveBeenCalledOnce();
+ expect(screen.queryByRole('dialog',{name:'Mehrarbeit'})).not.toBeInTheDocument();
 });

@@ -11,7 +11,7 @@ import type {ManualShippingReadResult} from '@/modules/orders/public';
 import {canTransportInvoiceDocument} from '@/lib/auth/authorizationContract';
 import {maskTodayOrderCard} from './orderCardRead';
 import {maskOrderPaymentCredit} from './paymentSummaryRead';
-import {readV45OrderRule} from './v45OrderRead';
+import {readV45OrderRule,v45OrderReleaseFacts} from './v45OrderRead';
 
 type ShippingRead=(tx:PrivilegedTenantTransaction,tenantId:string)=>Promise<ShippingSettings|null>;
 /** Only the authorized App/approved projector composition binds module readers. */
@@ -33,9 +33,19 @@ export function projectTodayOrderSources(auth:AuthorizationSnapshot,sources:Awai
   const shipping=canTransportInvoiceDocument(auth)?raw.shipping:undefined;
   const payment=raw.payment===undefined?undefined:maskOrderPaymentCredit(auth,raw.payment);
   try{
-   const nextActionRule=readV45OrderRule(auth,card,raw.informed?{orderId:card.id,value:raw.informed}:undefined,
+   const release=raw.informed?{orderId:card.id,value:raw.informed}:undefined;
+   const nextActionRule=readV45OrderRule(auth,card,release,
     {orderId:card.id,records:raw.records,intakePhotoParts:raw.intakePhotoParts},{shipping,payment,shipment:raw.shipment});
-   return {orderId,result:{code:'OK' as const,data:{card,handoverConsequences:shipping,pickupAppointment:raw.appointment,nextActionRule}}};
+   const images=auth.permissions.includes('perm_op_photos') ? raw.records.filter(record =>
+     (record.source==='ORDER_STATION_ATTACHMENT' || record.source==='ORDER_INTAKE_ATTACHMENT')
+     && record.original.state==='VERIFIED' && ['image/jpeg','image/png','image/webp'].includes(record.original.mimeType??'')
+     && record.targets.some(target=>target.targetType==='ORDER' && target.targetId===orderId)) : [];
+   const part=card.items.find(item=>images.some(image=>image.targets.some(target=>target.targetType==='ORDER_ITEM' && target.targetId===item.id)));
+   const image=part && images.find(image=>image.targets.some(target=>target.targetType==='ORDER_ITEM' && target.targetId===part.id));
+   const photo=image && part ? {receiptId:image.sourceId,part:part.name,station:image.source==='ORDER_STATION_ATTACHMENT'} : undefined;
+   const noticeSent=v45OrderReleaseFacts(card,release).noticeSent;
+   return {orderId,result:{code:'OK' as const,data:{card,handoverConsequences:shipping,pickupAppointment:raw.appointment,nextActionRule,
+     ...(photo?{photo}:{}),...(typeof noticeSent==='boolean'?{noticeSent}:{})}}};
   }catch(error){console.error('[TODAY_ORDER_RULE_SOURCE_FAILED]',{orderId,name:error instanceof Error?error.name:'UnknownError'});return {orderId,result:{code:'UNAVAILABLE' as const,message:'Auftragskarte konnte nicht sicher geladen werden.'}};}
  });
 }

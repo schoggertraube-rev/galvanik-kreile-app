@@ -282,8 +282,8 @@
 }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='1'] { grid-column: 1; }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='2'] { grid-column: 2; }
-.navigation[data-layout='dock'][data-kompakt] .erfassung { grid-column: 3; }
-.navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='4'] { grid-column: 4; }
+.navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='3'] { grid-column: 3; }
+.navigation[data-layout='dock'][data-kompakt] .erfassung { grid-column: 4; }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='5'] { grid-column: 5; }
 .navigation[data-layout='dock'][data-kompakt] :is(.eintrag, .erfassung) { grid-row: 1; }
 .navigation[data-layout='dock'] .eintrag {

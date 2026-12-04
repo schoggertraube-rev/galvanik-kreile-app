@@ -141,8 +141,8 @@ export function deriveTodayReminder(mode: TodayReminderMode, dueDate: string | u
 const TEMPLATE_LAYOUTS: Record<"meister" | "werkstatt" | "developer" | "leer", Array<Omit<TodayLayoutItem, "order">>> = {
   meister: [
     { field: "action", column: "left" },
-    { field: "assign", column: "left" },
     { field: "today", column: "right" },
+    { field: "assign", column: "left" },
     { field: "money", column: "right" },
   ],
   werkstatt: [
@@ -328,31 +328,32 @@ export function projectTodayChallenges(orderRows:ReadonlyArray<{orderId:string;v
  return {groups:[...groups.values()].sort((a,b)=>a.rank-b.rank||(a.dueDate??'9999').localeCompare(b.dueDate??'9999')||(a.orderNumber??a.quoteNumber??a.key).localeCompare(b.orderNumber??b.quoteNumber??b.key)),missing};
 }
 
-export type TodayOrderScheduleRow={orderId:string;version:number;read:U2Read;pickupSchedule?:{code:'OK';date:string|null;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
+export type TodayOrderScheduleRow={noticeSent?:boolean;orderId:string;version:number;read:U2Read;photo?:{receiptId:string;part:string;station:boolean};handoverMode?:'pickup'|'shipping'|null;pickupSchedule?:{code:'OK';date:string|null;startsAt?:string;eventId:string|null;freezeId:string}|{code:'SOURCE_INCOMPLETE'}};
 /** Production-calendar slice of U3; finished/pickup dates are deliberately not
  * replaced by their former production date. Those need their own source. */
 export function projectOrderSchedule(source:{code:'OK'|'SOURCE_INCOMPLETE';rows:ReadonlyArray<TodayOrderScheduleRow>;missingOrderIds:readonly string[]},calendar:ReturnType<typeof readTodayCalendar>){
  const missing=source.code==='OK'?[]:['ORDER_SCHEDULE_SOURCE',...source.missingOrderIds.map(id=>'ORDER_SCHEDULE_CARD:'+id)];
- const dates=new Map<string,{id:string;version:number;dueDate:string;appointmentEventId?:string;freezeId?:string}>(),conflicts=new Set<string>();
+ const dates=new Map<string,{id:string;version:number;dueDate:string;startsAt?:string;appointmentEventId?:string;freezeId?:string}>(),conflicts=new Set<string>();
  for(const row of source.rows){
   if(conflicts.has(row.orderId))continue;
   const station=row.read.erstblick.find(field=>field.key==='auftrag.lage')?.werte.station;
-  if(row.read.zustand==='closed')continue;
-  let appointmentEventId:string|undefined,freezeId:string|undefined,raw:unknown;
+  if(row.read.zustand==='closed'||station==='fertig'&&row.handoverMode==='shipping')continue;
+  let appointmentEventId:string|undefined,freezeId:string|undefined,startsAt:string|undefined,raw:unknown;
   if(station==='fertig'&&row.pickupSchedule?.code==='OK'){
    if(row.pickupSchedule.date===null){
     if(row.read.zustand===null||['payment','debt'].includes(row.read.zustand))missing.push('ORDER_SCHEDULE_FINANCIAL_SOURCE:'+row.orderId);
     continue;
    }
    if(!row.pickupSchedule.eventId||!row.pickupSchedule.freezeId){missing.push('ORDER_SCHEDULE_PICKUP_EVIDENCE:'+row.orderId);continue;}
+   startsAt=row.pickupSchedule.startsAt;
    raw=row.pickupSchedule.date;appointmentEventId=row.pickupSchedule.eventId;freezeId=row.pickupSchedule.freezeId;
   }else if(typeof station==='string'&&['angenommen','wareneingang','galvanik'].includes(station))raw=row.read.erstblick.find(field=>field.key==='auftrag.termin')?.werte.datum;
   else{missing.push('ORDER_SCHEDULE_NON_PRODUCTION:'+row.orderId);continue;}
 
   if(typeof raw!=='string'||!parseDateKey(raw.slice(0,10))){missing.push('ORDER_SCHEDULE_DATE:'+row.orderId);continue;}
   const dueDate=raw.slice(0,10),previous=dates.get(row.orderId);
-  if(previous&&(previous.version!==row.version||previous.dueDate!==dueDate||previous.appointmentEventId!==appointmentEventId||previous.freezeId!==freezeId)){dates.delete(row.orderId);conflicts.add(row.orderId);missing.push('ORDER_SCHEDULE_VERSION:'+row.orderId);continue;}
-  dates.set(row.orderId,{id:row.orderId,version:row.version,dueDate,...(appointmentEventId&&freezeId?{appointmentEventId,freezeId}:{})});
+  if(previous&&(previous.version!==row.version||previous.dueDate!==dueDate||previous.startsAt!==startsAt||previous.appointmentEventId!==appointmentEventId||previous.freezeId!==freezeId)){dates.delete(row.orderId);conflicts.add(row.orderId);missing.push('ORDER_SCHEDULE_VERSION:'+row.orderId);continue;}
+  dates.set(row.orderId,{id:row.orderId,version:row.version,dueDate,...(startsAt?{startsAt}:{}),...(appointmentEventId&&freezeId?{appointmentEventId,freezeId}:{})});
  }
  const sources=[...dates.values()],counts={today:sources.filter(row=>row.dueDate<=calendar.today).length,upcoming:sources.filter(row=>row.dueDate>calendar.today&&row.dueDate<=calendar.throughDate).length};
  return missing.length?{code:'SOURCE_INCOMPLETE' as const,knownCounts:counts,missing,sources}:{code:'OK' as const,...counts,sources};
@@ -426,4 +427,10 @@ export function projectIntakeTaskSchedule(source:{code:'OK'|'SOURCE_INCOMPLETE';
  }
  const qualified=[...rows.values()],counts={active:qualified.filter(row=>row.state==='active').length,waiting:qualified.filter(row=>row.state==='waiting').length,today:qualified.filter(row=>row.dueDate<=calendar.today).length,upcoming:qualified.filter(row=>row.dueDate>calendar.today&&row.dueDate<=calendar.throughDate).length};
  return source.code!=='OK'||missingTaskIds.size?{code:'SOURCE_INCOMPLETE' as const,knownCounts:counts,rows:qualified,missingTaskIds:[...missingTaskIds]}:{code:'OK' as const,...counts,rows:qualified,missingTaskIds:[]};
+}
+
+export function todayOutlookRange(period:'today'|'week',now=new Date()){
+ const today=berlinClock(now);
+ return {start:berlinDate(addCalendarDays(today,period==='today'?0:1),0).toISOString(),
+  end:berlinDate(addCalendarDays(today,period==='today'?1:8),0).toISOString()};
 }

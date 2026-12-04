@@ -9,7 +9,7 @@ import {useKrGeraet} from './AppShell';
 import {GlasDialog,isTopGlassDialog,type GlasDialogProps} from './design-final/GlasDialog';
 
 export type DialogMeldung = { text: string; ton: 'fehler' | 'erfolg'; specId?:string };
-export interface DialogProps { titel: string; unterzeile?: ReactNode; icon?: IconName; groesse?: 'normal' | 'breit' | 'schmal' | 'karte' | 'werkbank'; onSchliessen: () => void; vorSchliessen?: () => boolean; onZurueck?: () => void; schliessenSpecId?: string; fuss?: ReactNode; meldung?: DialogMeldung | null; children: ReactNode; vorfinalForm?:'overlay'; beschaeftigt?:boolean; dataSpecId?:string; oeffner?:HTMLElement|null; amDock?:boolean; }
+export interface DialogProps { titel: string; unterzeile?: ReactNode; icon?: IconName; kopfSymbol?:ReactNode; kopfAktionen?:ReactNode; groesse?: 'normal' | 'breit' | 'schmal' | 'karte' | 'werkbank'; onSchliessen: () => void; vorSchliessen?: () => boolean; onZurueck?: () => void; schliessenText?:string; schliessenSpecId?: string; fuss?: ReactNode; meldung?: DialogMeldung | null; children: ReactNode; vorfinalForm?:'overlay'; beschaeftigt?:boolean; dataSpecId?:string; oeffner?:HTMLElement|null; amDock?:boolean; }
 
 export const isTopDialog = isTopGlassDialog;
 
@@ -17,8 +17,8 @@ const groessen = {
   normal:'normal', breit:'breit', schmal:'kompakt', karte:'akte', werkbank:'antwort',
 } satisfies Record<NonNullable<DialogProps['groesse']>, GlasDialogProps['groesse']>;
 
-export function Dialog({titel,unterzeile,icon,groesse='normal',onSchliessen,vorSchliessen,onZurueck,
-  schliessenSpecId,fuss,meldung,children,beschaeftigt=false,dataSpecId,oeffner,amDock}:DialogProps) {
+export function Dialog({titel,unterzeile,icon,kopfSymbol,kopfAktionen,groesse='normal',onSchliessen,vorSchliessen,onZurueck,
+  schliessenText=V45_TEXT.common$close,schliessenSpecId,fuss,meldung,children,beschaeftigt=false,dataSpecId,oeffner,amDock}:DialogProps) {
   const [offen,setOffen]=useState(true);
   const geraet=useKrGeraet();
   const [opener]=useState(()=>oeffner===undefined
@@ -26,11 +26,11 @@ export function Dialog({titel,unterzeile,icon,groesse='normal',onSchliessen,vorS
     : oeffner);
   return <GlasDialog offen={offen} titel={titel} beschreibung={unterzeile} groesse={groessen[groesse]}
     ansicht={amDock?'dock':geraet==='handy'?'blatt':groesse==='karte'?'objekt':'fenster'} kopfVerborgen={amDock}
-    schliessenText={V45_TEXT.common$close} schliessenSymbol={<Icon name="x"/>} schliessenSpecId={schliessenSpecId}
+    schliessenText={schliessenText} schliessenSymbol={<Icon name="x"/>} schliessenSpecId={schliessenSpecId}
     schliesstGesperrt={beschaeftigt} beschaeftigt={beschaeftigt} dataSpecId={dataSpecId} oeffner={opener}
     onSchliessen={()=>{if(vorSchliessen?.()===false)return false;setOffen(false);}} onGeschlossen={onSchliessen}
-    kopfSymbol={icon && <Icon name={icon}/>} kopfAktionen={onZurueck && <Button art="leise" icon="back"
-      label={V45_TEXT.common$back} disabled={beschaeftigt} onClick={onZurueck}/>} fuss={fuss}>
+    kopfSymbol={kopfSymbol??(icon && <Icon name={icon}/>)} kopfAktionen={<>{kopfAktionen}{onZurueck && <Button art="leise" icon="back"
+      label={V45_TEXT.common$back} disabled={beschaeftigt} onClick={onZurueck}/>}</>} fuss={fuss}>
     {meldung && <DialogAktionsmeldung meldung={meldung}/>}
     {children}
   </GlasDialog>;

@@ -109,14 +109,54 @@ export const SURFACE_ASSIGNMENT_COPY={
 } as const;
 /** PL20.11 L1: operating limits in the existing company settings. */
 export const DIALOG_LOAD_COPY={unavailable:'Der Dialog hat sich nicht geladen – lade die Seite neu.',mailUnavailable:'Die Mailansicht hat sich nicht geladen – lade die Seite neu.',reload:'Neu laden'} as const;
+export const ORDER_SCANNER_COPY={
+ title:'Durchlaufpapier scannen',description:'Halte den QR-Code vom Durchlaufpapier in den Rahmen. Die Position öffnet sich von selbst.',close:'Schließen',cameraLabel:'Kamerabild',
+ loading:'Kamera wird vorbereitet …',denied:'Kamera nicht freigegeben · Code unten eingeben.',unavailable:'QR-Erkennung ist hier nicht verfügbar · Code unten eingeben.',
+ field:'Auftragsnummer oder QR-Link',reading:'Wird gelesen …',open:'Öffnen',invalid:'Der QR-Code enthält keinen Auftrag.',numberMissing:'Auftragsnummer fehlt.',
+ multiple:'Mehrere Aufträge passen. Bitte auswählen.',empty:'Kein Auftrag passt zu diesem Code.',readFailed:'Der Auftrag konnte nicht sicher gelesen werden.',frameFailed:'Das Kamerabild konnte nicht gelesen werden · Code unten eingeben.',
+} as const;
+/** Statische Beschriftungen der abgenommenen Tag-/Menü-Vorlage. */
+export const APP_SHELL_COPY={
+ skipToContent:'Zum Inhalt',mainMenu:'Hauptmenü',openMainMenu:'Hauptmenü öffnen',closeMainMenu:'Hauptmenü schließen',
+ searchOpen:'Suche öffnen',accountOpen:'Konto öffnen',situation:'Deine Lage',moreAreas:'Weitere Bereiche',
+ mobileSituation:'Nächster Termin und Zahlungsrisiko',timeBand:'Zeit am Band ansehen',viewWorkshop:'In der Werkstatt ansehen',
+} as const;
 /** PLAN_LADEZEIT E3: only stale model facts use these refresh messages. */
-export const TODAY_MODEL_COPY={homeTitle:'Der Tag',cardRefreshing:'Diese Karte holt sich gerade den neuesten Stand.',reload:'Jetzt laden',mainRefreshing:'Ich hole gerade den neuesten Stand – dein nächster Schritt erscheint gleich.',preparedStand:(time:string)=>`Stand ${time}`,partUnavailable:(block:string)=>`${block} lädt gerade nicht – tippe zum Neuladen`,rebuildButton:'Startseite neu aufbauen',rebuildRunning:'Ich baue die Startseite gerade neu auf – das dauert ein paar Sekunden.',rebuildDone:'Die Startseite ist neu aufgebaut.',
+export const TODAY_MODEL_COPY={
+  message:'Nachricht', viewMessage:'Nachricht ansehen', noRequests:'Keine offenen Anliegen.',
+  furtherSteps:(count:number)=>count===1?'1 weiterer Schritt':count+' weitere Schritte',
+  overdueOrders:(count:number)=>count+' über Termin',
+  unnotified:(count:number)=>count+' abholbereit, nicht informiert',
+  withoutWorkTime:(count:number)=>count+' ohne Arbeitszeit',
+  pickupTimeOpen:'Heute · Uhrzeit offen',
+  noAreas:'Noch keine Bereiche freigegeben',ordersUnavailable:'Aufträge konnten nicht geladen werden',dayForbidden:'Du kannst den Tagesbestand nicht öffnen.',
+  nothingOpen:'Nichts offen',noOrders:'Noch keine Aufträge erfasst.',newIntake:'Neu erfassen',goodsOut:'Ware raus',
+  openOrder:'Auftrag öffnen',viewMail:'Mail ansehen',collectMoney:'Geld einfordern',openBundle:'Bündel öffnen',
+  completedForYou:(count:number)=>`Für dich erledigt · ${count}`,completedTitle:'Für dich erledigt',
+  noPersonalCompletions:'Heute sind keine automatischen Erledigungen für dich vermerkt.',close:'Schließen',
+  inquiriesNeeded:(count:number)=>count===1?'Anliegen braucht dich':'Anliegen brauchen dich',
+  homeTitle:'Dein Tag',priority:'Jetzt wichtig',file:'Akte',photo:'Auftragsfoto',requests:'Kunden und Anliegen',waiting:'Worauf wir warten',waitingGoods:'Wartet auf Ware',waitingCustomer:'Wartet auf Kunde',noWaitingQuotes:'Kein Kostenvoranschlag wartet auf Antwort oder Ware.',waitingCount:(count:number)=>String(count)+(count===1?' wartet':' warten')+' auf Antwort oder Ware',steps:'Alle nächsten Schritte',upcoming:(count:number)=>count===1?'1 Termin in den nächsten 7 Tagen':`${count} Termine in den nächsten 7 Tagen`,cardRefreshing:'Diese Karte holt sich gerade den neuesten Stand.',reload:'Jetzt laden',mainRefreshing:'Ich hole gerade den neuesten Stand – dein nächster Schritt erscheint gleich.',preparedStand:(time:string)=>`Stand ${time}`,partUnavailable:(block:string)=>`${block} lädt gerade nicht – tippe zum Neuladen`,rebuildButton:'Startseite neu aufbauen',rebuildRunning:'Ich baue die Startseite gerade neu auf – das dauert ein paar Sekunden.',rebuildDone:'Die Startseite ist neu aufgebaut.',
   anordnen:'Kacheln anordnen', anordnenHinweis:'Zieh eine Kachel an ihren neuen Platz.', anordnenTasten:' Mit den Pfeiltasten geht es auch.',
   anordnenBehalten:'Diese Anordnung behalten', anordnenAbbrechen:'Abbrechen', anordnenGespeichert:'Deine Anordnung ist gespeichert.',
   anordnenNetz:'Deine Anordnung braucht Netz zum Speichern – sie bleibt hier, bis du es noch einmal versuchst.',
   anordnenRechte:'Deine Kacheln haben sich geändert – ich habe die aktuelle Anordnung geladen.',
+  photoView:{targets:'Zum Vorgang',order:'Auftrag',record:'Vorgangsakte',add:'Foto hinzufügen',workshop:'Werkstattfoto',intake:'Eingangsfoto',originalSize:'Originalgröße',originalSizeTitle:'Originalgröße anzeigen',imageLabel:'Teilebild'},
 } as const;
-export const TODAY_PLAN_COPY={title:'Tagesplan',period:'Zeitraum',today:'Heute',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen'} as const;
+export const TODAY_PLAN_COPY={nextPickup:(minutes:number,number:string)=>`In ${minutes} Min. · Abholung ${number}`,title:'Tagesplan',now:(time:string)=>'Jetzt '+time,asOf:(time:string)=>'Stand '+time,period:'Zeitraum',today:'Heute',pickupTimeOpen:'Heute · Uhrzeit offen',week:'7 Tage',edit:'Bearbeiten',calendarTitle:'Kalender bearbeiten',closeCalendar:'Kalender schließen',
+ empty:'Keine Auftrags- oder Abholtermine in diesem Zeitraum.',loading:'Termine werden geladen …',partial:'Ein Teil der Termine konnte nicht geladen werden.',unavailable:'Termine konnten nicht geladen werden.'} as const;
+export const TODAY_OUTLOOK_COPY={
+ aria:'Outlook-Belegung',title:'Outlook · belegt',loading:'Belegung wird geladen …',
+ unconfigured:'Keine Kalenderquelle eingerichtet.',unavailable:'Belegung nicht verfügbar.',
+ empty:'Keine Belegung in diesem Zeitraum.',reload:'Neu laden',separator:' · ',rangeSeparator:' – ',
+ loadFailed:'Outlook-Belegung konnte nicht geladen werden.',
+} as const;
+export const DAY_CALENDAR_SETTINGS_COPY={
+ unavailable:'Kalendereinstellungen sind nicht verfügbar.',loadFailed:'Kalendereinstellungen konnten nicht geladen werden.',
+ saved:'Kalenderquelle gespeichert.',conflict:'Der Firmenstand hat sich geändert. Bitte neu laden.',
+ saveFailed:'Kalenderquelle konnte nicht gespeichert werden.',confirmFailed:'Kalenderquelle konnte nicht bestätigt werden.',
+ title:'Outlook im Tagesplan',calendarId:'Kalender-ID im verbundenen Postfach',showTitles:'Termintitel anzeigen',
+ save:'Kalenderquelle speichern',reload:'Neu laden',
+} as const;
 export const TODAY_ORDER_TERM_COPY={needsAction:'Fertigtermin braucht Handlung',finishedOverdue:'Fertigtermin überschritten · fertig zur Übergabe'} as const;
 export const TODAY_INVOICE_COPY={
  title:'Offene Rechnungen',
@@ -128,6 +168,7 @@ export const TODAY_INVOICE_COPY={
  due:(date:string)=>`Zahlungsziel ${date}`,
  open:(number:string,name:string,amount:string,due:string)=>`Rechnung ${number} öffnen · ${name} · ${amount} · ${due}`,
  other:'Weitere Wege',customer:(name:string)=>`Kundenkarte ${name}`,order:(number:string)=>`Auftrag ${number}`,
+ paymentOpen:'Rechnung übermittelt · Zahlung steht aus.',clarifyPayment:'Zahlung klären',openPickup:'Abholung öffnen',
  original:'Rechnung',openPdf:'Rechnung öffnen',
 } as const;
 export const TODAY_OWN_NOTE_COPY={

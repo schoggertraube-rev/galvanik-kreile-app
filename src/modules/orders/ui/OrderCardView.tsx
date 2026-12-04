@@ -1,12 +1,14 @@
 "use client";
 import {formatEuro} from '@/lib/domain/formatEuro';
 import {ORDER_POSITION_SURFACES,orderPositionSurfaceLabel,suggestOrderPositionSurface} from '@/lib/orderPositionContract';
-import { ORDER_TERM_COPY } from "@/ui/ordersCopy";
+import { ORDER_CARD_TEMPLATE_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
 import { GERAET_ZUERST_COPY } from "@/ui/offlineCopy";
 import { DELIVERY_NOTE_PRINT_LABEL, GOODS_OUT_DIALOG_COPY, MANUAL_SHIPPING_DIALOG_COPY as versandCopy } from "@/ui/ausgangCopy";
 import {ACTOR_COPY,QUOTE_CANCELLED_ORDER_COPY as cancelledCopy,ORDER_HANDOVER_COPY,CUSTOMER_CREDIT_COPY,E_INVOICE_COPY,E_INVOICE_CORRECTION_COPY} from "@/ui/situationCatalog";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Auftragsreiter } from "@/ui/kr/design-final";
+import { OrderTemplateTools, type OrderExtraWorkSave, type OrderRecordRead, type OrderTemplateToolsModel, type OrderWorkTimeBook } from "./OrderTemplateTools";
 import {
   goodsOutAgreementButtonText,
   type OrderCardActionPorts,
@@ -169,11 +171,17 @@ export function OrderCardView({
   documentsPanel,
   photoPanel,
   initialPhotosOpen=false,
+  initialItemId,
   initialSurfaceAssignmentOpen=false,
+  pickupPanel,
   complaintsPanel,
   agreementMessage,
   standVom,
   deviceInvoiceId,
+  templateTools,
+  readRecord,
+  onBookWorkTime,
+  onSaveExtraWork,
   onOpenCustomer,
   onOpenInvoice,
   onClose,
@@ -184,17 +192,25 @@ export function OrderCardView({
   documentsPanel?: ReactNode;
   photoPanel?:ReactNode;
   initialPhotosOpen?:boolean;
+  initialItemId?:string;
   initialSurfaceAssignmentOpen?:boolean;
+  pickupPanel?: ReactNode;
   complaintsPanel?: ReactNode;
   agreementMessage?: string | null;
   standVom?: string;
   deviceInvoiceId?: string;
+  templateTools?: OrderTemplateToolsModel | null;
+  readRecord?: OrderRecordRead;
+  onBookWorkTime?: OrderWorkTimeBook;
+  onSaveExtraWork?: OrderExtraWorkSave;
   onOpenCustomer: (id: string) => void;
   onOpenInvoice?: (id: string) => void;
   onClose: () => void;
 }) {
   const device = useSyncExternalStore(subscribeDevice, readDevice, () => "desktop" as const);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const initialItemRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{initialItemRef.current?.focus();},[initialItemId, state.kind]);
   const [photosOpen,setPhotosOpen]=useState(initialPhotosOpen);
   const [paymentMethod, setPaymentMethod] = useState<"" | "bar" | "ueberweisung" | "karte">("");
   const [dueOpen, setDueOpen] = useState(false);
@@ -203,6 +219,7 @@ export function OrderCardView({
   const [surfaceAssignmentDismissed,setSurfaceAssignmentDismissed]=useState(false);
   const [invoicePriceOpen, setInvoicePriceOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("overview");
   const [goodsOutOpen, setGoodsOutOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [dismissedInvoiceReceiptId, setDismissedInvoiceReceiptId] = useState<string | null>(null);
@@ -338,8 +355,24 @@ export function OrderCardView({
     {!paymentFree && payment ? <ZahlungsSchwelle text={`${paymentModeLabel(payment.mode)} · ${payment.invoiceState === "issued" ? payment.status ?? "offen" : "Rechnung noch nicht ausgestellt"}`} aktion={actions.payment.visible && actions.payment.enabled ? <Button art="primaer" icon="card" text="Zahlung prüfen" disabled={serverBusy} aria-busy={commandBusy} onClick={() => setPaymentOpen(true)} /> : undefined} /> : null}
   </>;
 
+  const tabTargets = {
+    overview: `auftrag-${card.id}-overview`,
+    positions: `auftrag-${card.id}-positions`,
+    material: `auftrag-${card.id}-material`,
+    history: `auftrag-${card.id}-history`,
+  } as const;
+  const tabs = <Auftragsreiter id={`auftrag-${card.id}-tabs`} label="Auftragskarte" aktiv={activeTab}
+    reiter={[
+      {id:"overview",panelId:tabTargets.overview,label:ORDER_CARD_TEMPLATE_COPY.tabs.overview},
+      {id:"positions",panelId:tabTargets.positions,label:ORDER_CARD_TEMPLATE_COPY.tabs.positions},
+      {id:"material",panelId:tabTargets.material,label:ORDER_CARD_TEMPLATE_COPY.tabs.material},
+      {id:"history",panelId:tabTargets.history,label:ORDER_CARD_TEMPLATE_COPY.tabs.history},
+    ]}
+    onWaehlen={id=>{setActiveTab(id);queueMicrotask(()=>document.getElementById(tabTargets[id as keyof typeof tabTargets])?.scrollIntoView({behavior:"smooth",block:"start"}));}}/>;
+
   const responsibilityFeedback=actions.feedback.kind==='success'?actions.feedback.receipt.kind==='responsibility':'operation'in actions.feedback&&actions.feedback.operation==='responsibility';
   const main = <>
+    <span id={tabTargets.overview} />
     {standVom ? <p role="status">{GERAET_ZUERST_COPY.stand(new Date(standVom).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}))}</p> : null}
     {card.actors||card.actorReadError?<KartenBlock><section data-spec-id="auftrag.akteure">
       {card.actorReadError?<Hinweis ton="warn">{card.actorReadError}</Hinweis>:card.actors?<>
@@ -352,10 +385,12 @@ export function OrderCardView({
       {responsibilityFeedback?<Hinweis ton={actions.feedback.kind==='success'?'ok':'warn'}><span role={actions.feedback.kind==='error'||actions.feedback.kind==='conflict'?'alert':'status'}>{actions.feedback.message}</span>{(actions.feedback.kind==='error'||actions.feedback.kind==='conflict')&&actions.feedback.code==='VALIDATION_ERROR'?<Button text={ACTOR_COPY.reload} onClick={()=>void actions.onReload()}/>:null}</Hinweis>:null}
     </section></KartenBlock>:null}
     <OrderHandoverPanel card={card}/>
+    {pickupPanel}
     {complaintsPanel}
     {next ? <KartenBlock><NaechsteAktion titel={next.title} aktionen={<Button art={actions.freeze.visible ? "erledigen" : "primaer"} icon={next.icon} text={next.text} disabled={serverBusy||!next.enabled} aria-busy={commandBusy} onClick={next.onClick} />} /></KartenBlock> : null}
-    <KartenBlock label="Teile" rechts={<Button art="leise" icon="plus" text="Teil hinzufügen" aria-busy={commandBusy} disabled={!contentEnabled || card.items.length >= 20} onClick={() => contentEnabled ? setItemOpen("new") : unavailable(actions.content?.reason)} />}>
-      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} fotoBusy={serverBusy} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
+    <div id={tabTargets.positions}><KartenBlock label={ORDER_CARD_TEMPLATE_COPY.finishParts} rechts={<Button art="leise" icon="plus" text="Teil hinzufügen" aria-busy={commandBusy} disabled={!contentEnabled || card.items.length >= 20} onClick={() => contentEnabled ? setItemOpen("new") : unavailable(actions.content?.reason)} />}>
+      <span className="kr-sr">{ORDER_CARD_TEMPLATE_COPY.legacyParts}</span>
+      <div className="kr-teile">{card.items.map((item) => <Teil key={item.id} focusRef={item.id===initialItemId?initialItemRef:undefined} nr={`Pos. ${item.position}`} name={item.name} meta={`${item.surface} · ${item.quantity} ${item.unit ?? "Einheit fehlt"} · ${item.material ?? "Material nicht hinterlegt"}${item.extraWork.length ? ` · ${item.extraWork.length} Mehrarbeit` : ""}`} fertig={Boolean(item.finished) || current >= 2} fotoFehlt={photoMissing(card, item.id)} geraet={device} fotoBusy={serverBusy} onFoto={() => actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
         {actions.itemStatus && (actions.itemStatus.visible || item.finished) && <Button
           art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? undefined : "fertig"}
           label={`Teil ${item.finished ? "wieder öffnen" : "fertig melden"}`} aria-busy={commandBusy}
@@ -366,7 +401,10 @@ export function OrderCardView({
       </>} />)}</div>
       {card.items.length === 0 ? <Zustand art="leer" text="Für diesen Auftrag sind noch keine Positionen erfasst." /> : null}
       {actions.evidence.visible && attachmentPanel ? <div className="kr-stapel">{attachmentPanel}</div> : null}
-    </KartenBlock>
+    </KartenBlock></div>
+    <div id={tabTargets.material}><KartenBlock label={ORDER_CARD_TEMPLATE_COPY.tabs.material}>
+      {card.items.some(item=>item.material||item.extraWork.length) ? <div className="kr-docs">{card.items.map(item=><span className="kr-doc" key={`material-${item.id}`}>{item.name} · {item.material ?? ORDER_CARD_TEMPLATE_COPY.materialMissing}{item.extraWork.length ? ` · ${ORDER_CARD_TEMPLATE_COPY.extraWorkCount(item.extraWork.length)}` : ""}</span>)}</div> : <Zustand art="leer" text="Noch kein Material am Auftrag hinterlegt." />}
+    </KartenBlock></div>
     <KartenBlock label="Notizen" rechts={<Button art="leise" icon={card.note ? "edit" : "plus"} text="Notiz" aria-busy={commandBusy} disabled={!contentEnabled} onClick={() => contentEnabled ? setNoteOpen(true) : unavailable(actions.content?.reason)} />}><Notiz text={card.note ?? "Keine Auftragsnotiz hinterlegt."} bezug={<Chip text="Auftrag" ton="info" />} autor={card.assignedTo ?? "Nicht zugewiesen"} /></KartenBlock>
     <KartenBlock label="Fotos & Dokumente">
       {card.evidence.length ? <div className="kr-docs">{card.evidence.map((entry) => <span className="kr-doc" key={entry.key}>{evidenceLabel(entry)}</span>)}</div> : serverBusy ? null : <Zustand art="leer" text="Noch keine Dokumente oder Fotos vorhanden." />}
@@ -395,13 +433,19 @@ export function OrderCardView({
     {notice ? <Hinweis ton="warn">{notice}</Hinweis> : null}
   </>;
 
-  const rail = <>{device === "desktop" && quickActions.length ? <KartenBlock><Schnellaktionen aktionen={quickActions} als="raster" /></KartenBlock> : null}<KartenBlock label="Verlauf"><Verlauf eintraege={history} /></KartenBlock></>;
+  const rail = <><KartenBlock><OrderTemplateTools model={templateTools ?? null} onOpenCustomer={()=>onOpenCustomer(card.customerId)}
+    onOpenPhotos={photoPanel?()=>setPhotosOpen(true):undefined}
+    onOpenDocuments={actions.label.visible&&actions.label.enabled?()=>void actions.onPrintLabel():undefined}
+    onOpenQuote={templateTools?.quote?()=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'kv',arg:templateTools.quote!.id}})):undefined}
+    readRecord={readRecord} onBookWorkTime={onBookWorkTime} onSaveExtraWork={onSaveExtraWork}
+    onRequestExtraWork={actions.onOpenStatusMail}/></KartenBlock>
+    {device === "desktop" && quickActions.length ? <KartenBlock><Schnellaktionen aktionen={quickActions} als="raster" /></KartenBlock> : null}<div id={tabTargets.history}><KartenBlock label={ORDER_CARD_TEMPLATE_COPY.tabs.history}><Verlauf eintraege={history} /></KartenBlock></div></>;
   const footer = device === "desktop" ? <footer className="kr-kartenfuss"><Button text="Schließen" onClick={onClose} />{next ? <Button art="primaer" icon={next.icon} text={next.text} aria-busy={commandBusy} disabled={serverBusy||!next.enabled} onClick={next.onClick} /> : null}</footer> : quickActions.length ? <Schnellaktionen aktionen={quickActions} als="dock" /> : undefined;
 
   return <>
     <Seitenblatt titel={`Auftragskarte ${card.orderNumber}`} onSchliessen={onClose}>
       <div data-spec-id="auftrag" style={{ display: "contents" }}>
-        <Karte kopf={head} kette={chain} haupt={main} rail={rail} fuss={footer} />
+        <Karte kopf={head} kette={<>{chain}{tabs}</>} haupt={main} rail={rail} fuss={footer} />
         {photosOpen&&photoPanel?<Dialog titel="Fotos & Dokumente" icon="camera" groesse="breit" onSchliessen={()=>setPhotosOpen(false)} vorSchliessen={()=>!document.querySelector('[data-r53-photo-layer] [data-domain-uploading="true"]')}><div data-r53-photo-layer>{photoPanel}</div></Dialog>:null}
       </div>
     </Seitenblatt>

@@ -54,20 +54,26 @@ export async function storageOriginIsCurrent(tx:PrivilegedTenantTransaction,auth
 }
 const channels=['telefon','persoenlich','mail'] as const;
 type Channel=typeof channels[number];
-type Input={orderId:string;expectedVersion:number;previousEventId:string|null;date:string;channel:Channel;clientEventId:string};
-type Receipt={eventId:string;orderId:string;orderVersion:number;freezeId:string;previousEventId:string|null;date:string;channel:Channel;actorId:string;clientEventId:string;recordedAt:string};
+type Input={orderId:string;expectedVersion:number;previousEventId:string|null;date:string;startsAt?:string;channel:Channel;clientEventId:string};
+type Receipt={eventId:string;orderId:string;orderVersion:number;freezeId:string;previousEventId:string|null;date:string;startsAt?:string;channel:Channel;actorId:string;clientEventId:string;recordedAt:string};
 type Row={id:string;order_id:string;user_id:string;client_event_id:string;correlation_id:string;event_schema_version:number;aggregate_version:number;created_at:string;status:string;payload:{intent:string;receipt:Receipt;receiptSha256:string}};
 const digest=(value:unknown)=>createHash('sha256').update(canonicalJson(value)).digest('hex');
 function validDay(value:unknown):value is string{return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;}
+// A timestamp is an unambiguous UTC instant; date remains the Berlin business day.
+function validPickupInstant(date:string, startsAt:unknown) {
+ if(typeof startsAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(startsAt))return false;
+ const instant=new Date(startsAt);
+ return Number.isFinite(instant.getTime()) && instant.toISOString()===startsAt && berlinCalendarDay(instant)===date;
+}
 function validInput(value:unknown):value is Input{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const v=value as Input;
- return Object.keys(v).sort().join(',')==='channel,clientEventId,date,expectedVersion,orderId,previousEventId'&&uuid.test(v.orderId)&&uuid.test(v.clientEventId)&&Number.isSafeInteger(v.expectedVersion)&&v.expectedVersion>0&&(v.previousEventId===null||typeof v.previousEventId==='string'&&uuid.test(v.previousEventId))&&validDay(v.date)&&channels.includes(v.channel);
+ return (!Object.hasOwn(v,'startsAt')||validPickupInstant(v.date,v.startsAt))&&Object.keys(v).filter(key=>key!=='startsAt').sort().join(',')==='channel,clientEventId,date,expectedVersion,orderId,previousEventId'&&uuid.test(v.orderId)&&uuid.test(v.clientEventId)&&Number.isSafeInteger(v.expectedVersion)&&v.expectedVersion>0&&(v.previousEventId===null||typeof v.previousEventId==='string'&&uuid.test(v.previousEventId))&&validDay(v.date)&&channels.includes(v.channel);
 }
 const selection=sql`id::text,order_id,user_id::text,client_event_id::text,correlation_id::text,event_schema_version,aggregate_version,(created_at AT TIME ZONE 'UTC')::text AS created_at,status,payload`;
 function qualify(row:Row){
  const p=row.payload,r=p?.receipt;
- if(!r||row.status!=='success'||row.event_schema_version!==1||r.eventId!==row.id||r.orderId!==row.order_id||r.actorId!==row.user_id||r.clientEventId!==row.client_event_id||row.correlation_id!==row.client_event_id||!uuid.test(r.freezeId)||!Number.isSafeInteger(r.orderVersion)||r.orderVersion<1||row.aggregate_version!==r.orderVersion||!validDay(r.date)||!channels.includes(r.channel)||!Number.isFinite(Date.parse(r.recordedAt))||new Date(row.created_at).toISOString()!==r.recordedAt||!(r.previousEventId===null||uuid.test(r.previousEventId))||digest(r)!==p.receiptSha256||digest({orderId:r.orderId,expectedVersion:r.orderVersion,previousEventId:r.previousEventId,date:r.date,channel:r.channel,clientEventId:r.clientEventId})!==p.intent)throw Error('PICKUP_APPOINTMENT_RECEIPT_INVALID');
+ if(!r||row.status!=='success'||row.event_schema_version!==1||r.eventId!==row.id||r.orderId!==row.order_id||r.actorId!==row.user_id||r.clientEventId!==row.client_event_id||row.correlation_id!==row.client_event_id||!uuid.test(r.freezeId)||!Number.isSafeInteger(r.orderVersion)||r.orderVersion<1||row.aggregate_version!==r.orderVersion||!validDay(r.date)||(Object.hasOwn(r,'startsAt')&&!validPickupInstant(r.date,r.startsAt))||!channels.includes(r.channel)||!Number.isFinite(Date.parse(r.recordedAt))||new Date(row.created_at).toISOString()!==r.recordedAt||!(r.previousEventId===null||uuid.test(r.previousEventId))||digest(r)!==p.receiptSha256||digest({orderId:r.orderId,expectedVersion:r.orderVersion,previousEventId:r.previousEventId,date:r.date,...(r.startsAt?{startsAt:r.startsAt}:{}),channel:r.channel,clientEventId:r.clientEventId})!==p.intent)throw Error('PICKUP_APPOINTMENT_RECEIPT_INVALID');
  return r;
 }
 async function latest(tx:PrivilegedTenantTransaction,auth:Pick<AuthorizationSnapshot,'tenantId'>,orderId:string){
@@ -92,7 +98,7 @@ export async function setOrderPickupAppointment(auth:AuthorizationSnapshot,input
   if((active?.eventId??null)!==input.previousEventId)return {code:'CONFLICT' as const,message:copy.changed};
   const modes=await tx.execute<{handover_mode:string}>(sql`SELECT handover_mode FROM public.orders WHERE tenant_id=${auth.tenantId} AND id=${input.orderId}`);
   if(modes[0]?.handover_mode!=='pickup')return {code:'CONFLICT' as const,message:copy.changed};
-  const receipt:Receipt={eventId:randomUUID(),orderId:input.orderId,orderVersion:context.version,freezeId:context.freeze_id,previousEventId:input.previousEventId,date:input.date,channel:input.channel,actorId:auth.userId,clientEventId:input.clientEventId,recordedAt:new Date().toISOString()};
+  const receipt:Receipt={eventId:randomUUID(),orderId:input.orderId,orderVersion:context.version,freezeId:context.freeze_id,previousEventId:input.previousEventId,date:input.date,...(input.startsAt?{startsAt:input.startsAt}:{}),channel:input.channel,actorId:auth.userId,clientEventId:input.clientEventId,recordedAt:new Date().toISOString()};
   const saved=await tx.execute<{id:string}>(sql`INSERT INTO public.events(id,tenant_id,order_id,event_type,description,user_id,client_event_id,correlation_id,event_schema_version,status,aggregate_version,payload,created_at)
    VALUES(${receipt.eventId},${auth.tenantId},${input.orderId},'ORDER_PICKUP_APPOINTMENT_SET_V1',${copy.recorded(input.date)},${auth.userId}::uuid,${input.clientEventId}::uuid,${input.clientEventId}::uuid,1,'success',${context.version},${JSON.stringify({intent,receipt,receiptSha256:digest(receipt)})}::jsonb,${receipt.recordedAt}::timestamptz) RETURNING id`);
   if(saved.length!==1||saved[0].id!==receipt.eventId)throw Error('PICKUP_APPOINTMENT_NOT_SAVED');

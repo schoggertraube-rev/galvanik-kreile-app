@@ -23,9 +23,9 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
   it('offline uses only the cached search port and preserves the canonical search authority',async()=>{
     auth.offline24h=true;vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
     ports.offlineSearch.mockResolvedValue({code:'OK',query:'Müler',hits:[],checkedSources:['Kundenstamm'],checkedAt:'2026-11-13T10:00:00.000Z',coverage:{returnedHits:0,matchingHitsAtLeast:0,truncated:false}});
-    const view=render(<GlobalSearch onOpenChange={vi.fn()} open/>);fireEvent.change(screen.getByPlaceholderText('Suchen oder tun'),{target:{value:'Müler'}});await act(()=>vi.runAllTimersAsync());
+    const view=render(<GlobalSearch onOpenChange={vi.fn()} open/>);fireEvent.change(screen.getByPlaceholderText('Suchen'),{target:{value:'Müler'}});await act(()=>vi.runAllTimersAsync());
     expect(ports.offlineSearch).toHaveBeenCalledWith(auth.offlineScope,true,'Müler');expect(ports.search).not.toHaveBeenCalled();
-    auth.permissions=[];view.rerender(<GlobalSearch onOpenChange={vi.fn()} open/>);fireEvent.change(screen.getByPlaceholderText('Suchen oder tun'),{target:{value:'intern'}});await act(()=>vi.runAllTimersAsync());
+    auth.permissions=[];view.rerender(<GlobalSearch onOpenChange={vi.fn()} open/>);fireEvent.change(screen.getByPlaceholderText('Suchen'),{target:{value:'intern'}});await act(()=>vi.runAllTimersAsync());
     expect(screen.getByText(/aktuelle Sitzung nicht freigegeben/)).toBeInTheDocument();expect(ports.offlineSearch).toHaveBeenCalledTimes(1);expect(ports.search).not.toHaveBeenCalled();
   });
   it("shows device hits while the server is pending and replaces them with server hits", async () => {
@@ -50,7 +50,7 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
     ports.offlineSearch.mockResolvedValueOnce(deviceResult);
 
     render(<GlobalSearch onOpenChange={vi.fn()} open />);
-    const input = screen.getByPlaceholderText("Suchen oder tun");
+    const input = screen.getByPlaceholderText("Suchen");
     fireEvent.change(input, { target: { value: deviceResult.query } });
     await act(() => vi.runAllTimersAsync());
 
@@ -69,8 +69,8 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
     const { rerender } = render(<GlobalSearch onOpenChange={vi.fn()} open={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
     rerender(<GlobalSearch onOpenChange={vi.fn()} open />);
-    expect(screen.getByRole("dialog", { name: "Suchen oder tun" })).toHaveAttribute("aria-modal", "true");
-    expect(screen.getByRole("dialog", { name: "Suchen oder tun" }).parentElement?.parentElement).toBe(document.body);
+    expect(screen.getByRole("dialog", { name: "Suche" })).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("dialog", { name: "Suche" }).parentElement?.parentElement).toBe(document.body);
     expect(screen.queryByText("NOT_AVAILABLE")).not.toBeInTheDocument();
     expect(screen.queryByText(/nicht verfügbar/i)).not.toBeInTheDocument();
   });
@@ -82,7 +82,7 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
       hits: [{ type: "ORDER", id: "order-1", title: "Auftrag", subtitle: "A-42", status: "angenommen", matchField: "orderNumber", source: "Auftragsbestand", matchLabel: "Auftragsnummer", matchValue: "A-42", context: "A-42 · Kunde", href: "/orders/order-1", actionLabel: "Auftragskarte öffnen" }],
     });
     const { rerender } = render(<GlobalSearch onOpenChange={vi.fn()} open />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "A-42" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "A-42" } });
     await act(() => vi.runAllTimersAsync());
     fireEvent.click(screen.getAllByText("Auftrag", { exact: true })[0].closest("button")!);
     expect(ports.openOrder).toHaveBeenCalledWith("order-1");
@@ -93,7 +93,7 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
       hits: [{ type: "CUSTOMER", id: "customer-1", title: "Muster GmbH", subtitle: "K-1", status: "business", matchField: "companyName", source: "Kundenstamm", matchLabel: "Firma", matchValue: "Muster GmbH", context: "Muster GmbH · K-1", href: "/customers/customer-1", actionLabel: "Kundenkarte öffnen" }],
     });
     rerender(<GlobalSearch onOpenChange={vi.fn()} open />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "Kunde" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "Kunde" } });
     await act(() => vi.runAllTimersAsync());
     fireEvent.click(screen.getByText("Muster GmbH").closest("button")!);
     expect(ports.openCustomer).toHaveBeenCalledWith("customer-1");
@@ -113,21 +113,21 @@ describe("W2C GlobalSearch real Lane-0 contract", () => {
         <GlobalSearch onOpenChange={onOpenChange} open />
       </div>,
     );
-    expect(screen.getByRole("dialog", { name: "Suchen oder tun" }).parentElement?.parentElement).toBe(document.body);
-    expect(screen.getByPlaceholderText("Suchen oder tun")).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Suche" }).parentElement?.parentElement).toBe(document.body);
+    expect(screen.getByPlaceholderText("Suchen")).toHaveFocus();
   });
 
   it("keeps denial and port failure fail-closed without partial results", async () => {
     ports.search.mockResolvedValueOnce({ code: "FORBIDDEN", message: "Diese Suche ist für die aktuelle Sitzung nicht freigegeben." });
     const { rerender } = render(<GlobalSearch onOpenChange={vi.fn()} open />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "intern" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "intern" } });
     await act(() => vi.runAllTimersAsync());
     expect(screen.getByText(/aktuelle Sitzung nicht freigegeben/)).toBeInTheDocument();
     expect(screen.queryByText("Auftrag", { exact: true })).not.toBeInTheDocument();
 
     ports.search.mockResolvedValueOnce({ code: "UNAVAILABLE", message: "Die internen Bestände konnten nicht sicher durchsucht werden." });
     rerender(<GlobalSearch onOpenChange={vi.fn()} open />);
-    fireEvent.change(screen.getByPlaceholderText("Suchen oder tun"), { target: { value: "Fehler" } });
+    fireEvent.change(screen.getByPlaceholderText("Suchen"), { target: { value: "Fehler" } });
     await act(() => vi.runAllTimersAsync());
     expect(screen.getByText(/nicht sicher durchsucht/)).toBeInTheDocument();
     expect(screen.queryByText("Auftrag", { exact: true })).not.toBeInTheDocument();

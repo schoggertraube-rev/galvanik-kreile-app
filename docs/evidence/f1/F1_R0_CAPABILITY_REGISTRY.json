@@ -306,7 +306,8 @@
         "recordAppSessionActivity",
         "getRoleAction",
         "getMyPermissionsAction",
-        "loginWithPin"
+        "loginWithPin",
+        "loginWithCode"
       ],
       "classification": "REAL_PENDING_SECRET",
       "open_reason": "Authorization snapshot actions. Require Supabase Auth and PIN state.",
@@ -553,7 +554,9 @@
         "saveShippingSettingsAction",
         "readEmailTemplatesAction",
         "saveEmailTemplateAction",
-        "saveQuoteSettingsAction"
+        "saveQuoteSettingsAction",
+        "readDayCalendarSettingsAction",
+        "saveDayCalendarSettingsAction"
       ],
       "classification": "PENDING_CONTRACT",
       "open_reason": "Stufe 1 P1 exposes tenant-bound administration for company settings, catalog services, and existing users. Package acceptance remains pending.",
@@ -568,7 +571,8 @@
         "saveTodayPreferencesAction",
         "saveTodayReminderAction",
         "readTodayOwnNoteAction",
-        "saveTodayOwnNotesAction"
+        "saveTodayOwnNotesAction",
+        "readTodayOutlookAction"
       ],
       "classification": "PENDING_CONTRACT",
       "open_reason": "F2 tenant- and login-bound Der-Tag field preferences and reminders. Owner verification remains pending.",
@@ -710,6 +714,7 @@
         "setExtraWorkHourlyRateAction",
         "getLiveOrderCardAction",
         "getExtraWorkMasterDataAction",
+        "getOrderWorkshopToolsAction",
         "getOrderFrozenReceiptAction",
         "getOrderFreezeCorrectionReceiptAction",
         "getOrderTaskAssignmentReceiptAction",

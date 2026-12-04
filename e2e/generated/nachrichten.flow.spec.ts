@@ -1,5 +1,5 @@
 // Generated from BAUPLAN SHA-256 9491009F79E306370AD4DAC3886080E4B9AEAB9A2D8BD14AAAFBB0A31411C6DA. Do not edit.
-import { test } from "@playwright/test";
+import { test, type Page, type Request, type Response } from "@playwright/test";
 import expectedRed from "./_erwartet_rot.json";
 import { prepareGeneratedSeed, runGeneratedFlowCase, type FlowCase } from "./_harness";
 
@@ -924,12 +924,54 @@ const cases = [
   }
 ] as unknown as FlowCase[];
 
+async function diagnoseN09(page: Page, run: () => Promise<void>) {
+  const pending = new Map<Request, { started: number; status: number | null }>();
+  let firstLoad: Request | undefined;
+  const isMessagesPost = (request: Request) => request.method() === "POST"
+    && new URL(request.url()).pathname === "/nachrichten";
+  const log = (request: Request, kind: string, recorded: { started: number; status: number | null }) => {
+    const url = new URL(request.url());
+    console.info("N09_REQUEST", JSON.stringify({ kind, method: request.method(),
+      url: url.origin + url.pathname, status: recorded.status, durationMs: Date.now() - recorded.started }));
+  };
+  const start = (request: Request) => {
+    if (!firstLoad && isMessagesPost(request)) firstLoad = request;
+    pending.set(request, { started: Date.now(), status: null });
+  };
+  const responded = (response: Response) => {
+    const recorded = pending.get(response.request());
+    if (recorded) recorded.status = response.status();
+  };
+  const settle = (request: Request) => {
+    const recorded = pending.get(request);
+    if (recorded && request !== firstLoad && isMessagesPost(request)) log(request, "retry", recorded);
+    pending.delete(request);
+  };
+  page.on("request", start);
+  page.on("response", responded);
+  page.on("requestfinished", settle);
+  page.on("requestfailed", settle);
+  try {
+    await run();
+  } finally {
+    page.off("request", start);
+    page.off("response", responded);
+    page.off("requestfinished", settle);
+    page.off("requestfailed", settle);
+    for (const [request, recorded] of pending) log(request, "pending", recorded);
+  }
+}
+
 test.describe("BAUPLAN Wege · nachrichten", () => {
   for (const flowCase of cases) {
     const packageTag = flowCase.paket ? `@${flowCase.paket}` : "@UNASSIGNED";
     test(`${flowCase.id || "OFFEN"} ${packageTag} · ${flowCase.titel || "noch nicht beschrieben"}`, async ({ page }) => {
       const red = expectedRed[flowCase.id as keyof typeof expectedRed];
       await prepareGeneratedSeed(flowCase);
+      if (process.env.CI && flowCase.id === "N09") {
+        await diagnoseN09(page, () => runWithExpectedRed(flowCase.id, red, () => runGeneratedFlowCase(page, flowCase)));
+        return;
+      }
       await runWithExpectedRed(flowCase.id, red, () => runGeneratedFlowCase(page, flowCase));
     });
   }

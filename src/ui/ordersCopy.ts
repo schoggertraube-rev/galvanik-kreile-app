@@ -1,5 +1,36 @@
 import { OFFLINE_ITEM_FINISHED_COPY } from './offlineCopy';
 import {LEGACY_ACTION_ACCESS_COPY} from './allgemeinCopy';
+export const ORDER_TEMPLATE_COPY={
+ listTitle:'Aufträge und Kunden',legacyListTitle:'Aufträge',planningTitle:'Planung',
+ planningSuggestions:'Planungsvorschläge',orderView:'Auftragsansicht',orderFilter:'Aufträge filtern',
+ list:'Liste',week:'Woche',month:'Monat',all:'Alle',working:'In Arbeit',accepted:'Angenommen',finished:'Fertig',
+ customerCard:'Kundenkarte',photo:'Foto',open:'Öffnen',
+ ordersFor:(customer:string)=>`Aufträge · ${customer}`,
+ orderGroup:(number:string)=>`Auftrag ${number}`,
+ searchPlaceholder:'Auftrag, Kunde, Teil oder Oberfläche',
+ bundle:(surface:string,count:number)=>`${surface}-Lauf starten · ${count} Aufträge zusammen bearbeiten`,
+ emptySuggestion:'Keine weiteren Planungsvorschläge aus dem aktuellen Auftragsstand.',
+} as const;
+export const ORDER_CARD_TEMPLATE_COPY={
+ tabs:{overview:'Überblick',positions:'Positionen',material:'Material',history:'Verlauf'},
+ finishParts:'Teile fertig melden',legacyParts:'Teile',images:'Bilder',photo:'Foto',workTimeToday:'Arbeitszeit heute',extraWork:'Mehrarbeit',
+ customer:'Kundenkarte öffnen',paper:'Durchlaufpapier',quote:'KV ansehen',record:'Vorgangsakte',more:'Mehr',
+ workTimeTitle:'Arbeitszeit für heute eintragen',workTimeNow:'Arbeitszeit sofort buchen',otherDuration:'Andere Dauer',exact:'Genau einstellen',
+ workTimeFor:(customer:string,title:string)=>`${customer} · ${title}`,
+ workTimeSaved:'Arbeitszeit wurde gebucht.',workTimeError:'Arbeitszeit konnte nicht gebucht werden.',
+ minuteShort:(minutes:number)=>`${minutes} Min.`,hourShort:(hours:number)=>`${hours} Std.`,
+ extraWorkTitle:'Mehrarbeit',extraWorkCurrent:'Mehrarbeit bisher',quoteMargin:'Spielraum',quoteStop:'Stopp',
+ extraWorkFor:(customer:string,title:string,quote:string|null)=>`${customer} · ${title}${quote?` · KV ${quote}`:''}`,
+ extraWorkActivity:'Tätigkeit',extraWorkPart:'Position',extraWorkSave:'Mehrarbeit buchen',extraWorkError:'Mehrarbeit konnte nicht gebucht werden.',
+ extraWorkRequest:(amount:string,customer:string)=>`Mehrarbeit über ${amount} bei ${customer} anfragen`,
+ hourlyRateMissing:'Stundensatz fehlt.',
+ noExtraWork:'Noch keine Mehrarbeit.',stepMinutes:(minutes:number)=>`je ${minutes} Min.`,materialBook:'Zusatzmaterial buchen',
+ materialMissing:'Material nicht hinterlegt',extraWorkCount:(count:number)=>`${count} Mehrarbeit`,
+ workTimeTotal:(total:string,planned:string|null)=>`gesamt ${total}${planned===null?'':` von ${planned} laut KV`}`,
+ recordDocuments:'Unterlagen & Verweise',recordHistory:'Historie',recordEmpty:'Im Vorgang sind noch keine Ereignisse protokolliert.',
+ recordSourceMissing:(source:string)=>`${source} ist gerade nicht lesbar · die übrigen Unterlagen siehst du.`,
+ toCase:'Zum Vorgang',close:'Schließen',loading:'Wird geladen.',unavailable:'Der aktuelle Stand konnte nicht geladen werden.',
+} as const;
 export const ORDER_TERMINAL_COPY={dateLocked:'Der Auftrag wurde bereits herausgegeben. Du kannst den Liefertermin nicht mehr ändern.'} as const;
 export const ORDER_TERM_COPY = {
   deliveryDate: "Liefertermin",

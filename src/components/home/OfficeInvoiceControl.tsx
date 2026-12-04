@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {createPortal} from 'react-dom';
 import type {TodayDashboard,TodayInvoiceSheetRow} from '@/lib/server/todayDashboard';
 import {formatEuro} from '@/lib/domain/formatEuro';
 import {useOverlayStore} from '@/lib/overlayStore';
@@ -14,6 +15,7 @@ type Props={
  money:NonNullable<TodayDashboard['invoiceMoney']>;
  today:string;
  deviceStand?:boolean;
+ mobileSummary?:HTMLElement|null;
  onReload:()=>void;
  onOpenInvoice:(invoiceId:string)=>void;
 };
@@ -26,13 +28,16 @@ function invoiceDue(row:TodayInvoiceSheetRow,today:string){
  return TODAY_INVOICE_COPY.daysOverdue(days);
 }
 
-export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,deviceStand}:Props){
+export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,deviceStand,mobileSummary}:Props){
  const [opener,setOpener]=useState<HTMLButtonElement|null>(null);
  const openCustomer=useOverlayStore(state=>state.openCustomer);
  const openOrder=useOverlayStore(state=>state.openOrder);
  const knownTotal=money.code==='OK';
  const incomplete=!knownTotal||sheet.incomplete;
+ const singleOverdue=knownTotal && money.overdueCount===1 && !sheet.incomplete ? sheet.rows.find(row=>row.overdue===true) : undefined;
  return <>
+  {mobileSummary && singleOverdue && createPortal(<button type="button" className={styles.overdueChip}
+    onClick={event=>setOpener(event.currentTarget)}>{formatEuro(singleOverdue.amountCents)} · {invoiceDue(singleOverdue,today)}</button>,mobileSummary)}
   <button type="button" className={styles.tile} aria-label={TODAY_INVOICE_COPY.title} onClick={event=>setOpener(event.currentTarget)}>
    <span className={styles.tileTitle}>{TODAY_INVOICE_COPY.title}<Icon name="file" className="ic"/></span>
    {knownTotal?<><strong>{formatEuro(money.openCents)}</strong><span>{TODAY_INVOICE_COPY.openInvoices(money.openCount)}</span>
@@ -53,9 +58,12 @@ export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,d
     {sheet.rows.length>0&&<ul className={styles.rows}>{sheet.rows.map(row=>{
      const amount=formatEuro(row.amountCents),due=invoiceDue(row,today);
      const {customerId,order}=row;
+     const relatedAction=order?(row.paymentMode==='abholung'?TODAY_INVOICE_COPY.openPickup:row.overdue===true?TODAY_INVOICE_COPY.clarifyPayment:null):null;
      const line=<>
       <strong className={styles.headline}>{row.customerName} · <span>{amount}</span></strong>
-      <span className={styles.meta}><span className={styles.due}>{due}</span> · {row.number}</span>
+      <span className={styles.due}>{due}</span>
+      <span className={styles.meta}>{row.number}</span>
+      {row.overdue!==true&&row.paymentMode!=='abholung'?<span className={styles.note}>{TODAY_INVOICE_COPY.paymentOpen}</span>:<span data-source-empty="rechnung-hinweis"/>}
      </>;
      return <li key={row.id} className={styles.row} data-overdue={row.overdue===true}>
       {row.openOriginal?<button type="button" className={styles.entry} onClick={()=>onOpenInvoice(row.id)}
@@ -66,6 +74,7 @@ export function OfficeInvoiceControl({sheet,money,today,onReload,onOpenInvoice,d
        <div className="kr-schnellleiste">
         {customerId&&<Button art="leise" text={TODAY_INVOICE_COPY.customer(row.customerName)} onClick={()=>openCustomer(customerId)}/>}
         {order&&<Button art="leise" text={TODAY_INVOICE_COPY.order(order.number)} onClick={()=>openOrder(order.id)}/>}
+        {relatedAction&&order&&<Button art="leise" text={relatedAction} onClick={()=>openOrder(order.id)}/>}
        </div>
       </details>}
      </li>;

@@ -11,9 +11,11 @@
   color: var(--kr-tag-ink);
 }
 .header, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--kr-tag-innen-luecke); }
-.header { justify-content: space-between; }
+.header { justify-content: space-between; padding-block-end: var(--kr-tag-innen-luecke); border-block-end: var(--kr-tag-linie) solid var(--kr-tag-band-kante); }
+.tools { justify-content: space-between; }
+.period { margin-inline-start: auto; }
 .header h2, .header p { margin: 0; }
-.header h2 { color: var(--kr-tag-blau); font-size: var(--kr-tag-band-titel); line-height: var(--kr-tag-titel-zeile); }
+.header h2 { color: var(--kr-tag-blau); font-size: 1rem; line-height: var(--kr-tag-titel-zeile); }
 .period, .agenda { display: flex; flex-wrap: wrap; gap: var(--kr-tag-notizabstand); }
 .period button, .agenda button, .markerButton {
   min-block-size: var(--kr-tag-tippziel);
@@ -42,5 +44,5 @@
 @media (min-width: 760px) {
   .track[data-markers] .marker::before { display: none; }
   .markerButton { display: block; }
-  .agenda[data-compact-only] { display: none; }
+  .agenda button[data-compact-only] { display: none; }
 }

@@ -177,12 +177,29 @@ describe("Customer card V2", () => {
   it("renders V2 contact context and opens its real active order", () => {
     const openOrder = vi.fn();
     render(<CustomerCardView state={{ kind: "data", card }} onClose={vi.fn()} onOpenOrder={openOrder} canManageMoney={true} />);
-    expect(screen.getByRole("dialog", { name: "Kundenkarte K-1042" })).toHaveTextContent("Muster GmbH");
+    expect(screen.getByRole("dialog", { name: "Kundenkarte Muster GmbH" })).toHaveTextContent("Muster GmbH");
+    fireEvent.click(screen.getByRole("button", { name: "Verlauf" }));
     expect(screen.getByText("Rückruf vormittags")).toBeInTheDocument();
     expect(screen.getByText("178,50 €")).toBeInTheDocument();
     expect(screen.getByText("89,25 €")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /A-2026-0042/ }));
     expect(openOrder).toHaveBeenCalledWith("order-1");
+  });
+
+  it("binds the template behavior and payment labels to real customer facts", () => {
+    render(<CustomerCardView state={{ kind: "data", card: {
+      ...card,
+      handoverPreference: "pickup",
+      paymentPreference: "vorkasse",
+      hints: [{ kind: "agreement", text: "TEST Vor Abholung anrufen", urgent: false }],
+      orders: card.orders.map(order => ({ ...order, status: "angenommen" })),
+    } }} onClose={vi.fn()} onOpenOrder={vi.fn()} canManageMoney />);
+    expect(screen.getByText("Verhaltenshinweis")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Antwortentwurf öffnen" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Zahlung & Rechnungen" }));
+    expect(screen.getByText("Nur gegen Vorkasse")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+    expect(screen.getByText("Auftrag angenommen: Abholung, Vorkasse per Überweisung.")).toBeInTheDocument();
   });
 
   it("describes an empty customer card without implementation jargon", () => {
@@ -197,14 +214,14 @@ describe("Customer card V2", () => {
       />,
     );
     expect(screen.getByText("Keine aktiven Aufträge.")).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Kundenkarte K-1042" })).not.toHaveTextContent(/Readback|zurückgelesen|tenantgebunden/i);
+    expect(screen.getByRole("dialog", { name: "Kundenkarte Muster GmbH" })).not.toHaveTextContent(/Readback|zurückgelesen|tenantgebunden/i);
   });
 
   it("shows the two customer actions once in the design-system action grid", () => {
     const newOrder = vi.fn();
     render(<CustomerCardView state={{kind:"data",card:{...card,orders:[],orderCount:0,wareImHausCount:0}}}
       onClose={vi.fn()} onOpenOrder={vi.fn()} onNewOrder={newOrder} onSaveCustomer={vi.fn()} />);
-    const order = screen.getByRole("button", {name:"Neuer Auftrag"});
+    const order = screen.getByRole("button", {name:"Warenauftrag für Muster GmbH anlegen"});
     const edit = screen.getByRole("button", {name:"Bearbeiten"});
     expect(order).toHaveAttribute("data-spec-id", "kunde.neuer-auftrag");
     expect(edit).toHaveAttribute("data-spec-id", "kunde.bearbeiten");
@@ -224,7 +241,7 @@ describe("Customer card V2", () => {
     const state = {kind:"data" as const, card};
     const {rerender} = render(<CustomerCardView {...props} state={state} standVom="2026-11-30T14:00:00Z" />);
     expect(screen.getByText("Stand 15:00 · holt den neuen Stand")).toHaveAttribute("role", "status");
-    const newOrder = screen.getByRole("button", {name:"Neuer Auftrag"});
+    const newOrder = screen.getByRole("button", {name:"Warenauftrag für Muster GmbH anlegen"});
     expect(newOrder).toBeDisabled();
     expect(newOrder).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", {name:"Bearbeiten"})).toBeDisabled();
@@ -236,7 +253,7 @@ describe("Customer card V2", () => {
     rerender(<CustomerCardView {...props} state={state} />);
     expect(screen.queryByText("Stand 15:00 · holt den neuen Stand")).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name:"Bearbeiten"})).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", {name:"Neuer Auftrag"}));
+    fireEvent.click(screen.getByRole("button", {name:"Warenauftrag für Muster GmbH anlegen"}));
     expect(onNewOrder).toHaveBeenCalledOnce();
   });
 
@@ -298,6 +315,7 @@ describe("Customer card V2", () => {
         onClose={vi.fn()} onOpenOrder={vi.fn()} onSaveCustomer={save} canManageMoney={true}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Absprachen & Stammdaten" }));
     expect(screen.getByText("Verpackung: Bitte stoßfest verpacken")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Bearbeiten" })[0]);
     expect(screen.getAllByRole("heading", { name: "Absprachen & Eigenheiten" })).toHaveLength(2);
@@ -327,6 +345,6 @@ describe("Customer card V2", () => {
   it.each(["denied", "not-found", "error", "conflict"] as const)("keeps %s fail-closed", (kind) => {
     render(<CustomerCardView state={{ kind, message: "Sicherer Zustand" }} onClose={vi.fn()} onOpenOrder={vi.fn()} />);
     expect(screen.getByText("Sicherer Zustand")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Kundenkarte K-1042" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Kundenkarte Muster GmbH" })).not.toBeInTheDocument();
   });
 });

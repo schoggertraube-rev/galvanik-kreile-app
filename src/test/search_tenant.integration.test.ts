@@ -142,6 +142,7 @@ describe("Path-1 P3 tenant search real database contract", () => {
         expect(result.checkedSources).toEqual([
           "Auftragsbestand",
           "Kundenstamm",
+          "Belege",
           "Angebote",
           "Rechnungen",
           "Dokumente",

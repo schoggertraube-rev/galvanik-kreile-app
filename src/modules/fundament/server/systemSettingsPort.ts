@@ -741,3 +741,29 @@ export async function writeMailboxFetchState(auth:MailboxSyncAuth,input:{setting
   }
  });}catch(error){console.error('[MAILBOX_STATE_WRITE_FAILED]',error instanceof Error?error.name:'UnknownError');return {code:'UNAVAILABLE' as const};}
 }
+
+type CalendarSource={calendarId:string|null;showTitles:boolean};
+export async function readDayCalendarSource(context:{tenantId:string}){
+ return withPrivilegedTenantTransaction(context,async tx=>{
+  const rows=await tx.execute<CalendarSource>(sql`SELECT today_calendar_id AS "calendarId",today_calendar_titles AS "showTitles"
+   FROM public.company_settings WHERE tenant_id=${context.tenantId} LIMIT 2`);
+  if(rows.length>1)throw Error('CALENDAR_SETTINGS_AMBIGUOUS');
+  return rows[0]??{calendarId:null,showTitles:false};
+ });
+}
+function validCalendarSource(source:unknown):source is CalendarSource{
+ if(!source||typeof source!=='object')return false;
+ const value=source as Partial<CalendarSource>;
+ return typeof value.showTitles==='boolean' && (value.calendarId===null ||
+  typeof value.calendarId==='string' && /^[a-zA-Z0-9_+=/-]{1,512}$/.test(value.calendarId));
+}
+export async function saveDayCalendarSource(context:SystemSettingsContext,before:unknown,after:unknown){
+ if(!context.canManageCompany)return {code:'FORBIDDEN' as const};
+ if(!validCalendarSource(before)||!validCalendarSource(after))return {code:'VALIDATION_ERROR' as const};
+ return withPrivilegedTenantTransaction(context,async tx=>{
+  const rows=await tx.execute(sql`UPDATE public.company_settings SET today_calendar_id=${after.calendarId},today_calendar_titles=${after.showTitles}
+   WHERE tenant_id=${context.tenantId} AND today_calendar_id IS NOT DISTINCT FROM ${before.calendarId}
+   AND today_calendar_titles=${before.showTitles} RETURNING id`);
+  return {code:rows.length===1?'OK' as const:'CONFLICT' as const};
+ });
+}

@@ -8,7 +8,9 @@ import { installServerReachability } from "@/lib/offline/serverReachability";
 const ports = vi.hoisted(() => ({
   getCustomersDb: vi.fn(),
   getCustomerSummary: vi.fn(),
+  listOpenQuotes:vi.fn(),
   openCustomer: vi.fn(),
+  openQuote: vi.fn(),
   requestGlobalCreate: vi.fn(),
   hasArea: vi.fn(),
   canAction: vi.fn(),offline24h:false,offlineScope:null as string|null,readDevice:vi.fn(),retainDevice:vi.fn(),
@@ -20,6 +22,7 @@ vi.mock("@/app/actions/customers.actions", () => ({
   readCustomerAddressAction: vi.fn(), saveCustomerAgreementAction: vi.fn(),
   revokeCustomerAgreementAction: vi.fn(), updateCustomerAction: vi.fn(),
 }));
+vi.mock('@/app/actions/quotes.actions',()=>({listOpenQuotesAction:ports.listOpenQuotes}));
 vi.mock("next/navigation", () => ({useRouter: () => ({replace: vi.fn()})}));
 vi.mock("@/components/attachments/DomainAttachmentPanel", () => ({DomainAttachmentPanel: () => null}));
 vi.mock("@/components/communication/CommunicationPanel", () => ({CommunicationPanel: () => null}));
@@ -33,8 +36,8 @@ vi.mock("@/lib/auth/PermissionsContext", () => ({
 }));
 vi.mock('@/lib/offline/devicePortRead',()=>({captureDeviceReadFence:vi.fn().mockResolvedValue(null),readDevicePortResponse:ports.readDevice,retainDevicePortResponse:ports.retainDevice}));
 vi.mock("@/lib/overlayStore", () => ({
-  useOverlayStore: (selector: (state: { openCustomer: typeof ports.openCustomer }) => unknown) =>
-    selector({ openCustomer: ports.openCustomer }),
+  useOverlayStore: (selector: (state: { openCustomer: typeof ports.openCustomer;openQuote:typeof ports.openQuote }) => unknown) =>
+    selector({ openCustomer: ports.openCustomer,openQuote:ports.openQuote }),
 }));
 
 const customer = (overrides: Partial<Customer> = {}): Customer => ({
@@ -48,6 +51,7 @@ const customer = (overrides: Partial<Customer> = {}): Customer => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ports.listOpenQuotes.mockResolvedValue({code:'OK',quotes:[]});
   ports.canAction.mockReturnValue(false);ports.offline24h=false;ports.offlineScope=null;ports.readDevice.mockResolvedValue({code:'EMPTY'});
   ports.hasArea.mockImplementation(area=>area==="kunden");
 });
@@ -131,11 +135,35 @@ describe("CustomerCardAppAdapter",()=>{
 });
 
 describe("CustomersAppAdapter", () => {
+  it('bildet Register, Beschriftungen und echten KV-Wechsel der Vorlage ab',async()=>{
+    ports.getCustomersDb.mockResolvedValue({ok:true,data:[{...customer(),activeOrderCount:2,activeQuoteCount:1,paymentPreference:'vorkasse'}]});
+    ports.listOpenQuotes.mockResolvedValue({code:'OK',quotes:[
+      {quoteId:'quote-1',quoteNumber:'K-TEST-1',customerDisplayName:'TEST Kunde',positions:[{id:'p-1',position:1,quantity:2,name:'TEST Teile',surfaceRequested:'TEST Oberfläche',lineTotalCents:1000}],totalNetCents:1000,validUntil:'2026-12-20',termStatus:null,lifecycle:{stage:'versendet'}},
+      {quoteId:'quote-2',quoteNumber:'K-TEST-2',customerDisplayName:'TEST Annahme',positions:[{id:'p-2',position:1,quantity:1,name:'TEST Halter',surfaceRequested:'TEST Glanz',lineTotalCents:2000}],totalNetCents:2000,validUntil:null,termStatus:null,lifecycle:{stage:'zugesagt'}},
+      {quoteId:'quote-3',quoteNumber:'K-TEST-3',customerDisplayName:'TEST Zusage',positions:[{id:'p-3',position:1,quantity:3,name:'TEST Ringe',surfaceRequested:'TEST Matt',lineTotalCents:3000}],totalNetCents:3000,validUntil:null,termStatus:'bestaetigt',lifecycle:{stage:'entwurf'}},
+    ]});
+    render(<CustomersAppAdapter/>);
+    expect(await screen.findByRole('heading',{name:'Aufträge und Kunden'})).toBeInTheDocument();
+    expect(screen.getByRole('group',{name:'Register'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Aufträge · 2'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Kunden · 1'})).toHaveAttribute('aria-pressed','true');
+    expect(screen.getByText('Vorkasse per Überweisung')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'KVs · 3'}));
+    expect(await screen.findByText('TEST Kunde · 2 TEST Teile')).toBeInTheDocument();
+    expect(screen.getByRole('group',{name:'KV-Zustand'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Versendet · 1'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Angenommen · 1'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Zugesagt · 1'})).toBeInTheDocument();
+    expect(screen.getByText('Wartet auf Antwort · gültig bis 20.12.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Angenommen · 1'}));
+    fireEvent.click(screen.getByRole('button',{name:'K-TEST-2'}));
+    expect(ports.openQuote).toHaveBeenCalledWith('quote-2');
+  });
   it('finds the same customer online by folded name and marks only the spelling alternative',async()=>{
     ports.getCustomersDb.mockResolvedValue({ok:true,data:[{...customer({name:'TEST Müller'}),activeOrderCount:1}]});
     render(<CustomersAppAdapter/>);
     await screen.findByText('TEST Müller');
-    const input=screen.getByPlaceholderText('Name, Ort, Auftrag oder Stichwort');
+    const input=screen.getByPlaceholderText('Name, Teil oder Nummer suchen');
     fireEvent.change(input,{target:{value:'Mueller'}});
     expect(screen.getByText('TEST Müller')).toBeInTheDocument();
     expect(screen.queryByText(/Klingt gleich/)).not.toBeInTheDocument();
@@ -167,7 +195,7 @@ describe("CustomersAppAdapter", () => {
     ports.offline24h=true;ports.offlineScope='a'.repeat(64);vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
     ports.readDevice.mockResolvedValue({code:'OK',value:{port:'customers.list',response:{result:{ok:true,data:[{...customer({name:'TEST Müller'}),activeOrderCount:1}]},datenluecken:[]}}});
     render(<CustomersAppAdapter/>);await screen.findByText('TEST Müller');
-    fireEvent.change(screen.getByPlaceholderText('Name, Ort, Auftrag oder Stichwort'),{target:{value:'Müler'}});
+    fireEvent.change(screen.getByPlaceholderText('Name, Teil oder Nummer suchen'),{target:{value:'Müler'}});
     expect(screen.getByText('TEST Müller')).toBeInTheDocument();expect(screen.getByText(/Klingt gleich/)).toBeInTheDocument();expect(ports.getCustomersDb).not.toHaveBeenCalled();
   });
   it('keeps a retained canonical denial distinct from an empty or old list',async()=>{
@@ -216,7 +244,8 @@ describe("CustomersAppAdapter", () => {
 
     const row = (await screen.findByText("Kreile Fahrzeugtechnik")).closest(".kr-zeile");
     if (!(row instanceof HTMLElement)) throw new Error("Kundenzeile fehlt");
-    expect(row).toHaveTextContent("Esslingen · 2 aktive Aufträge");
+    expect(row).toHaveTextContent("Esslingen");
+    expect(row).toHaveTextContent("2 im Haus");
     expect(screen.queryByText("business")).not.toBeInTheDocument();
     expect(screen.queryByText("a1b2c3d4")).not.toBeInTheDocument();
   });
@@ -226,7 +255,7 @@ describe("CustomersAppAdapter", () => {
     ports.getCustomersDb.mockResolvedValue({ ok: true, data: [{ ...selected, activeOrderCount: 1 }] });
     render(<CustomersAppAdapter />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Kreile Fahrzeugtechnik/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Kreile Fahrzeugtechnik" }));
 
     expect(ports.openCustomer).toHaveBeenCalledWith(selected.id);
   });
@@ -240,7 +269,7 @@ describe("CustomersAppAdapter", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kunde anlegen" }));
     expect(ports.requestGlobalCreate).toHaveBeenCalledWith("CUSTOMER");
 
-    fireEvent.change(screen.getByPlaceholderText("Name, Ort, Auftrag oder Stichwort"), { target: { value: "nicht vorhanden" } });
+    fireEvent.change(screen.getByPlaceholderText("Name, Teil oder Nummer suchen"), { target: { value: "nicht vorhanden" } });
     expect(screen.getAllByRole("button", { name: "Kunde anlegen" })).toHaveLength(1);
   });
 });

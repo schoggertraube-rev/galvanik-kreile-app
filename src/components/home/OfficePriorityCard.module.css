@@ -1,0 +1,29 @@
+.scope :global(dialog[data-spec-id="foto"]) { width: min(760px, calc(100vw - 30px)); max-height: min(790px, calc(100dvh - 28px)); border-color: rgb(205 219 225 / 80%); background: rgb(246 251 252 / 91%); }
+.scope :global(dialog[data-spec-id="foto"] > header) { align-items: flex-start; padding: 18px 22px 14px; }
+.scope :global(dialog[data-spec-id="foto"] h2) { color: #213844; font: 600 20px/1.2 var(--sans, Inter, sans-serif); }
+.scope :global(dialog[data-spec-id="foto"] header div > div) { margin-top: 3px; color: #6b7b84; font-size: 12px; }
+.scope :global(dialog[data-spec-id="foto"] [data-overlay-body]) { padding: 18px 20px; }
+.scope :global(dialog[data-spec-id="foto"] > footer) { padding: 13px 20px 16px; border-top: 1px solid rgb(210 222 227 / 82%); }
+.links { display: flex; gap: 15px; margin-top: 9px; }
+.links button, .footer button { border: 0; background: none; color: #2b6954; font: 650 12px/1.2 var(--sans, Inter, sans-serif); cursor: pointer; }
+.photoCard { overflow: hidden; border: 1px solid #d6e1e4; border-radius: 16px; background: rgb(255 255 255 / 86%); box-shadow: 0 9px 28px rgb(24 56 67 / 9%); }
+.photoCard > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 15px; border-bottom: 1px solid #dce5e8; }
+.photoCard header span { display: grid; gap: 2px; min-width: 0; }
+.photoCard b { overflow: hidden; color: #263e49; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.photoCard small { color: #71818a; font-size: 11px; }
+.photoCard header a { color: #687a82; font-size: 11px; font-style: normal; white-space: nowrap; }
+.image { display: grid; place-items: center; min-height: 400px; padding: 12px; background: #edf3f3; }
+.image img { display: block; width: 100%; max-height: 515px; height: auto; object-fit: contain; }
+.footer { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
+.footer button { min-height: 44px; padding: 0 12px; }
+.footer .add { display: inline-flex; align-items: center; gap: 8px; padding-inline: 18px; border-radius: 999px; background: #176e4d; color: white; }
+.footer svg { width: 17px; height: 17px; }
+@media (max-width: 699px) {
+  .scope :global(dialog[data-spec-id="foto"]) { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); margin: auto 10px 10px; border-radius: 24px; }
+  .scope :global(dialog[data-spec-id="foto"] > header) { padding: 17px 16px 13px; }
+  .scope :global(dialog[data-spec-id="foto"] [data-overlay-body]) { padding: 13px; }
+  .scope :global(dialog[data-spec-id="foto"] > footer) { padding: 10px 13px calc(12px + env(safe-area-inset-bottom)); }
+  .image { min-height: 350px; padding: 8px; }
+  .links { gap: 11px; }
+}
+@media (prefers-reduced-transparency: reduce) { .scope :global(dialog[data-spec-id="foto"]) { background: white; } }

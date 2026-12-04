@@ -57,3 +57,16 @@ export async function saveTodayOwnNotesAction(input:{text:string;day:string;vers
   return {code:'OK' as const,note:{day,text:text??'',version,completed:status==='erledigt'}};
  },readLoggingSettings);
 }
+
+export async function readTodayOutlookAction(period:'today'|'week'){
+ const actor=await auth('mails');
+ if(!actor.ok || !hasAuthorizationArea(actor.data,'auftraege'))return {code:'FORBIDDEN' as const};
+ if(period!=='today'&&period!=='week')return {code:'VALIDATION_ERROR' as const};
+ const {readDayCalendarSource,readPageReadSettings}=await import('@/modules/fundament/server-public');
+ const {readOutlookBusyPeriods}=await import('@/lib/server/microsoftGraph');
+ const {todayOutlookRange}=await import('@/lib/today/todayDashboardPolicy');
+ const source=await readDayCalendarSource(actor.data);
+ if(!source.calendarId)return {code:'UNCONFIGURED' as const};
+ return readOutlookBusyPeriods({calendarId:source.calendarId,showTitles:source.showTitles},todayOutlookRange(period),
+  process.env,fetch,()=>readPageReadSettings(actor.data));
+}

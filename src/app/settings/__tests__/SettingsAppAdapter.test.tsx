@@ -34,6 +34,8 @@ vi.mock("@/app/actions/settings.actions", () => ({
   changeOwnPinAction: ports.changeOwnPin,
   readShippingSettingsAction: ports.readShipping,
   saveShippingSettingsAction: ports.saveShipping,
+  readDayCalendarSettingsAction:vi.fn().mockResolvedValue({code:'OK',source:{calendarId:null,showTitles:false}}),
+  saveDayCalendarSettingsAction:vi.fn().mockResolvedValue({code:'OK'}),
   readEmailTemplatesAction: vi.fn().mockResolvedValue({code:'OK',templates:[]}),
 }));
 vi.mock("@/app/actions/orders.actions", () => ({ setExtraWorkHourlyRateAction: vi.fn() }));

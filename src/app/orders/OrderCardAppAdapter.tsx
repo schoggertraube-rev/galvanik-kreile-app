@@ -3,9 +3,10 @@ import {captureDeviceReadFence,readDevicePortResponse,retainDevicePortResponse} 
 import {capturePendingItemFinished,type PendingDeviceRead} from '@/lib/offline/pendingStore';
 import {deviceOrderCardData} from '@/lib/offline/collectDeviceLists';
 import {readCacheScopeMarker} from '@/lib/offline/cacheScopeMarker';
-import { ORDER_CARD_NETWORK_COPY } from '@/ui/ordersCopy';
+import { ORDER_CARD_NETWORK_COPY, ORDER_CARD_TEMPLATE_COPY } from '@/ui/ordersCopy';
 import {readDeviceFirst,readServerReachability,subscribeServerReachability} from '@/lib/offline/serverReachability';
 import {invoiceSettingsCorrection} from '@/lib/client/invoiceSourceCorrection';
+import {berlinCalendarDay} from '@/lib/domain/workingDays';
 import {E_INVOICE_CORRECTION_COPY} from '@/ui/situationCatalog';
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
 import type {InvoiceElectronicSourceLocation} from '@/lib/domain/invoiceElectronicFields';
@@ -21,16 +22,20 @@ import {
 } from "@/app/actions/invoices.actions";
 import { recordGoodsOutAction } from "@/app/actions/goodsOut.actions";
 import type { ShipmentGroupInput } from "@/lib/domain/shipmentGroupContract";
-import { DELIVERY_NOTE_COPY, MANUAL_SHIPPING_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
+import { DELIVERY_NOTE_COPY, MANUAL_SHIPPING_COPY, PICKUP_APPOINTMENT_COPY, SHIPMENT_GROUP_COPY } from "@/ui/ausgangCopy";
 import { generateDeliveryNote, generateOrderLabel } from "@/app/actions/pdf.actions";
 import { getActiveCatalogAction } from "@/app/actions/catalog.actions";
 import {
+  setOrderPickupAppointmentAction,
   assignOrderTaskAction,
+  bookWorkTimeAction,
   changeOrderContentAction,
+  changeOrderItemExtraWorkAction,
   changeOrderPromisedDueDateAction,
   freezeOrderAction,
   reopenFrozenOrderAction,
   getExtraWorkMasterDataAction,
+  getOrderWorkshopToolsAction,
   getLiveOrderCardAction,
   getManualShippingAction,
   getOrderFrozenReceiptAction,
@@ -49,6 +54,7 @@ import {
 } from "@/app/actions/customers.actions";
 import {getOrderStationReceiptAction} from "@/app/warendurchlauf/actions";
 import {createOrderIntakeAction} from "@/app/actions/eingang.actions";
+import {leseVorgangsakteAction} from "@/app/actions/logging.actions";
 import {useGalvanikHandoffAttachmentPorts} from "@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter";
 import { DomainAttachmentPanel } from "@/components/attachments/DomainAttachmentPanel";
 import { CommunicationPanel } from "@/components/communication/CommunicationPanel";
@@ -70,6 +76,7 @@ import {
   OrderCardView,
   InvoiceSourceCorrectionDialog,
   OrderStationAttachmentPanel,
+  PickupAppointmentForm,
   type OrderCardActionFeedback,
   type OrderCardActionPorts,
   type OrderCardGoodsOutAgreement,
@@ -77,13 +84,20 @@ import {
   type OrderCardModel,
   type OrderCardPaymentContext,
   type OrderCardState,
+  type OrderExtraWorkSave,
+  type OrderRecordRead,
+  type OrderTemplateToolsModel,
+  type OrderWorkTimeBook,
+  type PickupValues,
 } from "@/modules/orders/public";
 
 type Snapshot = {
+  pickup?:{eventId:string}&PickupValues|null;
   card: LiveOrderCard;
   master: ExtraWorkMasterData | null;
   payment: OrderPaymentState | null;
   catalog: NonNullable<OrderCardModel["catalog"]>;
+  workshop: Extract<Awaited<ReturnType<typeof getOrderWorkshopToolsAction>>, {code:"OK"}>["data"] | null;
 };
 type OnlineOrderRead=Awaited<ReturnType<typeof getLiveOrderCardAction>>;
 type SavedOrderRead=Extract<PendingDeviceRead,{port:'order.u2'}>;
@@ -335,12 +349,14 @@ export function OrderCardAppAdapter({
   onClose,
   fallbackHref,
   initialFocus,
+  initialItemId,
 }: {
   orderId: string;
   onOpenCustomer?: (id: string) => void;
   onClose?: () => void;
   fallbackHref?: "/orders";
   initialFocus?:'photos'|'surface';
+  initialItemId?:string;
 }) {
   const router = useRouter();
   const storeCustomer = useOverlayStore((s) => s.openCustomer);
@@ -473,7 +489,7 @@ export function OrderCardAppAdapter({
             await retainDevicePortResponse(offlineScope,true,{port:'order.u2',portVersion:1,objectId:card.id,serverReadAt:result.data.serverReadAt,sourceLoginScope:result.data.cacheLoginScope,response:result.data.nextActionRule,data:deviceOrderCardData(result.data)},readFence);
           }else console.error('[OFFLINE_ORDER_U2_SOURCE_INCOMPLETE]');
         }
-        const [masterResult, paymentResult, catalogResult] = await Promise.all([
+        const [masterResult, paymentResult, catalogResult, workshopResult] = await Promise.all([
           invokeOrderCardLoadStep(
             "ORDER_CARD_EXTRA_WORK_ACTION_FAILED",
             getExtraWorkMasterDataAction,
@@ -485,6 +501,7 @@ export function OrderCardAppAdapter({
             getActiveCatalogAction,
             onLateRead,
           ),
+          getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id), station: card.station }),
         ]);
         if(!active())return null;
         if (sync?.showingDevice && paymentResult.code === "UNAVAILABLE") return null;
@@ -501,10 +518,12 @@ export function OrderCardAppAdapter({
           return null;
         }
         const next = {
+          pickup: result.data.pickupAppointment?.code==="OK"?result.data.pickupAppointment.appointment:undefined,
           card,
           master: masterResult.code === "OK" ? masterResult.data : null,
           payment: paymentResult.code === "OK" ? paymentResult.data : null,
           catalog: catalogResult.code === "OK" ? catalogResult.services : [],
+          workshop: workshopResult.code === "OK" ? workshopResult.data : null,
         };
         if (sync) sync.showingDevice = false;
         setSnapshot(next);
@@ -847,7 +866,9 @@ export function OrderCardAppAdapter({
       })();
     };
     try {
-      await openOrderPdfWindow(target, "Laufzettel", () => generateOrderLabel(orderId));
+      const position = snapshot.card.items.find(item => item.id === initialItemId);
+      await openOrderPdfWindow(target, "Laufzettel", () =>
+        position ? generateOrderLabel(orderId, position.id) : generateOrderLabel(orderId));
       target.addEventListener("afterprint", onAfterPrint, { once: true });
       target.print();
     } catch (error) {
@@ -863,7 +884,7 @@ export function OrderCardAppAdapter({
         message: `Laufzettel nicht erzeugt · Erneut. Fehlercode: ${error instanceof Error ? error.message : "LABEL_PRINT_FAILED"}.`,
       });
     }
-  }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
+  }, [fail, load, orderId, initialItemId, snapshot, success, requestId, submit, forgetRequest]);
   const onPrintDeliveryNote = useCallback(async () => {
     if (deliveryNoteInFlight.current) return;
 
@@ -1531,16 +1552,105 @@ export function OrderCardAppAdapter({
   ]);
   const close =
     onClose ?? (fallbackHref ? () => router.replace(fallbackHref) : storeClose);
+  const readRecord=useCallback<OrderRecordRead>(async()=>{
+    const result=await leseVorgangsakteAction({typ:'auftrag',id:orderId});
+    if(result.code!=='OK')return {code:'ERROR'};
+    return {code:'OK',data:{
+      heading:result.kopf.titel,
+      subtitle:result.kopf.untertitel,
+      number:result.kopf.nummer,
+      summary:result.kopf.satz,
+      references:result.unterlagen.map(reference=>({
+        id:reference.id,kind:reference.art,title:reference.titel,detail:reference.zusatz,
+        target:{type:reference.ziel.typ,id:reference.ziel.id},
+      })),
+      history:result.verlauf.map(entry=>({id:entry.id,at:entry.zeit,actor:entry.akteur,text:entry.text,reason:entry.grund})),
+      missingSources:result.quellenFehlen.map(source=>ORDER_CARD_TEMPLATE_COPY.recordSourceMissing(source)),
+    }};
+  },[orderId]);
+  const bookTemplateWorkTime=useCallback<OrderWorkTimeBook>(async minutes=>{
+    if(!snapshot)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.workTimeError};
+    const result=await bookWorkTimeAction({
+      auftragId:orderId,itemId:null,station:snapshot.card.station,minuten:minutes,
+      tag:berlinCalendarDay(),korrigiertId:null,grund:null,clientEventId:crypto.randomUUID(),
+    });
+    if(result.code!=="OK")return {ok:false,message:result.message??ORDER_CARD_TEMPLATE_COPY.workTimeError};
+    await load(true);
+    return {ok:true};
+  },[load,orderId,snapshot]);
+  const saveTemplateExtraWork=useCallback<OrderExtraWorkSave>(async input=>{
+    if(!snapshot)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.extraWorkError};
+    const item=snapshot.card.items.find(candidate=>candidate.id===input.itemId);
+    const line=item?.extraWork.find(candidate=>candidate.catalogPositionId===input.catalogPositionId);
+    if(!item)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.extraWorkError};
+    const result=await changeOrderItemExtraWorkAction({
+      lineId:line?.lineId??crypto.randomUUID(),orderId,itemId:item.id,catalogPositionId:input.catalogPositionId,
+      minutes:input.minutes,active:true,expectedLineVersion:line?.lineVersion??0,
+      expectedOrderVersion:snapshot.card.version,clientEventId:crypto.randomUUID(),
+    });
+    if(result.code!=="OK")return {ok:false,message:result.message};
+    await load(true);
+    return {ok:true};
+  },[load,orderId,snapshot]);
+  const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
+    const lines=snapshot.card.items.flatMap(item=>item.extraWork);
+    const amounts=lines.map(line=>line.amountCents);
+    const totalCents=amounts.every((amount):amount is number=>amount!==null)?amounts.reduce((sum,amount)=>sum+amount,0):null;
+    const quote=snapshot.card.commercialQuote;
+    const plannedByPosition=quote?.positions.map(position=>position.plannedMinutes);
+    const plannedMinutes=plannedByPosition?.length&&plannedByPosition.every((minutes):minutes is number=>minutes!==null&&minutes!==undefined)
+      ? plannedByPosition.reduce((sum,minutes)=>sum+minutes,0)
+      : quote?.plannedHours!=null&&Number.isFinite(Number(quote.plannedHours))?Math.round(Number(quote.plannedHours)*60):null;
+    const basis=quote?.totalNetCents??null,limits=snapshot.workshop?.grenzen;
+    return {
+      identity:{customerName:snapshot.card.customerName,orderNumber:snapshot.card.orderNumber,title:snapshot.card.title},
+      imageCount:state.kind==='data'?state.card.evidence.length:0,
+      workTime:snapshot.workshop?.arbeitszeit&&snapshot.workshop.zeitwahl?{
+        todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes,
+        stepMinutes:snapshot.workshop.zeitwahl.rasterMinuten,quickMinutes:snapshot.workshop.zeitwahl.schnellwahlMinuten,
+        maxMinutes:snapshot.workshop.zeitwahl.maximalMinuten,
+      }:null,
+      extraWork:{totalCents,hourlyRateCents:snapshot.master?.currentRate?.hourlyRateCents??null,stepMinutes:limits?.schrittMinuten??null,
+        maxMinutes:limits?.maxMinutenJeTaetigkeit??null,
+        marginCents:basis!==null&&limits?Math.floor(basis*limits.spielraumBasispunkte/10_000):null,
+        stopCents:basis!==null&&limits?Math.floor(basis*limits.stoppBasispunkte/10_000):null,
+        items:snapshot.card.items.map(item=>({id:item.id,name:item.name,lines:item.extraWork.map(line=>({lineId:line.lineId,catalogPositionId:line.catalogPositionId,minutes:line.minutes,lineVersion:line.lineVersion,amountCents:line.amountCents}))})),
+        catalog:snapshot.master?.catalog.filter(position=>position.active).map(position=>({id:position.id,name:position.name,standardMinutes:position.standardMinutes}))??[],
+      },
+      quote:quote?{id:quote.quoteId,number:quote.quoteNumber,totalNetCents:quote.totalNetCents}:null,
+    };
+  })():null;
   return <>
     <OrderCardView
       standVom={savedRead?.serverReadAt}
       deviceInvoiceId={mayReadPrices ? state.device?.invoiceId : undefined}
       initialPhotosOpen={initialFocus==='photos'}
+      initialItemId={initialItemId}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
       photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
+      pickupPanel={snapshot?.card.id===orderId && snapshot.card.freeze && snapshot.card.station==='fertig' &&
+        snapshot.card.handoverMode==='pickup' && snapshot.pickup!==undefined && hasArea('auftraege') && !showingDevice
+        ? <PickupAppointmentForm key={orderId+':'+(snapshot.pickup?.eventId??'new')} current={snapshot.pickup} save={async values=>{
+          const previousEventId=snapshot.pickup?.eventId??null;
+          const expectedVersion=snapshot.card.version;
+          const key=['pickup',expectedVersion,previousEventId,values.date,values.startsAt,values.channel].join('/');
+          const {clientEventId}=requestId(key,expectedVersion);
+          const result=await submit(()=>setOrderPickupAppointmentAction({orderId,expectedVersion,previousEventId,clientEventId,...values}),{requestKeys:[key]});
+          if(!result)return;
+          if(result.code!=='OK'){await fail(result,{requestKey:key});return;}
+          const fresh=await load(true);
+          if(fresh?.pickup?.eventId===result.receipt.eventId){
+            forgetRequest(key,clientEventId);
+            window.dispatchEvent(new Event('kreile-sync-orders'));
+          }else setFeedback({kind:'error',message:PICKUP_APPOINTMENT_COPY.confirmFailed});
+        }}/> : null}
       complaintsPanel={state.kind==='data'&&!showingDevice?<ComplaintPanel filter={{orderId:state.card.id}} read={getComplaints}/>:null}
       state={state}
       actions={actions}
+      templateTools={templateTools}
+      readRecord={showingDevice?undefined:readRecord}
+      onBookWorkTime={showingDevice?undefined:bookTemplateWorkTime}
+      onSaveExtraWork={showingDevice?undefined:saveTemplateExtraWork}
       attachmentPanel={
         state.kind === "data" && attachmentVisible ? (
           <OrderStationAttachmentPanel
