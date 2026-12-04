@@ -4,7 +4,7 @@ import {readCustomerInvoiceTerms} from '@/modules/customers/server-public';
 import {observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readAusschussBerechnenInTransaction,readLoggingSettings,readWerkstattMehrarbeitInTransaction} from '@/modules/fundament/server-public';
 import {isShipmentGroupInput,type ShipmentGroupInput,type ShipmentGroupResult} from '@/lib/domain/shipmentGroupContract';
-import {leseAusschuss,leseMehrarbeitBuchungenInTransaction,readManualShipmentGroup} from '@/modules/orders/server-public';
+import {leseAusschuss,leseMehrarbeitBuchungenInTransaction,leseTeilmeldungsstaende,readManualShipmentGroup} from '@/modules/orders/server-public';
 import {readInvoiceVat} from "@/modules/accounting/server-public";
 import {recognizeInvoicePdf} from '@/modules/eingang/server-public';
 import {ORDER_SCRAP_COPY} from '@/ui/ordersCopy';
@@ -44,7 +44,7 @@ async function goodsOutComposition(input:RecordGoodsOutInput):Promise<GoodsOutCo
     ...(invoiceInput&&invoicePort?{beforeWrite:async(tx:import('@/lib/server/privilegedDb').PrivilegedTenantTransaction)=>{
       const {readShippingSettingsInTransaction}=await import('@/modules/fundament/server-public');
       const invoice=await invoicePort.createInvoice(invoiceInput,tx,readInvoiceVat,readShippingSettingsInTransaction,recognizeInvoicePdf,readCustomerInvoiceTerms,leseLagerMaterialpositionenInTransaction,{
-        readReports:leseAusschuss,readChargeMode:readAusschussBerechnenInTransaction,
+        readPartReports: leseTeilmeldungsstaende, readReports:leseAusschuss,readChargeMode:readAusschussBerechnenInTransaction,
         readWork:leseMehrarbeitBuchungenInTransaction,readWorkSettings:readWerkstattMehrarbeitInTransaction,
         createFullScrapTask:async(writeTx,actor,orderId)=>{
           await synchronizeFullScrapTask(writeTx,actor,{orderId,vollstaendig:true,titel:ORDER_SCRAP_COPY.task},{

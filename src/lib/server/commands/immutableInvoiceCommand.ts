@@ -773,6 +773,9 @@ type InvoiceMaterialReader = (tx: PrivilegedTenantTransaction, auftragIds: reado
 
 type InvoiceScrapReport = { auftragId: string; itemId: string; menge: string; gesamt: string | null };
 type InvoiceScrapPorts = {
+  readPartReports?: (
+    tx: PrivilegedTenantTransaction, tenantId: string, orderId: string, version: number,
+  ) => Promise<ReadonlyMap<string, { offen: number }>>;
   readReports: (tx: PrivilegedTenantTransaction, tenantId: string, orderIds: readonly string[]) => Promise<readonly InvoiceScrapReport[]>;
   readChargeMode: (tx: PrivilegedTenantTransaction, tenantId: string) => Promise<boolean>;
   readWork?: (tx: PrivilegedTenantTransaction, tenantId: string, orderIds: readonly string[]) => Promise<ReadonlyMap<string, Auftragsmehrarbeit>>;
@@ -828,6 +831,16 @@ function applyInvoiceExtraWork(
     return resulting;
   });
   return {...content, lines, totals: {...invoiceLineTotals(lines), vatRateBasisPoints: null}};
+}
+
+const OPEN_REPORTED_PARTS_MESSAGE = "Für diesen Auftrag sind noch Stücke offen.";
+
+async function hasOpenReportedParts(
+  tx: PrivilegedTenantTransaction, tenantId: string, order: LockedOrder, ports?: InvoiceScrapPorts,
+) {
+  if (!ports?.readPartReports) return false;
+  const states = await ports.readPartReports(tx, tenantId, order.id, order.version);
+  return [...states.values()].some(state => state.offen !== 0);
 }
 
 async function readInvoiceScrap(
@@ -1757,6 +1770,10 @@ export async function createInvoice(input: unknown, existingTransaction?:Privile
         return { code: "VALIDATION_ERROR", message: "Nur ein fertiggestellter Auftrag kann in Rechnung gestellt werden." };
       }
 
+      if (await hasOpenReportedParts(tx, tenantId, order, scrapPorts)) {
+        return { code: "VALIDATION_ERROR", message: OPEN_REPORTED_PARTS_MESSAGE };
+      }
+
       // service_date arrives Berlin-normalised from the read port. The command
       // never derives a calendar day from the database session time zone.
       const sourceRows = await readInvoiceIssueSource(tx,order.id);
@@ -1997,6 +2014,11 @@ export async function createCollectionInvoice(input:unknown,readVat?:InvoiceVatR
   if(locked.length!==1||sources.length!==1||!source||source.customer_id!==customerId||source.version!==input.expectedVersion||canonicalJson(members)!==canonicalJson(initialMembers))return {code:'CONFLICT',message:E_INVOICE_COPY.collectionConflict};
   if(source.status!=='offen'||source.invoice_id!==null)return {code:'VALIDATION_ERROR',message:E_INVOICE_COPY.collectionNotDue};
   if(orders.length!==members.length||orders.some((order,index)=>order.id!==members[index].order_id||order.customer_id!==customerId||order.tenant_id!==tenantId||order.station!=='abgeholt'||order.status!=='abgeholt'||order.payment_mode!=='rechnung'))return {code:'CONFLICT',message:E_INVOICE_COPY.collectionConflict};
+  for (const order of orders) {
+    if (await hasOpenReportedParts(tx, tenantId, order, scrapPorts)) {
+      return { code: 'VALIDATION_ERROR', message: OPEN_REPORTED_PARTS_MESSAGE };
+    }
+  }
   if(!readCustomerTerms)throw Error('INVOICE_CUSTOMER_TERMS_PORT_MISSING');
   let customerTerms:ReturnType<InvoiceCustomerTermsReader>|undefined;
   const getCustomerTerms=()=>customerTerms??=readCustomerTerms(tx,tenantId,customerId);

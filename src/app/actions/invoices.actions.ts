@@ -3,7 +3,7 @@ import {leseLagerMaterialpositionenInTransaction} from '@/modules/lager/server-p
 import {readCustomerInvoiceTerms} from '@/modules/customers/server-public';
 import {observeAction,subjectForAction} from '@/modules/logging/server-public';
 import {readAusschussBerechnenInTransaction,readLoggingSettings,readWerkstattMehrarbeitInTransaction} from '@/modules/fundament/server-public';
-import {leseAusschuss,leseMehrarbeitBuchungenInTransaction} from '@/modules/orders/server-public';
+import {leseAusschuss,leseMehrarbeitBuchungenInTransaction,leseTeilmeldungsstaende} from '@/modules/orders/server-public';
 import {readInvoiceVat} from "@/modules/accounting/server-public";
 import {readCustomerCredit,readCustomerCreditInTransaction} from "@/modules/accounting/server-public";
 import type {CustomerCreditResult,CustomerCreditApplyInput} from "@/modules/accounting/public";
@@ -38,7 +38,7 @@ type ActionAuthorizationResult =
   | { ok: false; result: { code: "UNAUTHENTICATED" | "UNAVAILABLE"; message: string } };
 
 const scrapPorts = {
-  readReports: leseAusschuss, readChargeMode: readAusschussBerechnenInTransaction,
+  readPartReports: leseTeilmeldungsstaende, readReports: leseAusschuss, readChargeMode: readAusschussBerechnenInTransaction,
   readWork: leseMehrarbeitBuchungenInTransaction, readWorkSettings: readWerkstattMehrarbeitInTransaction,
   async createFullScrapTask(tx: Parameters<typeof synchronizeFullScrapTask>[0], auth: AuthorizationSnapshot, orderId: string) {
     await synchronizeFullScrapTask(tx, auth, {orderId, vollstaendig: true, titel: ORDER_SCRAP_COPY.task}, {

@@ -21,7 +21,7 @@ import {
   readWerkstattZeitstationInTransaction,
 } from "@/modules/fundament/server-public";
 import { fertigtermin } from "@/modules/orders/public";
-import { hatArbeitszeitAuftragInTransaction, leseBuendelLaufTeile, leseOffeneLaeufe, mehrarbeitStand, schlageLaeufeVor } from "@/modules/orders/server-public";
+import { hatArbeitszeitAuftragInTransaction, leseBuendelLaufTeile, leseOffeneLaeufe, leseTeilmeldungsstaende, mehrarbeitStand, schlageLaeufeVor } from "@/modules/orders/server-public";
 import { bookLaufZeit, bookWorkTime, leseArbeitszeitZumAuftrag, readWorkMinutes } from "@/modules/werkstatt/server-public";
 import { KALENDER_COPY } from "@/ui/kalenderCopy";
 import { ORDER_BUENDEL_LAUF_COPY, ORDER_CONTENT_COPY, ORDER_SCRAP_COPY, ORDER_TERM_COPY } from "@/ui/ordersCopy";
@@ -34,6 +34,29 @@ if (!DATABASE_URL || DATABASE_URL !== H18_EXPECTED_DATABASE_URL || new URL(DATAB
 }
 
 beforeAll(invoiceCompanySettingsFixture);
+
+test("Die Teilmengenlesung berücksichtigt den vorhandenen Ausschuss und nur wirksame Meldungen derselben Fassung", async () => {
+  const kunde = await customerFixture("Teilmengenstand");
+  const { receipt } = await intakeOrderFixture("TEST Teilmengenstand", kunde, "pickup", 6);
+  const itemId = receipt.items[0].id;
+  const anker = randomUUID();
+  const berichtigt = randomUUID();
+  async function beleg(id: string, eventType: string, version: number, payload: Parameters<typeof sql.json>[0]) {
+    await sql`INSERT INTO public.events
+      (id, tenant_id, order_id, item_id, event_type, description, status, event_schema_version, aggregate_version, payload)
+      VALUES (${id}, ${mandant}, ${receipt.orderId}, ${itemId}, ${eventType}, 'TEST Mengenstand', 'success', 1,
+        ${version}, ${sql.json(payload)})`;
+  }
+  await beleg(randomUUID(), "ORDER_ITEM_SCRAP_REPORTED_V1", 2, { menge: 1, gesamt_stueck: 6 });
+  await beleg(anker, "ORDER_ITEM_QUANTITY_REPORTED_V1", 3,
+    { gesamtStueckzahl: 6, meldung: { gut: 2, nacharbeit: 1, ausschuss: 0, rueckgabe: 0 } });
+  await beleg(berichtigt, "ORDER_ITEM_QUANTITY_REVERSED_V1", 4, { reversesEventId: anker });
+  const leseFassung = (version: number) => withPrivilegedTenantTransaction({ tenantId: mandant }, async tx =>
+    (await leseTeilmeldungsstaende(tx, mandant, receipt.orderId, version)).get(itemId));
+  expect(await leseFassung(2)).toBeUndefined();
+  expect(await leseFassung(3)).toMatchObject({ offen: 3, abgeschlossen: { gut: 2, ausschuss: 1, rueckgabe: 0 } });
+  expect(await leseFassung(4)).toMatchObject({ offen: 5, abgeschlossen: { gut: 0, ausschuss: 1, rueckgabe: 0 } });
+});
 
 test('Werkstatt-Puls stuft Versand am Fertigtermin ein und lässt die Lieferzusage stehen', async () => {
   const { readDelayedWorkOrdersAction } = await import('@/app/actions/orders.actions');

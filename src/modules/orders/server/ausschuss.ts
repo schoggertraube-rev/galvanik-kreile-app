@@ -38,7 +38,7 @@ type AusschussPorts = {
 };
 
 export async function leseAusschuss(
-  tx: PrivilegedTenantTransaction, tenantId: string, auftragIds: readonly string[],
+  tx: PrivilegedTenantTransaction, tenantId: string, auftragIds: readonly string[], bisVersion?: number,
 ) {
   if (!auftragIds.length) return [];
   const ids = sql.join(auftragIds.map(id => sql`${id}::text`), sql`, `);
@@ -51,6 +51,7 @@ export async function leseAusschuss(
       to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "erfasstAm"
     FROM public.events WHERE tenant_id = ${tenantId} AND order_id IN (${ids})
       AND event_type = ${MELDUNG} AND status = 'success'
+      AND (${bisVersion ?? null}::integer IS NULL OR aggregate_version <= ${bisVersion ?? null}::integer)
     ORDER BY order_id, item_id, aggregate_version DESC, id DESC
   `);
 }

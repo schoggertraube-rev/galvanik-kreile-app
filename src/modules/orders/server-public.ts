@@ -1,4 +1,5 @@
 import "server-only";
+export { leseTeilmeldungsstaende } from "./server/teilmeldungen";
 
 export { nacharbeitAnlegen } from "./server/reworkOrderCommand";
 
