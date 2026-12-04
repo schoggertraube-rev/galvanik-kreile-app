@@ -11,7 +11,6 @@ import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePermissions } from "@/lib/auth/PermissionsContext";
 import { useOverlayStore } from "@/lib/overlayStore";
 import type { CustomerListItem, CustomersViewState } from "@/modules/customers/public";
-import type {QuoteReadback} from '@/modules/quotes/public';
 import {listOpenQuotesAction} from '@/app/actions/quotes.actions';
 import {CUSTOMER_TEMPLATE_COPY} from '@/ui/customersCopy';
 import {QUOTE_LIST_TEMPLATE_COPY} from '@/ui/quotesCopy';
@@ -22,6 +21,8 @@ function matchesFilter(customer: CustomerListItem, query: string) {
   return foldedIncludes([customer.customerNumber, customer.name, customer.type, customer.city ?? "",customer.contactPerson??'',customer.email??'',...(customer.hints?.map(hint=>hint.text)??[])].join(" "),query);
 }
 
+const readOpenQuotes = () => listOpenQuotesAction();
+type QuoteReadback = Extract<Awaited<ReturnType<typeof readOpenQuotes>>, { code: "OK" }>["quotes"][number];
 type QuoteTemplateState='sent'|'accepted'|'promised'|'other';
 function quoteTemplateState(quote:QuoteReadback):QuoteTemplateState{
   if(quote.lifecycle?.stage==='zugesagt')return 'accepted';
@@ -53,7 +54,7 @@ export function CustomersAppAdapter() {
 
   useEffect(()=>{
     let active=true;
-    void listOpenQuotesAction().then(result=>{
+    void readOpenQuotes().then(result=>{
       if(!active)return;
       setQuotes(result.code==='OK'?{kind:'data',rows:result.quotes}:{kind:'error',rows:[]});
     }).catch(()=>{if(active)setQuotes({kind:'error',rows:[]});});

@@ -81,6 +81,18 @@ try {
     page.setDefaultTimeout(20_000);
   });
   const spec = name => page.locator(`[data-spec-id="${name}"]`);
+  const captureNarrow = async (view, ready) => {
+    const desktop = page.viewportSize();
+    try {
+      for (const size of [{ width: 375, height: 812 }, { width: 768, height: 1024 }]) {
+        await page.setViewportSize(size);
+        await expect(ready).toBeVisible();
+        await page.screenshot({ path: path.join(artifacts, `${view}-${size.width}.png`), animations: "disabled" });
+      }
+    } finally {
+      await page.setViewportSize(desktop);
+    }
+  };
   const orderCard = () => page.getByRole("dialog", { name: `Auftragskarte ${order.order_number}`, exact: true });
   const openOriginal = () => orderCard().getByRole("region", { name: "Fotos und Dokumente", exact: true })
     .getByRole("listitem").filter({ hasText: fileName })
@@ -148,6 +160,7 @@ try {
     await spec("eingang.erfassen-text").fill(note);
     await expect(spec("eingang.erfassen-text")).toHaveValue(note);
     await page.screenshot({ path: path.join(artifacts, "01-eingang-vor-buchung.png") });
+    await captureNarrow("01-eingang-vor-buchung", spec("eingang.buchen"));
   });
   await step("Wareneingang buchen", "Genau ein neuer Auftrag für den TEST-Kunden", async () => {
     await page.getByRole("button", { name: "Wareneingang buchen", exact: true }).click();
@@ -191,6 +204,7 @@ try {
     await galvanikOrder.click();
     await expect(orderCard()).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "02-werkstatt-nach-neuladen.png") });
+    await captureNarrow("02-werkstatt-nach-neuladen", orderCard());
   });
   await step("Eingangsoriginal am selben Auftrag finden", "Fotos & Dokumente zeigt die gebuchte Datei mit Schaltfläche Öffnen", async () => {
     await expect(openOriginal()).toBeEnabled();
