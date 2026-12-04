@@ -73,7 +73,7 @@ BEGIN
     (andere_datei, '3', 5, 5, 'lieferschein', NULL::uuid, 'lager_belege_original_fkey'),
     (datei, '2', 5, 5, 'lieferschein', NULL, 'lager_belege_original_fkey'),
     (datei, '1', 5, 5, 'lieferantenrechnung', NULL, 'lager_belege_rechnungsart_check'),
-    (datei, '1', 5, 5, 'lieferschein', rechnung, 'lager_belege_rechnungsart_check'),
+    (datei, '1', 5, 5, 'lieferschein', rechnung, 'lager_belege_check'),
     (zweite_datei, '2', 3, 4, 'lieferantenrechnung', rechnung, 'lager_belege_rechnung_fkey'),
     (datei, '1', 3, 4, 'lieferantenrechnung', ganze_rechnung, 'lager_belege_rechnung_fkey'),
     (datei, '1', 3, 5, 'lieferantenrechnung', rechnung, 'lager_belege_rechnung_fkey'),
