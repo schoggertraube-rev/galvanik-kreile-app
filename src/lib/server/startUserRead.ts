@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appUsers } from "@/db/schema";
-import { canUsePinLogin } from "@/lib/auth/authorizationContract";
+import { canUsePinLogin, isAppRole } from "@/lib/auth/authorizationContract";
 import type { StartUserDto } from "@/lib/auth/userDtos";
 import { createPinLoginHandle } from "@/lib/server/pinLoginHandle";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
@@ -35,9 +35,13 @@ export async function readActiveStartUsers(): Promise<
     const staff: StartUserDto[] = [];
     let skipped = 0;
     for (const row of rows) {
+      if (row.maintenance) continue;
+      if (!canUsePinLogin(row.role)) {
+        if (!isAppRole(row.role)) skipped++;
+        continue;
+      }
       const name = row.fullName.trim();
-      if (row.role === "developer" || row.maintenance) continue;
-      if (!name || !row.hasPin || !canUsePinLogin(row.role)) {
+      if (!name || !row.hasPin) {
         skipped++;
         continue;
       }
