@@ -30,6 +30,7 @@ const dueDate = new Date(Date.now() + 42 * 86_400_000).toISOString().slice(0, 10
 const sql = postgres(db, { max: 1, connect_timeout: 5 });
 const checks = [];
 let browser, context, page, order, current;
+const fileTransfer = { uiCodes: [], storageHttp: [] };
 
 async function step(action, expected, run) {
   current = { action, expected };
@@ -84,9 +85,11 @@ try {
   const captureNarrow = async (view, ready) => {
     const desktop = page.viewportSize();
     try {
-      for (const size of [{ width: 375, height: 812 }, { width: 768, height: 1024 }]) {
+      for (const size of [{ width: 375, height: 812 }, { width: 768, height: 600 }]) {
         await page.setViewportSize(size);
         await expect(ready).toBeVisible();
+        await ready.scrollIntoViewIfNeeded();
+        await expect(ready).toBeInViewport();
         await page.screenshot({ path: path.join(artifacts, `${view}-${size.width}.png`), animations: "disabled" });
       }
     } finally {
@@ -148,7 +151,27 @@ try {
     await spec("eingang.terminstatus").getByRole("button", { name: "bestätigt", exact: true }).click();
     await spec("eingang.geprueft").check();
   });
+  await step("Notiz erfassen", "Notiz im vorhandenen Buchungsformular lesbar", async () => {
+    await spec("eingang.erfassen-text").fill(note);
+    await expect(spec("eingang.erfassen-text")).toHaveValue(note);
+  });
   await step("Bilddatei auswählen und übernehmen", "Unveränderte Bilddatei als bestätigtes Original im Buchungsformular", async () => {
+    page.on("response", response => {
+      const url = new URL(response.url());
+      if (url.origin === storage && url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
+        fileTransfer.storageHttp.push(response.status());
+      }
+    });
+    await page.evaluate(() => {
+      // Retain only the machine codes seen in alerts while the file action runs.
+      globalThis.bf006IntakeCodes = new Set();
+      new MutationObserver(() => {
+        for (const alert of document.querySelectorAll('[role="alert"]')) {
+          for (const code of alert.textContent.match(/\bINTAKE_[A-Z0-9_]+\b/g) ?? [])
+            globalThis.bf006IntakeCodes.add(code);
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
     await spec("eingang.datei").click();
     const chooser = page.waitForEvent("filechooser");
     await spec("rein.datei").click();
@@ -156,8 +179,7 @@ try {
     await spec("rein.als-dokument").or(spec("rein.uebernehmen")).click();
     await expect(spec("eingang.dokument").getByRole("button", { name: `${fileName} · Original öffnen` })).toBeVisible();
   });
-  await step("Notiz erfassen und Eingang sichern", "Notiz und Original vor dem Buchen sichtbar", async () => {
-    await spec("eingang.erfassen-text").fill(note);
+  await step("Eingang vor der Buchung prüfen", "Notiz und Original vor dem Buchen sichtbar", async () => {
     await expect(spec("eingang.erfassen-text")).toHaveValue(note);
     await page.screenshot({ path: path.join(artifacts, "01-eingang-vor-buchung.png") });
     await captureNarrow("01-eingang-vor-buchung", spec("eingang.buchen"));
@@ -227,7 +249,20 @@ try {
   const actual = error.name === "TimeoutError" || error.matcherResult
     ? "Erwarteter Browser- oder Datenbankzustand wurde nicht erreicht."
     : "Aktion oder technische Prüfung fehlgeschlagen.";
-  const failure = { result: "FAIL", firstFailure: current, actual, orderId: order?.id ?? null, checks };
+  if (page && current?.action === "Bilddatei auswählen und übernehmen") {
+    fileTransfer.uiCodes = await page.evaluate(() => [...(globalThis.bf006IntakeCodes ?? [])]).catch(() => []);
+    const [state] = await sql`
+      SELECT count(*)::int AS prepared,
+        count(*) FILTER (WHERE EXISTS (
+          SELECT 1 FROM public.intake_event event WHERE event.tenant_id = file.tenant_id
+            AND event.item_id = file.item_id AND event.art = 'original_gespeichert' AND event.befehl_id = file.id
+        ))::int AS secured
+      FROM public.intake_file file
+      WHERE file.tenant_id = ${tenant} AND file.dateiname = ${fileName} AND file.aufgenommen_von = ${actorId}::uuid
+    `.catch(() => []);
+    fileTransfer.state = state ?? null;
+  }
+  const failure = { result: "FAIL", firstFailure: current, actual, orderId: order?.id ?? null, fileTransfer, checks };
   await writeFile(path.join(artifacts, "beleg.json"), JSON.stringify(failure, null, 2) + "\n");
   console.error(`BF006_EINGANG_WERKSTATT=FAIL | ${current?.action} | Soll: ${current?.expected} | Ist: ${actual}`);
   if (context) await context.tracing.stop({ path: rawTrace });
