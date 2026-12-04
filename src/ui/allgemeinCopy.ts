@@ -110,6 +110,7 @@ export const SURFACE_ASSIGNMENT_COPY={
 /** PL20.11 L1: operating limits in the existing company settings. */
 export const DIALOG_LOAD_COPY={unavailable:'Der Dialog hat sich nicht geladen – lade die Seite neu.',mailUnavailable:'Die Mailansicht hat sich nicht geladen – lade die Seite neu.',reload:'Neu laden'} as const;
 export const ORDER_SCANNER_COPY={
+ customerNumber:(value:string)=>`Kundennummer: ${value}`,
  title:'Durchlaufpapier scannen',description:'Halte den QR-Code vom Durchlaufpapier in den Rahmen. Die Position öffnet sich von selbst.',close:'Schließen',cameraLabel:'Kamerabild',
  loading:'Kamera wird vorbereitet …',denied:'Kamera nicht freigegeben · Code unten eingeben.',unavailable:'QR-Erkennung ist hier nicht verfügbar · Code unten eingeben.',
  field:'Auftragsnummer oder QR-Link',reading:'Wird gelesen …',open:'Öffnen',invalid:'Der QR-Code enthält keinen Auftrag.',numberMissing:'Auftragsnummer fehlt.',

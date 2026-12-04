@@ -23,6 +23,7 @@ const renderLabel = (intakeDate: string | null, dueDate: string | null) => rende
     data={{
       orderNumber: "A-2026-0001",
       customerName: "Kunde",
+      customerNumber: "K-2026-0042",
       partSummary: "2 Stück",
       intakeDate,
       dueDate,
@@ -51,6 +52,7 @@ describe("W2C-B2M5U label date truth", () => {
     expect(screen.getByText("Anzahl Teile")).toBeInTheDocument();
     expect(screen.getByText("KREILE:A-2026-0001")).toBeInTheDocument();
     expect(screen.getByText("06.08.2026")).toBeInTheDocument();
+    expect(screen.getByText("Kundennummer: K-2026-0042")).toBeInTheDocument();
     expect(screen.getByText("12.08.2026")).toBeInTheDocument();
   });
 });

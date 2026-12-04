@@ -1,4 +1,5 @@
 import "server-only";
+import { ORDER_SCANNER_COPY } from "@/ui/allgemeinCopy";
 
 import { Document, Image as PdfImage, Page, StyleSheet, Text, View, type DocumentProps } from "@react-pdf/renderer";
 import type { ReactElement } from "react";
@@ -59,6 +60,7 @@ const styles = StyleSheet.create({
 export type OrderLabelData = {
   orderNumber: string;
   customerName: string | null;
+  customerNumber: string | null;
   partSummary: string | null;
   dueDate: string | null;
   intakeDate: string | null;
@@ -89,6 +91,7 @@ export function OrderLabelDocument({ data }: { data: OrderLabelData }) {
         <View style={styles.qrColumn}>
           <PdfImage src={data.qrCodeDataUrl} style={styles.qr} />
           <Text style={styles.qrCaption}>{`KREILE:${labelText(data.orderNumber)}`}</Text>
+          <Text style={styles.qrCaption}>{ORDER_SCANNER_COPY.customerNumber(labelText(data.customerNumber))}</Text>
         </View>
         <View style={styles.details}>
           <View style={styles.field}>

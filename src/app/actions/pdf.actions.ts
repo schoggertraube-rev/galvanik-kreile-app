@@ -62,6 +62,7 @@ type OrderLabelRow = {
   id: string;
   order_number: string;
   customer_name: string;
+  customer_number: string | null;
   due_date: string | null;
   intake_date: string | null;
   positions: unknown;
@@ -77,7 +78,7 @@ function singleOrderId(orderIds: string | string[]): string {
   return values[0];
 }
 
-function labelPositions(value: unknown) {
+function labelPositions(value: unknown, selectedId?:string) {
   let positions = value;
   if (typeof positions === "string") {
     try {
@@ -97,7 +98,7 @@ function labelPositions(value: unknown) {
     const quantity = Number(String(position.quantity ?? "").replace(",", "."));
     const unit = normaliseOrderPositionUnit(position.unit);
     if (!Number.isFinite(quantity) || quantity <= 0 || !unit) throw new Error("LABEL_POSITION_INVALID");
-    totals.set(unit, (totals.get(unit) ?? 0) + quantity);
+    if (selectedId===undefined || position.id===selectedId) totals.set(unit, (totals.get(unit) ?? 0) + quantity);
   }
   const summary = [...totals.entries()]
     .map(([unit, quantity]) => `${Number.isInteger(quantity) ? quantity : quantity.toLocaleString("de-DE", { maximumFractionDigits: 3 })} ${orderPositionUnitLabel(unit)}`)
@@ -139,6 +140,7 @@ export async function generateOrderLabel(orderIds: string | string[], positionId
         orders.id::text,
         orders.order_number,
         customer.name AS customer_name,
+        customer.customer_number,
         orders.due_date::date::text AS due_date,
         orders.intake_date::date::text AS intake_date,
         COALESCE(
@@ -157,12 +159,12 @@ export async function generateOrderLabel(orderIds: string | string[], positionId
        AND item.order_id = orders.id
       WHERE orders.tenant_id = ${authorization.data.tenantId}
         AND orders.id = ${orderId}
-      GROUP BY orders.id, customer.name
+      GROUP BY orders.id, customer.name, customer.customer_number
       LIMIT 2
     `));
     if (rows.length !== 1) throw new Error("LABEL_NOT_FOUND");
     const row = rows[0];
-    const positions = labelPositions(row.positions);
+    const positions = labelPositions(row.positions,positionId);
     if (positionId !== undefined && !positions.ids.has(positionId)) throw new Error("LABEL_POSITION_INVALID");
     const qrCodeDataUrl = await QRCode.toDataURL(await orderLabelTarget(row, positionId ?? positions.onlyId), {
       errorCorrectionLevel: "M",
@@ -172,6 +174,7 @@ export async function generateOrderLabel(orderIds: string | string[], positionId
     const pdf = await renderToBuffer(createOrderLabelPdfDocument({
       orderNumber: row.order_number,
       customerName: row.customer_name,
+      customerNumber: row.customer_number,
       partSummary: positions.summary,
       dueDate: row.due_date,
       intakeDate: row.intake_date,

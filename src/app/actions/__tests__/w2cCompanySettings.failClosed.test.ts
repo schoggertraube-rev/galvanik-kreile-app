@@ -230,6 +230,7 @@ describe("W2C company settings read containment", () => {
       id: "order-1",
       order_number: "A-2026-0001",
       customer_name: "Kreile Kunde",
+      customer_number: "TEST-K-0042",
       due_date: "2026-11-08",
       intake_date: "2026-11-06",
       positions: [{ quantity: "2", unit: "stueck" }],
@@ -243,6 +244,7 @@ describe("W2C company settings read containment", () => {
     expect(mockQrToDataUrl).toHaveBeenCalledWith("KREILE:A-2026-0001", expect.objectContaining({ margin: 0 }));
     expect(mockCreateOrderLabelPdfDocument).toHaveBeenCalledWith(expect.objectContaining({
       orderNumber: "A-2026-0001",
+      customerNumber: "TEST-K-0042",
       partSummary: "2 Stück",
     }));
     expect(mockRenderToBuffer).toHaveBeenCalledTimes(1);
@@ -255,8 +257,9 @@ describe("W2C company settings read containment", () => {
     mockExecute.mockResolvedValue([row]);
     await generateOrderLabel(row.id);
     expect(mockQrToDataUrl).toHaveBeenLastCalledWith("https://test.example/orders/order-1?pos=item-1", expect.anything());
-    mockExecute.mockResolvedValue([{ ...row, positions: [item, { ...item, id: "item-2" }] }]);
+    mockExecute.mockResolvedValue([{ ...row, positions: [item, { ...item, id: "item-2", quantity: "3" }] }]);
     await generateOrderLabel(row.id, "item-2");
+    expect(mockCreateOrderLabelPdfDocument).toHaveBeenLastCalledWith(expect.objectContaining({partSummary:"3 Stück"}));
     expect(mockQrToDataUrl).toHaveBeenLastCalledWith("https://test.example/orders/order-1?pos=item-2", expect.anything());
     await generateOrderLabel(row.id);
     expect(mockQrToDataUrl).toHaveBeenLastCalledWith("KREILE:A-2026-0001", expect.anything());
