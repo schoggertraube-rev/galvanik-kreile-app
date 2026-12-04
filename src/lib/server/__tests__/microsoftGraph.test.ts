@@ -99,6 +99,17 @@ describe("Microsoft Graph port", () => {
     });
   });
 
+  it("blocks outgoing mail when the TEST branch supplies an empty mailbox", async () => {
+    const fetchPort = vi.fn();
+    const result = await sendMicrosoftGraphMail(
+      { to: "test@example.invalid", subject: "TEST", body: "TEST" },
+      { ...env, MS_GRAPH_MAILBOX: "" },
+      fetchPort,
+    );
+    expect(result.code).toBe("IN_KLAERUNG");
+    expect(fetchPort).not.toHaveBeenCalled();
+  });
+
   it("reads only validated inbox messages as text", async () => {
     const fetchPort = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "a".repeat(30) }), { status: 200 }))
