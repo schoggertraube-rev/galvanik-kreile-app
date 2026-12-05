@@ -4,9 +4,18 @@ import {isPendingWorkshopOriginal} from '@/lib/offline/pendingStore';
 const LIMIT=64*1024;
 const headers={'cache-control':'no-store',vary:'Cookie, Origin, Sec-Fetch-Site'};
 const failure=(code:string,status:number)=>Response.json({code},{status,headers});
+function transportOrigin(request:Request):string{
+ const url=new URL(request.url);
+ // Next serializes loopback IPs as localhost. Preserve the exact browser host
+ // only for the equivalent loopback address on the same transport port.
+ const host=request.headers.get('host');
+ const port=url.port?':'+url.port:'';
+ if(url.hostname==='localhost'&&(host==='127.0.0.1'+port||host==='[::1]'+port))url.host=host;
+ return url.origin;
+}
 /** PL13Nov13:29: transport only, never another writer or actor. */
 export async function POST(request:Request){
- if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')!=='same-origin')return failure('FORBIDDEN',403);
+ if(request.headers.get('origin')!==transportOrigin(request)||request.headers.get('sec-fetch-site')!=='same-origin')return failure('FORBIDDEN',403);
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return failure('VALIDATION_ERROR',400);
  const length=request.headers.get('content-length');if(length!==null&&Number(length)>LIMIT)return failure('PAYLOAD_TOO_LARGE',413);
  let text='';

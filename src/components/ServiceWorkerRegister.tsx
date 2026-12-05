@@ -13,12 +13,29 @@ const warmings=new Map<string,Promise<boolean>>();
 export function ServiceWorkerRegister() {
   const pathname=usePathname();
   useEffect(()=>{
-    const root=document.documentElement,scope=root.dataset.offlineScope,login=root.dataset.offlineLoginScope;
-    if(root.dataset.authStatus!=='authenticated'||root.getAttribute('data-offline-24h')!=='enabled'||!scope||!login)return;
-    const url=new URL(window.location.href),key=scope+':'+login+':'+url.href;
-    if(warmings.has(key))return;
-    const pending=warmScopedPrivateResponse(scope,login,url);warmings.set(key,pending);
-    void pending.finally(()=>{if(warmings.get(key)===pending)warmings.delete(key);});
+    let disposed=false;
+    function warm(standChanged=false){
+      if(disposed)return;
+      const root=document.documentElement,scope=root.dataset.offlineScope,login=root.dataset.offlineLoginScope;
+      if(root.dataset.authStatus!=='authenticated'||root.getAttribute('data-offline-24h')!=='enabled'||!scope||!login)return;
+      const url=new URL(window.location.href),key=scope+':'+login+':'+url.href;
+      const running=warmings.get(key);
+      if(running){
+        // The completed stand advances the cache generation. An earlier
+        // request may still be writing for the previous generation.
+        if(standChanged)void running.then(()=>warm(true));
+        return;
+      }
+      const pending=warmScopedPrivateResponse(scope,login,url);warmings.set(key,pending);
+      void pending.finally(()=>{if(warmings.get(key)===pending)warmings.delete(key);});
+    }
+    const refreshPrivatePage=()=>warm(true);
+    window.addEventListener('kreile-device-stand-changed',refreshPrivatePage);
+    warm();
+    return ()=>{
+      disposed=true;
+      window.removeEventListener('kreile-device-stand-changed',refreshPrivatePage);
+    };
   },[pathname]);
   useEffect(() => {
     void clearUnmarkedPrivateCaches().catch(()=>reportProtocolClientError('OFFLINE_START_CACHE_DELETE_FAILED'));
