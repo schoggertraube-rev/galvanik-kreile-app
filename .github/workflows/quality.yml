@@ -325,7 +325,8 @@ jobs:
 
   fresh-supabase-replay:
     name: Fresh Supabase replay
-    runs-on: ubuntu-latest
+    # Playwright 1.60 requires a supported runner for Chromium installation.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
 
     steps:
@@ -692,6 +693,107 @@ jobs:
             node scripts/quality/s38b-takt-preview.mjs
           fi
 
+      - name: BF-006 Browsernachweis Eingang bis Werkstatt (Draft-PR 474)
+        id: bf006-intake-workshop-browser
+        if: steps.migrations.outputs.required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.number == 474 && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          BF006_BROWSER_ARTIFACTS: ${{ runner.temp }}/bf006-browser-evidence
+          BF006_BROWSER_RAW_TRACE: ${{ runner.temp }}/bf006-browser-raw.zip
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/playwright install --with-deps chromium
+          status=0
+          node e2e/bf006-eingang-werkstatt.mjs || status=$?
+          if [ -f "$BF006_BROWSER_RAW_TRACE" ]; then
+            python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          # Publish the Playwright action timeline only. The raw ZIP can
+          # contain PINs, cookies and signed download URLs.
+          allowed = {
+              "context-options": ("version", "origin", "browserName", "channel", "platform", "wallTime", "monotonicTime", "contextId"),
+              "before": ("callId", "startTime", "apiName", "class", "method", "parentId", "pageId"),
+              "after": ("callId", "endTime"),
+          }
+          raw = Path(os.environ["BF006_BROWSER_RAW_TRACE"])
+          output = Path(os.environ["BF006_BROWSER_ARTIFACTS"]) / "trace.zip"
+          try:
+              with ZipFile(raw) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
+                  for name in source.namelist():
+                      if not name.endswith(".trace"):
+                          continue
+                      events = []
+                      for line in source.read(name).splitlines():
+                          event = json.loads(line)
+                          kind = event.get("type")
+                          if kind in allowed:
+                              safe = {"type": kind, **{key: event[key] for key in allowed[kind] if key in event}}
+                              if kind == "context-options":
+                                  safe["options"] = {"viewport": {"width": 1440, "height": 1000}, "deviceScaleFactor": 1}
+                              if kind == "after" and event.get("error"):
+                                  safe["error"] = {"name": "Error", "message": "Schritt fehlgeschlagen. Siehe beleg.json."}
+                              events.append(json.dumps(safe))
+                      target.writestr(name, "\n".join(events) + "\n")
+          finally:
+              raw.unlink(missing_ok=True)
+          PY
+          fi
+          exit "$status"
+
+      - name: BF-006 Browserbelege verschlüsseln
+        id: bf006-encrypt-browser-evidence
+        if: always() && steps.bf006-intake-workshop-browser.outcome != 'skipped' && steps.bf006-intake-workshop-browser.outcome != ''
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/bf006-browser-evidence/beleg.json"
+          # Public recipient certificate. Its private key stays outside Git and CI.
+          cat > "$RUNNER_TEMP/bf006-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEHzCCAoegAwIBAgIUFK1qt4ZGkWp63vFZZvBZ2alc8hEwDQYJKoZIhvcNAQEL
+          BQAwHzEdMBsGA1UEAwwUS3JlaWxlIEJGLTAwNiBQUiA0NzQwHhcNMjYxMjAzMTk0
+          MTA3WhcNMjYxMjE3MTk0MTA3WjAfMR0wGwYDVQQDDBRLcmVpbGUgQkYtMDA2IFBS
+          IDQ3NDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALbfL/K3qklkn+7S
+          M74RXCakmoYBIjqPLMV01x5WTELgnzFlBidNfWoWFJiyh0EaOdgnCNbgfnMqTBB/
+          652j/vt9A0yu12Uo+lRGp2RNJBBJr/yp1SRMwy0BAZ+OAvGeyG4cyFoI1S0k1zdJ
+          XQMVjNwbw75+u2W6zNvMlswC+uVWrn0OFmLk8hn06Gjg8SB8KEiLEtJbPNrsNPiz
+          kMkX2pFWR2eBgw2ZLHTSeZOvJxEjQs8MMPQJepmxwcQzwa58iquzR1fbBotK4MiL
+          eXQLDT2xBPXvr6j1jYrW5yvtnhK+HTx7aNvlWas3GdAaQSkBfrkS+SJeaT19ygf2
+          /ysK0Ag1EPL5d3sa3siqzUJE1qf14cmPP82X3HHRy/yqRNTy/CmQLCRjcdtEF4wz
+          U8pmPnwTBVMVrw9rz0KKbV72LHxtFuzzviqp408op8zHILZVqU9B0J3+c84Gzn9W
+          D+DUmoLKR8GZdUapFgeetbc/YzVc15DgDKrftubAhQ4cqj/X2QIDAQABo1MwUTAd
+          BgNVHQ4EFgQUZ8Vq4fUvWeIapIvLm0ktPq0Y30EwHwYDVR0jBBgwFoAUZ8Vq4fUv
+          WeIapIvLm0ktPq0Y30EwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+          AYEAHxRjeC/xojUXKh3BZQxM69v4zM4M0ZSz+jBEU4bLV329TlBo/CW2t5PZfCL4
+          gcD9uxjrarlT2F0GEWraw6+iakY1We0mI4HZQUXBuFyZTL+FdhDy0en6ONSsz9S6
+          nHFdeQEpDlo3oJMtnit/zdAgqyCwIqzfPnMItCKWZd45IEDlGmsDxfNss6CoPJOY
+          CI9O7fovooF+uz032hMOGRGH+sw4BSVAzlY7D41kZk+dl06UYjkGFca/P2aIMc5d
+          wh9ZdyfaAKGSoXP2zr/1EWERp0FD57Rlm9WOED//IOU1wrnw6/sG/K5RfwSDLYSu
+          f3lqi1sfugnpCnLUdZi0Wi0FDeKqQVxJdcioZa3xPugJvR9eydODTGb3jAYdfULk
+          VuJxyoOPp+RVqQx/d6ZHuLHuuHqYRcmAoyZKWOpOv3JJTFi3uzR20ExU/B5V180T
+          nXdqpJHHaGVOMky3QvdPI1k/3Pw1/Cx+v3Q60/WC/ViViUTveVsc5GejmItrk5+n
+          Bg84
+          -----END CERTIFICATE-----
+          PEM
+          tar -C "$RUNNER_TEMP/bf006-browser-evidence" -czf - . |
+            openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+              -out "$RUNNER_TEMP/bf006-browser-evidence.cms" "$RUNNER_TEMP/bf006-recipient.pem"
+
+      - name: BF-006 Browserbelege sichern
+        if: always() && steps.bf006-encrypt-browser-evidence.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf006-eingang-werkstatt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bf006-browser-evidence.cms
+          if-no-files-found: error
+          retention-days: 3
+
       - name: BF-006 stop app
         if: (always()) && steps.migrations.outputs.required == 'true'
         run: |
@@ -1002,6 +1104,10 @@ jobs:
       - name: Stop isolated local Supabase
         if: (always()) && (steps.migrations.outputs.required == 'true' || steps.migrations.outputs.phone_viewport == 'true' || steps.migrations.outputs.order_intake_replay == 'true')
         run: ./node_modules/.bin/supabase stop --no-backup
+
+      - name: Ergebnis des BF-006-Browsernachweises
+        if: always() && (steps.bf006-intake-workshop-browser.outcome == 'failure' || steps.bf006-encrypt-browser-evidence.outcome == 'failure')
+        run: exit 1
 
   invoice-hybrid-validation:
     name: S54o EN16931 CII and PDF-A individual rules

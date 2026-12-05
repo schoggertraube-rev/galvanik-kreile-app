@@ -3,7 +3,7 @@
 import { readBetriebsruheInTransaction } from "@/modules/fundament/server-public";
 import { berlinCalendarDay } from "@/lib/domain/workingDays";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
@@ -188,6 +188,65 @@ afterAll(async () => {
 });
 
 describe("H18 settings Server Actions against the real replay database", () => {
+  it("checks calendar rights, tenant readback and stale writes without calling Outlook", async () => {
+    const fixture = await createFixture("calendar");
+    const { readDayCalendarSettingsAction, saveDayCalendarSettingsAction } = await import("@/app/actions/settings.actions");
+    const { readTodayOutlookAction } = await import("@/app/actions/today.actions");
+    const disabled = { calendarId: null, showTitles: false };
+    await expect(withSession(fixture, () => readDayCalendarSettingsAction())).resolves.toMatchObject({ code: "FORBIDDEN" });
+    await expect(withSession(fixture, () => saveDayCalendarSettingsAction(disabled, disabled))).resolves.toMatchObject({ code: "FORBIDDEN" });
+    await sql`
+      INSERT INTO public.app_user_rights (tenant_id, user_id, bereich, granted_by)
+      SELECT ${KREILE_TENANT_SLUG}, ${fixture.actorId}::uuid, area, ${fixture.actorId}::uuid
+      FROM unnest(ARRAY['einstellungen', 'mails']::text[]) area
+      ON CONFLICT (tenant_id, user_id, bereich) DO NOTHING
+    `;
+    await withReminderCalendar(async () => {
+      const before = await withSession(fixture, () => readDayCalendarSettingsAction());
+      expect(before.code).toBe("OK");
+      if (before.code !== "OK") throw Error("H18_CALENDAR_SOURCE_MISSING");
+      const configured = { calendarId: `synthetic-${fixture.actorId}`, showTitles: true };
+      try {
+        await expect(withSession(fixture, () => saveDayCalendarSettingsAction(before.source, configured))).resolves.toEqual({ code: "OK" });
+        await expect(withSession(fixture, () => readDayCalendarSettingsAction())).resolves.toEqual({ code: "OK", source: configured });
+        await expect(withSession(fixture, () => saveDayCalendarSettingsAction(before.source, disabled))).resolves.toEqual({ code: "CONFLICT" });
+        await expect(withSession(fixture, () => saveDayCalendarSettingsAction(configured, disabled))).resolves.toEqual({ code: "OK" });
+        await expect(withSession(fixture, () => readTodayOutlookAction("today"))).resolves.toEqual({ code: "UNCONFIGURED" });
+      } finally {
+        await sql`UPDATE public.company_settings
+          SET today_calendar_id = ${before.source.calendarId}, today_calendar_titles = ${before.source.showTitles}
+          WHERE tenant_id = ${KREILE_TENANT_SLUG}`;
+      }
+    });
+  }, 60_000);
+
+  it("accepts a unique code for a synthetic tenant user", async () => {
+    const fixture = await createFixture("code-only-login");
+    const { loginWithCode } = await import("@/app/actions/auth.actions");
+    const activeUsers = await sql<{ pin_hash: string }[]>`
+      SELECT pin_hash FROM public.app_users WHERE tenant_id = ${KREILE_TENANT_SLUG}
+        AND active AND pin_hash IS NOT NULL`;
+    let code: string | undefined;
+    for (let attempt = 0; attempt < 8 && code === undefined; attempt++) {
+      const candidate = String(randomInt(1000, 10000));
+      const matches = await Promise.all(activeUsers.map(({ pin_hash }) =>
+        pin_hash.startsWith("$2") ? bcrypt.compare(candidate, pin_hash) : candidate === pin_hash));
+      if (!matches.some(Boolean)) code = candidate;
+    }
+    if (!code) throw Error("H18_UNUSED_TEST_PIN_REQUIRED");
+    const testPin = code;
+    const pinHash = await bcrypt.hash(code, 4);
+    await sql`UPDATE public.app_users SET pin_hash = ${pinHash}
+      WHERE tenant_id = ${KREILE_TENANT_SLUG} AND id = ${fixture.actorId}::uuid`;
+    try {
+      await expect(withRequest("", () => loginWithCode("bad"))).resolves.toMatchObject({ ok: false });
+      await expect(withRequest("", () => loginWithCode(testPin))).resolves.toMatchObject({ ok: true, role: "meister" });
+    } finally {
+      await sql`UPDATE public.app_users SET active = false
+        WHERE tenant_id = ${KREILE_TENANT_SLUG} AND id = ${fixture.actorId}::uuid`;
+    }
+  }, 30_000);
+
   it("H18.1 invokes changeOwnPinAction and persists own_pin_changed without revoking the current session", async () => {
     const fixture = await createFixture("own-pin");
     const { changeOwnPinAction, setManagedUserAreaAction } = await import("@/app/actions/settings.actions");
@@ -307,6 +366,10 @@ describe("H18 settings Server Actions against the real replay database", () => {
     }));
     expect(created.code).toBe("OK");
     if (created.code !== "OK") throw new Error(`H18_CREATE_LOGIN_FAILED:${created.code}:${created.message}`);
+    onTestFinished(async () => {
+      await sql`UPDATE public.app_users SET active = false WHERE tenant_id = ${KREILE_TENANT_SLUG}
+        AND id = ${created.user.id}::uuid AND active`;
+    });
     const [row] = await sql<{
       full_name: string;
       role: string;
@@ -366,10 +429,6 @@ describe("H18 settings Server Actions against the real replay database", () => {
       SELECT updated_at FROM public.app_users WHERE id = ${fixture.targetId}::uuid
     `;
     expect(before).toBeDefined();
-    onTestFinished(async () => {
-      await sql`UPDATE public.app_users SET active = false WHERE tenant_id = ${KREILE_TENANT_SLUG}
-        AND id = ${created.user.id}::uuid AND active`;
-    });
 
     const { saveManagedUserAction } = await import("@/app/actions/settings.actions");
     await expect(withSession(fixture, () => saveManagedUserAction({

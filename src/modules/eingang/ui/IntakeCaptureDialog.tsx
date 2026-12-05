@@ -5,23 +5,30 @@ import {OFFLINE_TAKEOVER_COPY} from '@/ui/situationCatalog';
 import {PackageOnsiteEditor} from "./PackageOnsiteEditor";
 import {PACKAGE_ONSITE_COPY} from "@/ui/situationCatalog";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Dialog, Textfeld, Hinweis, Icon } from "@/ui/kr";
 import type { GlobalCreatePorts } from "../GlobalCreateFlow";
-import {recognizeNoteConcerns,type EingangVorschlag,type EingangVorschlagOption,type IntakeCapture} from "../captureContract";
+import {recognizeNoteConcerns,type EingangVorschlag,type EingangVorschlagOption,type IntakeCapture,type IntakeNoteReading} from "../captureContract";
 import {EINGANG_VORSCHLAG_COPY,INTAKE_CAPTURE_VIEW_COPY} from '@/ui/eingangCopy';
 import { retainPendingOriginal, readPendingOriginals, acknowledgePendingOriginal } from "../pendingOriginals";
 import { findRecognizedCustomers } from "../customerRecognition";
 import { uploadIntakeOriginal } from "../intakeOriginalUpload";
+import { Mic } from "lucide-react";
 import QRCode from "qrcode";
 import Image from "next/image";
 import { getIntakeDeviceId, type IntakeDeviceRequest } from "../deviceContract";
-import {intakeStartTitle,CAPTURE_COPY,type IntakeQuoteCandidate} from '@/ui/situationCatalog';
+import {CAPTURE_COPY,type IntakeQuoteCandidate} from '@/ui/situationCatalog';
 import {IntakeSituation} from "./IntakeSituation";
 import styles from './IntakeCaptureDialog.module.css';
 
 type SpeechRecognitionLike={continuous:boolean;interimResults:boolean;lang:string;start:()=>void;stop:()=>void;onend:(()=>void)|null;onerror:(()=>void)|null;onresult:((event:{resultIndex:number;results:{length:number;[index:number]:{[index:number]:{transcript:string}}}})=>void)|null};
 type SpeechRecognitionConstructor=new()=>SpeechRecognitionLike;
+
+type NoteRead =
+  | { status: "reading" }
+  | { status: "failed"; message: string; manual?: boolean }
+  | { status: "ready"; data: IntakeNoteReading; customers: Array<{ id: string; name: string }> };
+const READ_TIMEOUT_MS = 12_000;
 
 type Props = { resumePendingId?:string|null;resumeSourceId?:string|null;startOnsite?:boolean; ports: GlobalCreatePorts; handoverToken?: string | null; mode?:"eingang"|"datei"|"eingangsfoto"|"visitenkarte"; onClose: (message?: string) => void;
   onAdopt?:(capture:IntakeCapture,message:string)=>void; onOrder: (customerId?: string, capture?: IntakeCapture) => void; onCustomer: (capture?: IntakeCapture) => void | string };
@@ -32,6 +39,7 @@ const deviceSnapshot = () => matchMedia(CAMERA_DEVICE_QUERY).matches;
 const serverDeviceSnapshot = () => false;
 export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite,ports,handoverToken,mode,onAdopt,onClose,onOrder,onCustomer }: Props) {
   const {readCaptureNote,searchIntakeCustomers,getCaptureScope,getCapture:readCapture,deviceRequest,saveCaptureNote,discardCapture,readCaptureProposal,runCaptureProposal}=ports;
+  const findNoteCustomers = useEffectEvent((value: string) => findRecognizedCustomers(value, searchIntakeCustomers));
   const getCapture=useMemo(()=>readCapture?async(id:string)=>readCapture(id,undefined,{packageExpectation:false}):undefined,[readCapture]);
   const [onsite,setOnsite]=useState(startOnsite??Boolean(resumeSourceId));
   const [itemId, setItemId] = useState(() => crypto.randomUUID());
@@ -45,7 +53,8 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const packageAssignKeys=useRef(new Map<string,string>());
   const concerns = useMemo(() => recognizeNoteConcerns(text), [text]);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const [customers, setCustomers] = useState<Array<{ id: string; name: string }>>([]);
+  const [noteRead, setNoteRead] = useState<NoteRead | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const [createContext, setCreateContext] = useState<{ customerId: string; label: string } | null>(null);
@@ -54,7 +63,6 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const [contextAttempt, setContextAttempt] = useState(0);
   const getCreateContext = ports.getCreateContext;
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const openedAt = useRef(new Date().toISOString());
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -72,12 +80,14 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const discardKey=useRef(crypto.randomUUID());
   const proposalKeys=useRef(new Map<string,string>());
   const [proposal,setProposal]=useState<{key:string;value:EingangVorschlag}|null>(null);
+  const [proposalFailure,setProposalFailure] = useState<{ key: string; message: string } | null>(null);
+  const [proposalAttempt,setProposalAttempt] = useState(0);
   const localInput = useRef(false);
   const earlyNote = useRef<{ text: string; stand: string; dismissed: string[] } | null>(null);
   const photoRequestId = photoRequest?.id;
   const blockedReceiver = receiving && photoRequest === null;
   const cameraAvailable = useSyncExternalStore(subscribeDevice, deviceSnapshot, serverDeviceSnapshot);
-  const [cameraRequested, setCameraRequested] = useState(true);
+  const [cameraRequested, setCameraRequested] = useState(Boolean(mode || handoverToken));
   const photoInFlight = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -96,13 +106,19 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const expectationId=capture?.id,expectationVersion=capture?.version,expectationKind=capture?.recognition?.kind,hasExpectation=Boolean(capture?.packageContext);
   const proposalKey=expectationId&&expectationVersion!==undefined?`${expectationId}:${expectationVersion}`:null;
   useEffect(()=>{
-    if(mode||receiving||!expectationId||!proposalKey||!readCaptureProposal)return;
-    let active=true;
-    void readCaptureProposal(expectationId).then(result=>{
-      if(active&&result.code==='OK')setProposal({key:proposalKey,value:result.vorschlag});
-    }).catch(cause=>console.error('[INTAKE_PROPOSAL_READ_FAILED]',cause));
-    return()=>{active=false;};
-  },[mode,receiving,expectationId,proposalKey,readCaptureProposal]);
+    if (mode || receiving || !expectationId || !proposalKey || !readCaptureProposal) return;
+    let active = true;
+    const unavailable = () => setProposalFailure({key:proposalKey, message:INTAKE_CAPTURE_VIEW_COPY.proposalUnavailable});
+    const deadline = setTimeout(() => { active = false; unavailable(); }, READ_TIMEOUT_MS);
+    void readCaptureProposal(expectationId).then(result => {
+      if (!active) return;
+      if (result.code === "OK") {
+        setProposal({key:proposalKey, value:result.vorschlag});
+        setProposalFailure(null);
+      } else setProposalFailure({key:proposalKey, message:result.message});
+    }).catch(() => { if (active) unavailable(); }).finally(() => clearTimeout(deadline));
+    return () => { active = false; clearTimeout(deadline); };
+  }, [mode, receiving, expectationId, proposalKey, readCaptureProposal, proposalAttempt]);
   useEffect(()=>{
     if(!expectationId||expectationVersion===undefined||expectationKind!=='ware'||!readCapture)return;
     const key=expectationId+':'+expectationVersion;
@@ -288,22 +304,37 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   useEffect(() => {
     if (!text.trim()) return;
     let current = true;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
-      setReading(true);
-      if (!readCaptureNote) { setReading(false); setError("Lesen ist nicht verbunden. Code: INTAKE_NOTE_READ_PORT_UNAVAILABLE."); return; }
-      void Promise.all([readCaptureNote(text), findRecognizedCustomers(text, searchIntakeCustomers)])
-        .then(([result, matched]) => {
+      if (!readCaptureNote) {
+        setNoteRead({ status: "failed", message: INTAKE_CAPTURE_VIEW_COPY.readerMissing, manual: true });
+        return;
+      }
+      setNoteRead({ status: "reading" });
+      const unavailable = () => setNoteRead({ status: "failed", message: INTAKE_CAPTURE_VIEW_COPY.readerUnavailable });
+      deadline = setTimeout(() => { current = false; unavailable(); }, READ_TIMEOUT_MS);
+      void (async () => {
+        try {
+          const result = await readCaptureNote(text);
           if (!current) return;
-          if (result.code !== "OK") { setError(result.message); return; }
-          if (matched.code !== "OK") { setError(matched.message); return; }
-          setCustomers(matched.customers.map(customer => ({ id: customer.id, name: customer.companyName ?? customer.name })));
-        }).catch(cause => {
-          console.error("[INTAKE_NOTE_LIVE_READ_FAILED]", { name: cause instanceof Error ? cause.name : "UnknownError" });
-          if (current) setError("Lesen fehlgeschlagen · der Text bleibt erhalten. Code: INTAKE_NOTE_LIVE_READ_FAILED.");
-        }).finally(() => { if (current) setReading(false); });
+          clearTimeout(deadline);
+          if (result.code !== "OK") { setNoteRead({ status: "failed", message: result.message }); return; }
+          setNoteRead({ status: "ready", data: result.data, customers: [] });
+          // Namensvorschläge ergänzen das Leseergebnis, sobald die Kundensuche antwortet.
+          void findNoteCustomers(text).then(matched => {
+            if (!current) return;
+            if (matched.code !== "OK") { setError(matched.message); return; }
+            setNoteRead({ status: "ready", data: result.data, customers: matched.customers.map(customer => ({ id: customer.id, name: customer.companyName ?? customer.name })) });
+          }).catch(() => { if (current) setError(INTAKE_CAPTURE_VIEW_COPY.customerSearchUnavailable); });
+        } catch {
+          if (current) unavailable();
+        } finally {
+          clearTimeout(deadline);
+        }
+      })();
     }, 400);
-    return () => { current = false; clearTimeout(timer); };
-  }, [text, searchIntakeCustomers, readCaptureNote]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(deadline); };
+  }, [text, readAttempt, readCaptureNote]);
 
   const saveNote = useCallback(async (): Promise<IntakeCapture | null> => {
     if (!text.trim()) return capture;
@@ -464,7 +495,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     localInput.current = true;
     setSituationRequested(false);
     setText(value); textstand.current = crypto.randomUUID(); setDismissed([]); setError(null);
-    setCustomers([]);
+    setNoteRead(null);
     const stand = textstand.current;
     earlyNote.current = { text:value,stand,dismissed:[] };
     if (!scope) { setError("Lokale Sicherung wird vorbereitet · Text bleibt erhalten."); return; }
@@ -556,7 +587,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const showSituation=Boolean(!mode&&!receiving&&capture&&hasCapturedContent&&!showCamera&&!hidePreviousResult&&
     (choice?.haupt||capture.files.some(file=>file.secured===true)||
       situationRequested&&Boolean(capture.recognition?.text.trim())&&!["notiz","unklar"].includes(capture.recognition?.kind??"unklar")));
-  const readSituation=async()=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);try{const saved=await saveNote();if(saved){setSituationRequested(true);setHidePreviousResult(false);}}catch(cause){console.error("[INTAKE_NOTE_SAVE_FAILED]",cause);setError("Speichern fehlgeschlagen · Text bleibt erhalten. Code: INTAKE_NOTE_SAVE_FAILED.");}finally{inFlight.current=false;setBusy(false);}};
+  const readSituation=async()=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);try{const saved=await saveNote();if(saved){setCameraRequested(false);setSituationRequested(true);setHidePreviousResult(false);}}catch(cause){console.error("[INTAKE_NOTE_SAVE_FAILED]",cause);setError("Speichern fehlgeschlagen · Text bleibt erhalten. Code: INTAKE_NOTE_SAVE_FAILED.");}finally{inFlight.current=false;setBusy(false);}};
   const canPrepareQuote = ports.canCreateQuote && capture?.openConcerns?.includes("kv_anfrage")
     && Boolean(capture.recognition?.text.trim()) && (capture.recognition?.text.length ?? 0) <= 6000;
   const resultMain = capture && hasCapturedContent && !mode && !receiving && !busy && !showCamera && !hidePreviousResult ? recognizedKind === "anfrage" ?
@@ -584,14 +615,15 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     if (capture && !busy) onAdopt?.(capture, mode === "eingangsfoto" ? "Eingangsfoto übernommen" : failedFile ? "Als Dokument übernommen · ohne Vorschläge" : "Übernommen · erkannt markiert");
   };
   const photoAction=()=>{if(showCamera)takePhoto();else if(cameraAvailable)setCameraRequested(true);else if(deviceRequest)void requestPhotos();else input.current?.click();};
+  const resting = !mode && !receiving && !hasContent && !cameraRequested && !contextError && !createContext && !error && !liveError;
   const dictationAvailable=typeof window!=='undefined'&&Boolean((window as typeof window&{SpeechRecognition?:SpeechRecognitionConstructor;webkitSpeechRecognition?:SpeechRecognitionConstructor}).SpeechRecognition??(window as typeof window&{webkitSpeechRecognition?:SpeechRecognitionConstructor}).webkitSpeechRecognition);
-  return <div className={styles.scope}><Dialog titel={INTAKE_CAPTURE_VIEW_COPY.title} unterzeile={modeTitle} kopfSymbol={<span className={styles.brand}>{INTAKE_CAPTURE_VIEW_COPY.brand}</span>}
+  return <div className={styles.scope} data-intake-resting={resting || undefined}><Dialog titel={INTAKE_CAPTURE_VIEW_COPY.title} unterzeile={modeTitle} kopfSymbol={<span className={styles.brand}>{INTAKE_CAPTURE_VIEW_COPY.brand}</span>}
     kopfAktionen={process.env.NODE_ENV!=='production'&&!mode?<span className={styles.environment}>{INTAKE_CAPTURE_VIEW_COPY.environment}</span>:null}
     groesse="breit" dataSpecId="eingang" schliessenText={INTAKE_CAPTURE_VIEW_COPY.close} schliessenSpecId="rein.schliessen" onSchliessen={() => void close()} vorSchliessen={() => { void close(); return false; }}
     fuss={<div className={styles.footer}>
       {!showSituation?<div className={styles.captureActions}>
-        <button type="button" data-spec-id="rein.diktat" aria-pressed={dictating} disabled={!dictationAvailable||busy} onClick={toggleDictation} title={dictationAvailable?INTAKE_CAPTURE_VIEW_COPY.dictateTitle:INTAKE_CAPTURE_VIEW_COPY.dictateUnavailable}><Icon name="msg"/><span>{dictating?INTAKE_CAPTURE_VIEW_COPY.dictateStop:INTAKE_CAPTURE_VIEW_COPY.dictate}</span></button>
-        <button type="button" className={styles.photoAction} data-spec-id={showCamera?'rein.ausloesen':'rein.foto'} aria-label={INTAKE_CAPTURE_VIEW_COPY.photoTitle} title={INTAKE_CAPTURE_VIEW_COPY.photoTitle} disabled={busy||blockedReceiver||deviceWorking||showCamera&&!cameraReady} onClick={photoAction}><Icon name="camera"/><span>{busy?INTAKE_CAPTURE_VIEW_COPY.saving:INTAKE_CAPTURE_VIEW_COPY.photo}</span></button>
+        <button type="button" data-spec-id="rein.diktat" aria-pressed={dictating} disabled={!dictationAvailable||busy} onClick={toggleDictation} title={dictationAvailable?INTAKE_CAPTURE_VIEW_COPY.dictateTitle:INTAKE_CAPTURE_VIEW_COPY.dictateUnavailable}><span className={styles.dockKey}><Mic aria-hidden="true"/></span><span>{dictating?INTAKE_CAPTURE_VIEW_COPY.dictateStop:INTAKE_CAPTURE_VIEW_COPY.dictate}</span></button>
+        <button type="button" className={styles.photoAction} data-spec-id={showCamera?'rein.ausloesen':'rein.foto'} aria-label={INTAKE_CAPTURE_VIEW_COPY.photoTitle} title={INTAKE_CAPTURE_VIEW_COPY.photoTitle} disabled={busy||blockedReceiver||deviceWorking||showCamera&&!cameraReady} onClick={photoAction}><span className={styles.dockKey}><Icon name="camera"/></span><span>{busy?INTAKE_CAPTURE_VIEW_COPY.saving:INTAKE_CAPTURE_VIEW_COPY.photo}</span></button>
       </div>:null}
       <div className={styles.secondaryActions}>
       {!showSituation?<>
@@ -611,11 +643,14 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
       if (showCamera && (event.key === " " || event.key === "Enter") && !(event.target as HTMLElement).closest("input,textarea,select,button,a,[contenteditable=true]")) { event.preventDefault(); takePhoto(); }
     }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFiles(event.dataTransfer.files); }}
       onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); chooseFiles(event.clipboardData.files); } }}>
+      {proposalFailure && proposalFailure.key === proposalKey ? <div role="alert" className={styles.readResult}>
+        <p>{proposalFailure.message}</p>
+        <Button text={INTAKE_CAPTURE_VIEW_COPY.reloadProposal} onClick={()=>{setProposalFailure(null);setProposalAttempt(attempt=>attempt+1);}}/>
+      </div> : null}
       {choice?.satz&&!choice.haupt&&!choice.frage?<p>{choice.satz}</p>:null}
       {showSituation&&capture&&recognizedKind==='ware'&&!capture.customerId&&ports.receiveOnsiteQuote&&ports.canCreateQuote&&ports.canCreateCustomer&&capture.packageContext?.status==='OK'&&capture.packageContext.candidates.length===0?<Button text={PACKAGE_ONSITE_COPY.open} onClick={()=>setOnsite(true)} disabled={busy}/>:null}
       {showSituation&&capture?<IntakeSituation readOriginal={ports.readCaptureOriginal} capture={capture} kind={recognizedKind} busy={busy} quotes={quoteCandidates} onCustomerCandidate={id=>void choosePackageCustomer(id)} onQuote={id=>openObject("kvware",id+"#"+capture.id)} primary={resultMain} proposal={proposalAction} onAssign={()=>void assign()} onOriginal={file=>openObject("original",capture.id+"#"+file)} onOrder={order=>openObject("ware",order+"#"+capture.id)} onMore={()=>cameraAvailable?anotherPage():input.current?.click()} onEdit={()=>{setSituationRequested(false);setHidePreviousResult(true);}} onTask={()=>openIntakeTask(capture.id)}/>:null}
       <div className={`${styles.notePane} ev-rein-feld`} hidden={showSituation} style={showSituation?{display:"none"}:undefined}>
-        {!mode&&ports.actorDisplayName?.trim()?<h2>{intakeStartTitle(ports.actorDisplayName)}</h2>:null}
         {contextLoading ? <p role="status">Kontext wird gelesen …</p> : null}
         {createContext ? <div data-spec-id="rein.kontext" className="ev-rein-kontext">
           <strong>für {createContext.label}</strong>
@@ -628,26 +663,61 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         {closeRequested ? <p role="status">Aufnahmen werden gesichert · das Fenster schließt nach der Bestätigung.</p> : null}
         {cameraAvailable && !receiving && pendingRequests.map(request => <Button key={request.id} text={CAPTURE_COPY.acceptDevice} onClick={() => void acceptRequest(request.id)} disabled={deviceWorking} />)}
         {receiving && photoRequest ? <p role="status">{photoRequest.photoCount} an den PC gesendet</p> : null}
-        {cameraRequested && cameraAvailable ? cameraError ? <div data-spec-id={cameraError === "permission" ? "rein.zustand.teilweise" : "rein.zustand.leer"} className="kr-stapel">
-          <Hinweis ton="warn">{cameraError === "permission" ? "Kamera nicht freigegeben · im Browser erlauben oder Datei wählen" : "Keine Kamera gefunden · Datei wählen oder Notiz schreiben"}</Hinweis>
-          <Button text={CAPTURE_COPY.file} onClick={() => input.current?.click()} />
-          <Button text={CAPTURE_COPY.retry} onClick={() => setCameraAttempt(attempt => attempt + 1)} />
-        </div> : <div className="ev-rein-kamera">
-          <div className="ev-sucher"><video ref={node => { video.current = node; if (node && cameraStream.current && node.srcObject !== cameraStream.current) node.srcObject = cameraStream.current; }} aria-label="Rückkamera" tabIndex={0} autoPlay playsInline muted
-            onLoadedData={event => { const node = event.currentTarget; setCameraReady(node.readyState >= 2 && node.videoWidth > 0 && node.videoHeight > 0); }} onEmptied={() => setCameraReady(false)} /></div>
-          {!cameraReady ? <p role="status">Kamera wird vorbereitet …</p> : null}
+        <div className={styles.editor}>
+          <div className={styles.noteBox}>
+            <div className={styles.topline}>
+              <label htmlFor="intake-note">{INTAKE_CAPTURE_VIEW_COPY.note}</label>
+              {text.trim() && noteRead?.status !== "failed" ? <Button data-spec-id="rein.notiz-lesen" text="Lesen" disabled={busy || !scope} onClick={() => void readSituation()}/> : null}
+            </div>
+            <Textfeld id="intake-note" data-spec-id="rein.notiz" aria-label={INTAKE_CAPTURE_VIEW_COPY.noteAria} enterKeyHint="done" rows={3} maxLength={20_000} placeholder={INTAKE_CAPTURE_VIEW_COPY.notePlaceholder} value={text}
+              onChange={event => changeText(event.target.value)} onKeyDown={event => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (text.trim() && scope && !busy && noteRead?.status !== "failed") void readSituation();
+              }}/>
+          </div>
+          {cameraRequested && cameraAvailable ? <div className={styles.camera}>
+            {cameraError ? <div data-spec-id={cameraError === "permission" ? "rein.zustand.teilweise" : "rein.zustand.leer"} className="kr-stapel">
+              <Hinweis ton="warn">{cameraError === "permission" ? "Kamera nicht freigegeben · im Browser erlauben oder Datei wählen" : "Keine Kamera gefunden · Datei wählen oder Notiz schreiben"}</Hinweis>
+              <Button text={CAPTURE_COPY.file} onClick={() => input.current?.click()} />
+              <Button text={CAPTURE_COPY.retry} onClick={() => setCameraAttempt(attempt => attempt + 1)} />
+            </div> : <div className="ev-rein-kamera">
+              <div className="ev-sucher"><video ref={node => { video.current = node; if (node && cameraStream.current && node.srcObject !== cameraStream.current) node.srcObject = cameraStream.current; }} aria-label="Rückkamera" tabIndex={0} autoPlay playsInline muted
+                onLoadedData={event => { const node = event.currentTarget; setCameraReady(node.readyState >= 2 && node.videoWidth > 0 && node.videoHeight > 0); }} onEmptied={() => setCameraReady(false)} /></div>
+              {!cameraReady ? <p role="status">Kamera wird vorbereitet …</p> : null}
+            </div>}
+          </div> : null}
+          {!showCamera && !hasCapturedContent && !pending.length && !text.trim() ? <div className={styles.dropHint} aria-hidden="true">
+            <span className={styles.frameEdge}><i/><i/><i/><i/><span className={styles.lens}/></span>
+            <b className={styles.desktopHint}>{INTAKE_CAPTURE_VIEW_COPY.dropFile}</b>
+            <b className={styles.mobileHint}>{INTAKE_CAPTURE_VIEW_COPY.clipHint}</b>
+          </div> : null}
+          {!mode ? <details className={styles.manual}>
+            <summary>{INTAKE_CAPTURE_VIEW_COPY.manual}</summary>
+            <div>
+              <Button art="leise" icon="inbox" title="Taste A" text={CAPTURE_COPY.order} disabled={contextLoading || Boolean(contextError)} data-spec-id="rein.auftrag-erfassen" onClick={() => onOrder(createContext?.customerId)} />
+              <Button art="leise" icon="user" title="Taste K" text={CAPTURE_COPY.customer} data-spec-id="rein.kunde-anlegen" onClick={() => onCustomer()} />
+            </div>
+          </details> : null}
+          <button type="button" className={styles.attach} data-spec-id="rein.datei" aria-label={INTAKE_CAPTURE_VIEW_COPY.chooseFile} title={INTAKE_CAPTURE_VIEW_COPY.chooseFile} onClick={() => input.current?.click()} disabled={busy || blockedReceiver}><Icon name="clip" /></button>
+        </div>
+        {text.trim() && noteRead?.status === "reading" ? <p role="status">{INTAKE_CAPTURE_VIEW_COPY.reading}</p> : null}
+        {text.trim() && noteRead?.status === "failed" ? <div role="alert" className={styles.readResult}>
+          <p>{noteRead.message}</p>
+          {noteRead.manual ? <Button text={INTAKE_CAPTURE_VIEW_COPY.assignManually} disabled={busy || !scope} onClick={()=>void assign()}/>
+            : <Button text={INTAKE_CAPTURE_VIEW_COPY.readAgain} onClick={()=>{setNoteRead(null);setReadAttempt(attempt=>attempt+1);}}/>}
         </div> : null}
-        <section className={styles.noteBlock}><label htmlFor="intake-note">{INTAKE_CAPTURE_VIEW_COPY.note}</label><Textfeld id="intake-note" data-spec-id="rein.notiz" aria-label={INTAKE_CAPTURE_VIEW_COPY.noteAria} rows={5} maxLength={20_000} placeholder={INTAKE_CAPTURE_VIEW_COPY.notePlaceholder} value={text}
-          onChange={event => changeText(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(text.trim()&&!busy)void readSituation();}}} /></section>
-        {text.trim() ? <Button data-spec-id="rein.notiz-lesen" text={!scope?"Wird vorbereitet …":reading ? "Wird gelesen …" : "Lesen"} disabled={busy||!scope} onClick={()=>void readSituation()} /> : null}
-        {concerns.length || customers.length ? <div aria-label="Erkannt" className="ev-rein-erkannt"><strong>ERKANNT · Vorschläge</strong>
-          {customers.map(customer => <span key={customer.id}>{customer.name} · Vorschlag aus dem Namen</span>)}
-          {concerns.filter(value => !dismissed.includes(value.id)).map(concern => <Button key={concern.id} text={`${concern.label} ×`} onClick={() => dismissConcern(concern.id)} />)}
-        </div> : null}
+        {text.trim() && noteRead?.status === "ready" ? <section aria-label="Erkannt" aria-live="polite" className={styles.readResult}>
+          <strong>{INTAKE_CAPTURE_VIEW_COPY.proposal}</strong>
+          {noteRead.customers.map(customer => <span key={customer.id}>{customer.name} · Vorschlag aus dem Namen</span>)}
+          {noteRead.data.recognition.fields.map((field,index)=><span key={index}>{field.value}</span>)}
+          {noteRead.data.recognition.positions.map((position,index)=><span key={index}>{[position.quantity,position.unit,position.name,position.surfaceRequested].filter(Boolean).join(" ")}</span>)}
+          {noteRead.data.concerns.filter(value => !dismissed.includes(value.id)).map(concern => <Button key={concern.id} text={`${concern.label} ×`} onClick={() => dismissConcern(concern.id)} />)}
+          {!noteRead.customers.length && !noteRead.data.recognition.fields.length && !noteRead.data.recognition.positions.length && !noteRead.data.concerns.some(value=>!dismissed.includes(value.id)) ?
+            <><p>{EINGANG_VORSCHLAG_COPY.vonWem}</p><Button text={INTAKE_CAPTURE_VIEW_COPY.assignManually} disabled={busy || !scope} onClick={()=>void assign()}/></> : null}
+        </section> : null}
       </div>
-      <div className={`${styles.dropzone} ev-rein-rechts`} hidden={showSituation} style={showSituation?{display:"none"}:undefined}>
-        {!showCamera&&!hasCapturedContent&&!pending.length?<div className={styles.dropHint} aria-hidden="true"><span><Icon name="scan"/></span><b>{INTAKE_CAPTURE_VIEW_COPY.dropFile}</b></div>:null}
-        <button type="button" className={styles.attach} data-spec-id="rein.datei" aria-label={INTAKE_CAPTURE_VIEW_COPY.chooseFile} title={INTAKE_CAPTURE_VIEW_COPY.chooseFile} onClick={() => input.current?.click()} disabled={busy || blockedReceiver}><Icon name="clip" /></button>
+      <div className={styles.attachments} hidden={showSituation}>
         {photoRequest && !receiving ? <div data-spec-id="rein.zustand.uebergabe" className="ev-rein-qr">
           <p>QR mit dem Handy scannen oder dort „Fotos für den PC“ antippen · 10 Minuten gültig</p>
           {qrImage ? <Image src={qrImage} width={216} height={216} unoptimized alt="QR-Code für Fotos mit Tablet/Handy" /> : null}
@@ -657,11 +727,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
           <Button data-spec-id="rein.uebergabe-abbrechen" text={CAPTURE_COPY.cancel} onClick={() => void finishPhotos("abgebrochen")} disabled={deviceWorking} />
         </div> : null}
         <input ref={input} type="file" multiple hidden disabled={blockedReceiver||busy} onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} />
-        {!mode ? <section aria-label="Ohne Vorlage" className="ev-rein-ohne"><span>Ohne Vorlage</span>
-          <Button art="leise" icon="inbox" title="Taste A" text={CAPTURE_COPY.order} disabled={contextLoading || Boolean(contextError)} data-spec-id="rein.auftrag-erfassen" onClick={() => onOrder(createContext?.customerId)} />
-          <Button art="leise" icon="user" title="Taste K" text={CAPTURE_COPY.customer} data-spec-id="rein.kunde-anlegen" onClick={() => onCustomer()} />
-        </section> : null}
-        {busy ? <p role="status">{`${progress.done} von ${progress.total} hochgeladen · wird übertragen und geprüft …`}</p> : null}
+        {busy && progress.total > 0 ? <p role="status">{`${progress.done} von ${progress.total} hochgeladen · wird übertragen und geprüft …`}</p> : null}
         {capture&&hasCapturedContent&&!hidePreviousResult ? <div data-spec-id={capture.files.some(file => file.status === "fehler") ? "rein.zustand.fehler" : capture.files.some(file => ["wartet", "laeuft"].includes(file.status)) ? "rein.zustand.laden" : "rein.zustand.erkannt"}>
           <strong>{capture.files.some(file => file.status === "fehler") ? capture.files.every(file => file.secured === true) ? "Nicht lesbar · Original gesichert" : "Original noch nicht gesichert" : capture.files.some(file => ["wartet", "laeuft"].includes(file.status)) ? "Wird gelesen · Original gesichert" : mode === "eingangsfoto" ? "Eingangsfoto gesichert" : (capture.recognition?.source === "hand" ? "Gewählt · " : "Erkannt · ") + kindNames[recognizedKind]}</strong>
           {capture.recognition?.text ? <p className="ev-rein-original">{capture.recognition.text}</p> : null}

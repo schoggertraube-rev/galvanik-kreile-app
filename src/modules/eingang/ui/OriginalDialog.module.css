@@ -19,10 +19,13 @@
 .details summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; }
 .detailBody { display: grid; gap: 12px; padding-bottom: 8px; }
 .detailBody p { margin: 3px 0 8px; }
-.footer { display: flex; width: 100%; gap: 6px; overflow-x: auto; }
-.footer :global(.kr-btn) { min-height: 40px; padding-inline: 11px; }
+.footer { display: flex; flex-wrap: wrap; width: 100%; gap: 6px; }
+.footer :global(.kr-btn) { flex: none; max-width: 100%; min-height: 40px; padding-inline: 11px; white-space: normal; }
 @media (max-width: 699px) {
  .scope :global(dialog[data-spec-id="original"]) { width: calc(100vw - 20px); margin: auto 10px 10px; border-radius: 23px; }
  .page { min-height: 320px; }
+}
+@media (max-height: 550px) {
+ .scope :global(dialog[data-spec-id="original"] > footer) { max-height: 40dvh; overflow-y: auto; }
 }
 @media (prefers-reduced-transparency: reduce) { .scope :global(dialog[data-spec-id="original"]) { background: white; } }

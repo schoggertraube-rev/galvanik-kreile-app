@@ -302,10 +302,26 @@ describe("H18 workshop Server Actions against the real replay database", () => {
     const {
       correctGalvanikToWareneingangAction,
       getLiveOrderCardAction,
+      getOrderWorkshopToolsAction,
       recordOrderLabelPrintAction,
       setOrderItemFinishedAction,
       transitionWareneingangToGalvanikAction,
     } = await import("@/app/actions/orders.actions");
+
+    const tools = await withSession(fixture, () => getOrderWorkshopToolsAction({
+      orderId: order.orderId,
+      itemIds: [itemId],
+      station: "angenommen",
+    }));
+    expect(tools.code).toBe("OK");
+    if (tools.code === "OK") {
+      expect(tools.data).toHaveProperty("arbeitszeit");
+      expect(tools.data).toHaveProperty("grenzen");
+      expect(tools.data).toHaveProperty("zeitwahl");
+      if (tools.data.arbeitszeit) {
+        expect(tools.data.arbeitszeit.zeilen.map(row => row.positionId)).toEqual([itemId]);
+      }
+    }
 
     const payment = await withSession(fixture, () => setPaymentModeAction({
       orderId: order.orderId,
