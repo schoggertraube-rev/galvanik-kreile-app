@@ -114,7 +114,7 @@ async function createFixture(areas:string[]=['eingang', 'auftraege', 'kunden', '
   return { actorId, actorIssuedAt, customerId };
 }
 
-async function createOrder(fixture: Fixture, label: string, paymentMode: "vorkasse" | "rechnung") {
+async function createOrder(fixture: Fixture, label: string, paymentMode: "vorkasse" | "rechnung", itemNames = [`H18 Werkstattteil ${label}`]) {
   const { createOrderIntakeAction } = await import("@/app/actions/eingang.actions");
   const result = await withSession(fixture, () => createOrderIntakeAction({ geprueft: true,
     clientEventId: randomUUID(),
@@ -125,9 +125,9 @@ async function createOrder(fixture: Fixture, label: string, paymentMode: "vorkas
     handoverMode: "pickup",
     paymentMode,
     note: `H18 Werkstatt ${label}`,
-    items: [{
+    items: itemNames.map(name => ({
       catalogServiceId: null,
-      name: `H18 Werkstattteil ${label}`,
+      name,
       quantity: 1,
       material: "Stahl",
       surfaceRequested: "Verchromen",
@@ -135,7 +135,7 @@ async function createOrder(fixture: Fixture, label: string, paymentMode: "vorkas
       unit: null,
       unitPriceCents: null,
       vatRateBasisPoints: null,
-    }],
+    })),
   }));
   if (result.code !== "OK") throw new Error(`H18_WORKSHOP_INTAKE_FAILED:${result.code}:${result.message}`);
   return result.receipt;
@@ -183,6 +183,35 @@ afterAll(async () => {
 });
 
 describe("H18 workshop Server Actions against the real replay database", () => {
+  it("M1 keeps the second TEST position and the Galvanik order stable across reread and retries", async () => {
+    const fixture = await createFixture();
+    const order = await createOrder(fixture, "TEST-M1", "rechnung", ["TEST Winkel", "TEST Zierring"]);
+    const { getLiveOrderCardAction, setOrderItemFinishedAction, transitionWareneingangToGalvanikAction } = await import("@/app/actions/orders.actions");
+    const orderId = order.orderId;
+    const [offen, gewaehlt] = order.items;
+    const moved = await withSession(fixture, () => transitionWareneingangToGalvanikAction({ orderId, expectedVersion: 1, clientEventId: randomUUID() }));
+    if (moved.code !== "OK") throw new Error(moved.code);
+    const read = () => withSession(fixture, () => getLiveOrderCardAction({ orderId }));
+    const expectedCard = (finished: boolean, version: number) => ({ code: "OK", data: { card: {
+      id: orderId, station: "galvanik", version, items: [
+        { id: offen.id, name: "TEST Winkel", finished: false },
+        { id: gewaehlt.id, name: "TEST Zierring", finished },
+      ],
+    } } });
+    expect(await read()).toMatchObject(expectedCard(false, moved.receipt.aggregateVersion));
+    const request = { orderId, itemId: gewaehlt.id, expectedVersion: moved.receipt.aggregateVersion, clientEventId: randomUUID(), finished: true };
+    const send = (input: typeof request) => withSession(fixture, () => setOrderItemFinishedAction(input));
+    const saved = await send(request);
+    if (saved.code !== "OK") throw new Error(saved.code);
+    const version = saved.receipt.aggregateVersion;
+    expect(await read()).toMatchObject(expectedCard(true, version));
+    expect(await send(request)).toMatchObject({ code: "OK", replayed: true, receipt: { eventId: saved.receipt.eventId } });
+    expect(await send({ ...request, expectedVersion: version, clientEventId: randomUUID() })).toMatchObject({ code: "CONFLICT" });
+    expect(await read()).toMatchObject(expectedCard(true, version));
+    expect(await sql`SELECT count(*)::int AS anzahl FROM public.events WHERE tenant_id = ${KREILE_TENANT_SLUG}
+      AND order_id = ${orderId} AND event_type = 'ORDER_ITEM_FINISHED_CHANGED_V1'`).toEqual([{ anzahl: 1 }]);
+  });
+
   it("U5b: bewertet zwei Teilmeldungen getrennt nach und nimmt jede exakt einmal zurück", async () => {
     const { changeOrderContentAction, freezeOrderAction, setOrderItemFinishedAction, transitionWareneingangToGalvanikAction } =
       await import("@/app/actions/orders.actions");

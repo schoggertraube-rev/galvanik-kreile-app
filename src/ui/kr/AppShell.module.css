@@ -2,6 +2,9 @@
   background: var(--surface) url('/design/css-app-background-6c07b6b40cb0.svg') center / cover no-repeat;
   font-family: var(--kr-app-schrift);
 }
+:global(.kr-app[data-geraet="handy"]) > .rahmen:not([data-handybibliothek]) {
+  background:radial-gradient(ellipse at 96% 4%,#e3e8e777,transparent 55%),linear-gradient(148deg,#fdfcf7,#f2f3ef 65%,#e5e9e7);
+}
 .skip { position: absolute; left: -999px; }
 .skip:focus {
   left: 16px; top: 16px; z-index: 99;
@@ -42,6 +45,18 @@
   .tagKopf :global(.kr-suche-ph) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .tagTitel { flex: 1 1 auto; min-inline-size: 0; }
+.rahmen[data-handybibliothek] {
+  height:100dvh; min-height:0; color:#f2f8f0; padding:0; overflow:hidden; isolation:isolate;
+  background:radial-gradient(ellipse at 84% 25%,#3b635a,transparent 56%),linear-gradient(156deg,#122b2c 0%,#193d3b 50%,#102c2c);
+}
+.rahmen[data-handybibliothek]::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--handy-atelier,url('/design/bild-cb9d2615.png')) center/cover; opacity:.085; }
+.rahmen[data-handybibliothek].mitDock > :global(.kr-inhalt) { display:flex; flex-direction:column; min-height:0; padding:0 0 calc(56px + env(safe-area-inset-bottom)); background:transparent; }
+.rahmen[data-handybibliothek] :global([data-testid='werkstatt-v11']),.rahmen[data-handybibliothek] :global([data-testid='werkstatt-held-list']) { display:flex; flex:1; flex-direction:column; min-height:0; gap:0; margin:0; }
+.rahmen[data-handybibliothek] .tagKopf { min-height:46px; height:auto; padding:1px 17px 3px; border:0; background:none; box-shadow:none; }
+.rahmen[data-handybibliothek] .tagTitel,.rahmen[data-handybibliothek] .tagTitel :global(.kr-seite-kopf) { display:flex; flex:1; align-items:center; justify-content:space-between; min-width:0; margin:0; padding:0; }
+.rahmen[data-handybibliothek] .tagTitel :global(.kr-seite-kopf) {flex-direction:row;}
+.rahmen[data-handybibliothek] .tagTitel :global(.kr-seite-kopf) h1 { flex:1; margin:0; width:auto; text-align:start; color:#f2f8f0; font:400 32px/1 Georgia,serif; letter-spacing:-.055em; }
+.rahmen[data-handybibliothek] .tagTitel :global(.kr-seite-werkzeug) { width:auto; margin:0; color:#cddbd5; font:550 12px/1.3 -apple-system,"Segoe UI",sans-serif; }
 .rahmen:has(.tagKopf) { grid-template-rows: auto minmax(0,1fr); }
 .rahmen:has(.tagKopf):has(> [data-spec-id="offline.zeile"]) { grid-template-rows: auto auto minmax(0,1fr); }
 .werkstattAktionen {

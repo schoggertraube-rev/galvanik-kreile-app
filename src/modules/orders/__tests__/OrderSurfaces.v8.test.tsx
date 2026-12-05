@@ -47,6 +47,55 @@ const card: OrderCardModel = {
 };
 
 describe("Orders V1.1 one-surface truth", () => {
+  it("M1: meldet am Handy nur die gewählte TEST-Position und sperrt eine bereits bestätigte Meldung", () => {
+    const breite = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const melden = vi.fn();
+    const auswahl = vi.fn();
+    const teile = ["TEST Winkel", "TEST Ring"].map((name, index) => ({
+      ...card.items[0], id: "TEST-m1-" + index, position: index + 1, name, unit: "Stück", finished: false,
+    }));
+    const testAuftrag = { ...card, station: "galvanik", status: "galvanik", items: teile };
+    const rechte = { ...actions, itemStatus: { visible: true, enabled: true, reason: null }, onToggleItemFinished: melden };
+    const props = { actions: rechte, onClose: vi.fn(), onOpenCustomer: vi.fn(), onSelectItem: auswahl };
+    try {
+      const start = render(<OrderCardView {...props} state={{kind:"data",card:testAuftrag}}/>);
+      fireEvent.click(screen.getByRole("button", {name:"Position auswählen"}));
+      fireEvent.click(screen.getByRole("button", {name:/TEST Ring.*offen/i}));
+      expect(auswahl).toHaveBeenCalledWith(teile[1].id);
+      fireEvent.click(screen.getByRole("button", {name:/fertig melden/i}));
+      expect(melden).toHaveBeenCalledExactlyOnceWith(teile[1].id, true);
+      start.unmount();
+      const bestaetigt = {...testAuftrag,version:testAuftrag.version + 1,items:[teile[0],{...teile[1],finished:true}]};
+      render(<OrderCardView {...props} initialItemId={teile[1].id} state={{kind:"data",card:bestaetigt}}/>);
+      expect(screen.queryByRole("button",{name:/fertig melden/i})).toBeNull();
+      fireEvent.click(screen.getByRole("button",{name:"Offene Position wählen"}));
+      expect(melden).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button",{name:/TEST Winkel.*offen/i}));
+      expect(screen.getByRole("button",{name:/fertig melden/i})).toBeEnabled();
+      expect(screen.getByText("Galvanik")).toBeVisible();
+    } finally { Object.defineProperty(window, "innerWidth", { configurable: true, value: breite }); }
+  });
+  it("zeigt am Handy den KV-Verbrauch mit Entwurf und ersetzt die vorhandene Tätigkeitszeile genau einmal", () => {
+    const breite=window.innerWidth;
+    Object.defineProperty(window,"innerWidth",{configurable:true,value:390});
+    const buchen=vi.fn();
+    try {
+      render(<OrderCardView state={{kind:"data",card:{...card,station:"galvanik"}}} actions={actions}
+        onClose={vi.fn()} onOpenCustomer={vi.fn()} onSelectItem={vi.fn()} onSaveExtraWork={buchen}
+        templateTools={{identity:{customerName:card.customerName,orderNumber:card.orderNumber,title:card.title},imageCount:0,workTime:null,
+          quote:{id:"kv",number:"TEST-KV",totalNetCents:25000},extraWork:{hourlyRateCents:12000,totalCents:2000,marginCents:2500,stopCents:3000,stepMinutes:5,maxMinutes:120,
+            items:[{id:card.items[0].id,name:"TEST Teil",lines:[{lineId:"linie",catalogPositionId:"abdecken",minutes:5,lineVersion:1,amountCents:1000}]}],
+            catalog:[{id:"abdecken",name:"Abdecken",standardMinutes:5}]}}}/>);
+      fireEvent.click(screen.getByRole("button",{name:"Mehrarbeit"}));
+      const blatt=within(screen.getByRole("dialog",{name:"Mehrarbeit"}));
+      expect(blatt.getByText(/20\s*€ gebucht/)).toBeVisible();
+      fireEvent.click(blatt.getByRole("button",{name:/Abdecken/}));
+      expect(blatt.getByText(/30\s*€ mit Entwurf/)).toBeVisible();
+      expect(blatt.getByText("Stoppgrenze erreicht")).toBeVisible();
+      expect(buchen).not.toHaveBeenCalled();
+    } finally {Object.defineProperty(window,"innerWidth",{configurable:true,value:breite});}
+  });
   it("bindet die Ausschussregler an die gespeicherte Position und meldet erst mit Grund", async () => {
     const reportScrap = vi.fn().mockResolvedValue({ ok: true });
     const item = { ...card.items[0], unit: "stueck" };

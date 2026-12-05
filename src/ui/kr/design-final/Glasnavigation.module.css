@@ -266,9 +266,12 @@
   backdrop-filter: var(--gb-dock-filter);
 }
 .navigation[data-layout='dock'][data-kompakt] {
+  --gb-dock-tinte: #253840;
+  --gb-dock-aktiv-glas: linear-gradient(155deg, #55636a, #314147 60%, #29383f);
+  --gb-dock-aktiv-schatten: inset 0 1px 0 #ffffff6e, inset 0 -1px 1px #15242c80, 0 2px 4px #27384038;
   inline-size: min(var(--gb-dock-klein-breite), calc(var(--gb-voll) - var(--gb-dock-klein-aussen)));
   padding: var(--gb-dock-klein-innen);
-  border-radius: var(--gb-dock-klein-radius);
+  border-radius: var(--gb-dock-radius);
 }
 .navigation[data-layout='dock'] .verbund {
   block-size: calc(var(--gb-dock-hoehe) - var(--gb-dock-klein-innen) - var(--gb-dock-klein-innen) - var(--gb-rand-breite) - var(--gb-rand-breite));
@@ -283,7 +286,23 @@
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='1'] { grid-column: 1; }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='2'] { grid-column: 2; }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='3'] { grid-column: 3; }
-.navigation[data-layout='dock'][data-kompakt] .erfassung { grid-column: 4; }
+.navigation[data-layout='dock'][data-kompakt] [data-spec-id='navigation.planung'] { grid-column: 4; }
+.navigation[data-layout='dock'][data-kompakt] .erfassung {
+  grid-column: 3;
+  justify-self: center;
+  inline-size: var(--gb-dock-erfassungsmass);
+  block-size: var(--gb-dock-erfassungsmass);
+  border-radius: 50%;
+  --gb-eingang-glas: radial-gradient(ellipse at 32% 14%, #ffbcbb9c, transparent 45%), linear-gradient(150deg, #dc4c55, #ba2034 58%, #941428);
+  --gb-eingang-rand: #a32136;
+  --gb-eingang-tinte: #fff;
+  --gb-eingang-schatten: inset 0 1px 1px #ffffffe0, inset 0 -2px 2px #70102b66, 0 2px 6px #89213745;
+}
+.navigation[data-layout='dock'][data-kompakt] .verbund > .eintrag > .text { display: none; }
+.navigation[data-layout='dock'][data-kompakt] .verbund:not(:has(> .erfassung)) { display: flex; }
+.navigation[data-layout='dock'][data-kompakt] .verbund > .eintrag { border-radius: var(--gb-dock-radius); }
+.navigation[data-layout='dock'][data-kompakt] .markierung { border-radius: var(--gb-dock-radius); }
+.navigation[data-layout='dock'][data-kompakt] .verbund .vorlagenSymbol { inline-size: 22px; block-size: 22px; }
 .navigation[data-layout='dock'][data-kompakt] [data-dock-spalte='5'] { grid-column: 5; }
 .navigation[data-layout='dock'][data-kompakt] :is(.eintrag, .erfassung) { grid-row: 1; }
 .navigation[data-layout='dock'] .eintrag {
@@ -340,6 +359,33 @@
 
 @media (hover: hover) and (pointer: fine) {
   .eintrag:not([data-nav-active]):hover { background: var(--gb-navigation-hover); }
+}
+.navigation[data-layout='dock'][data-stationen] {
+  inset-inline: max(.45rem,env(safe-area-inset-left)) max(.45rem,env(safe-area-inset-right));
+  bottom: calc(.35rem + env(safe-area-inset-bottom));
+  inline-size: auto; min-block-size: 44px; padding: 0; transform: none;
+  border: 0; background: transparent; box-shadow: none; backdrop-filter: none;
+}
+.navigation[data-layout='dock'][data-stationen] .verbund {
+  display: flex; align-items: center; gap: 5px; block-size: auto;
+}
+.stationsziel { flex: 1; min-inline-size: 0; }
+.navigation[data-layout='dock'][data-stationen] .erfassung > span:not([aria-hidden]),
+.navigation[data-layout='dock'][data-stationen] .verbund > .eintrag > .text {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.navigation[data-layout='dock'][data-stationen] .erfassung > span[aria-hidden] { color: white; }
+.navigation[data-layout='dock'][data-stationen] .erfassung,
+.navigation[data-layout='dock'][data-stationen] .verbund > .eintrag {
+  flex: 0 0 44px; inline-size: 44px; block-size: 44px; min-block-size: 44px;
+}
+.navigation[data-layout='dock'][data-stationen] .erfassung {
+  border-radius: 15px;
+  color:#fff; background-color:var(--ral,#af2b1e); background-image:linear-gradient(155deg,#ffffff59 0%,#ffffff17 23%,transparent 47%,#580b083d 87%,#ffffff18); box-shadow:inset 0 1.5px 0 #ffd2c8,inset 1px 0 1px #fff3,inset 0 -2.5px 1px #681811,0 4px 8px -3px #051d18;
+}
+.navigation[data-layout='dock'][data-stationen] .verbund > .eintrag {
+  background:linear-gradient(155deg,#b3d4c742,#678d8159 42%,#0f332c90); border-radius:50%; color:#eff9f0;
+  box-shadow:inset 0 1px 1px #defff18c,inset 0 -2px 1px #082b27aa,0 4px 7px -4px #031b18;
 }
 @media (prefers-reduced-motion: reduce) {
   .navigation[data-layout='leiste'], .navigation[data-layout='leiste'] .verbund,

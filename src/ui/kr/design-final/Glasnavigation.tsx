@@ -46,6 +46,7 @@ type Leiste = {
 type Dock = {
   art: 'dock';
   kompakt?: boolean;
+  stationswahl?: ReactNode;
   erfassung?: Symbolaktion;
   weitere?: Pick<Symbolaktion, 'icon' | 'text'> & {
     bezeichnung?: string;
@@ -217,9 +218,10 @@ export function Glasnavigation(p: GlasnavigationProps) {
   }
 
   return (
-    <nav className={klasse} data-layout="dock" data-kompakt={p.kompakt || undefined} aria-label={p.label}>
+    <nav className={klasse} data-layout="dock" data-kompakt={p.kompakt || undefined} data-stationen={p.stationswahl ? true : undefined} aria-label={p.label}>
       <div className={styles.verbund} ref={gruppe}>
         {markierung}
+        {p.stationswahl && <div className={styles.stationsziel}>{p.stationswahl}</div>}
         {eintraege.map((eintrag) => <GlasnavigationEintrag key={eintrag.id} eintrag={eintrag} aktiv={aktiv === eintrag.id} deaktiviert={p.deaktiviert} />)}
         {p.erfassung && <Glasknopf knopfform="dock" className={styles.erfassung} ton="erfassung" text={p.erfassung.text}
           data-spec-id="navigation.plus" icon={p.erfassung.icon} onClick={p.erfassung.ausloesen} disabled={p.deaktiviert} />}

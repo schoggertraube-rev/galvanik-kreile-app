@@ -1,0 +1,512 @@
+/* Originalregeln aus 619083f1. Der Geltungsbereich ist die mobile Werkstatt. */
+
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]){--ink:#102e31;--mid:#405e60;--line:#375e6029;--jade:#0d5650;--amber:#87501c;--brick:#a33b2c;--back:#e5eeea;--glass:linear-gradient(157deg,#ffffffed 0%,#f0f9f6c4 42%,#c0d6d0bf 100%);--shine:inset 0 1.5px 0 #fff,inset 1px 0 1px #ffffffa6,inset 0 -2px 1px #48736a55,0 3px 5px -3px #143f3c72;display:grid;place-items:center;isolation:isolate;background:transparent;color:var(--ink);font:500 15px/1.32 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) *{box-sizing:border-box}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(p,h1,h2,h3,dl,dt,dd,figure,ul,li){margin:0;padding:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) [hidden]{display:none!important}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(button,input,select,textarea,summary){font:inherit;color:inherit}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) button{appearance:none;min-height:44px;border:0;background:transparent;padding:0;box-shadow:none;color:inherit;touch-action:manipulation;cursor:pointer;text-align:inherit}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) button:disabled{opacity:.48;cursor:default}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(button,select,input,textarea,summary):focus-visible{outline:3px solid #d17c28;outline-offset:-3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .device{position:relative;width:min(100%,397px);height:clamp(630px,80vw,758px);max-width:100%;padding:8px;background:linear-gradient(102deg,#a4a7a6,#414544 1.2%,#c7c8c6 1.7%,#333637 2.2%,#17191b 50%,#252828 97.8%,#b0b3b0 98.7%,#565b5a 99.4%,#a9adaa);border-radius:49px;box-shadow:inset 0 0 0 1px #494d4b,inset 0 2px 1px #d9dcda,0 7px 18px -10px #05282277}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen{height:100%;width:100%;display:flex;flex-direction:column;overflow:hidden;position:relative;container:mobile / size;isolation:isolate;background:radial-gradient(ellipse at 98% 4%,#c5dcd5aa,transparent 57%),linear-gradient(145deg,#f8f8f2 9%,#e8efea 63%,#d7e5df);border-radius:41px;box-shadow:0 0 0 3px #111514}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .system{position:relative;height:31px;flex:0 0 31px;display:flex;align-items:center;justify-content:space-between;padding:2px 25px 0 27px;font:700 12px/1 -apple-system,"Segoe UI",sans-serif}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .island{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:74px;height:19px;background:#0a0f10;border-radius:15px;box-shadow:inset 0 -1px 1px #3e4445}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .radio{display:flex;align-items:center;gap:3px;font-size:9px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .radio i{width:16px;height:8px;background:currentColor;border-radius:2px;box-shadow:2px 0 0 -1px currentColor}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home{height:32px;min-height:0;flex:0 0 32px;display:grid;place-items:center;touch-action:none;z-index:2}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home i{width:89px;height:4px;border-radius:9px;background:currentColor;opacity:.75}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home.pulling i{transform:translateY(-3px) scaleX(1.13)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quickopen button.home{position:relative;z-index:11}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .view{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"]{color:#f2f8f0;background:radial-gradient(ellipse at 84% 25%,#3b635a,transparent 56%),linear-gradient(156deg,#122b2c 0%,#193d3b 50%,#102c2c)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"]::before{content:"";position:absolute;inset:0;background-image:var(--atelier);background-size:cover;background-position:center;opacity:.085;pointer-events:none;z-index:-1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"] .system,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"] .home{color:#edf4ed}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .nav{display:flex;align-items:center;gap:9px;flex:0 0 auto;min-height:51px;padding:1px 12px 3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .nav h1{font:650 19px/1.1 -apple-system,"Segoe UI",sans-serif;letter-spacing:-.045em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .nav .navcopy{min-width:0;flex:1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .meta,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .eyebrow{display:block;color:var(--mid);font-size:12px;line-height:1.3}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .eyebrow{font-weight:620}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .num{font-variant-numeric:tabular-nums}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .nav .meta{margin-top:2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"] .meta{color:#cddbd5}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libtitle{font:400 31px/.98 Georgia,serif;letter-spacing:-.055em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .ic svg{width:18px;height:18px;flex:0 0 auto}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .ic{display:inline-flex;align-items:center;justify-content:center;line-height:0;vertical-align:middle;pointer-events:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .ic svg{display:block;margin:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .iconbutton,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .glass,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .mainbtn,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .choice{border:0;border-radius:15px;background:var(--glass);box-shadow:var(--shine);backdrop-filter:blur(12px) saturate(1.18);-webkit-backdrop-filter:blur(12px) saturate(1.18);transition:transform .13s,box-shadow .13s}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(.iconbutton,.glass,.mainbtn,.tile,.choice):active:not(:disabled){transform:translateY(1.5px) scale(.985);box-shadow:inset 0 2px 4px #1748434d,0 1px 0 #fff9}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .iconbutton{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:50%}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="library"] .iconbutton,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stations{color:#eff9f0;background:linear-gradient(155deg,#b3d4c742,#678d8159 42%,#0f332c90);box-shadow:inset 0 1px 1px #defff18c,inset 0 -2px 1px #082b27aa,0 4px 7px -4px #031b18}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:8px 16px 12px;scroll-padding-block:11px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body::-webkit-scrollbar,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .gallery::-webkit-scrollbar{display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body.flow{display:flex;flex-direction:column;gap:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .foot{flex:0 0 auto;padding:7px 12px 3px;display:grid;gap:7px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .mainbtn,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .glass{display:flex;justify-content:center;align-items:center;gap:8px;padding:9px 13px;min-height:45px;line-height:1.2;font-weight:650;font-size:15px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .mainbtn{min-height:47px;color:#f6fff6;background:linear-gradient(167deg,#598e7c 0%,#337762 18%,#1a5c50 55%,#0c443c 87%,#296254);box-shadow:inset 0 1.5px 0 #bcf5dfd9,inset 1px 0 2px #d4f6d98a,inset 0 -3px 1px #062c27b0,0 3px 7px -3px #163f36ad}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .mainbtn:disabled{color:#415952;background:linear-gradient(165deg,#eaf0ea,#c5d2c8);box-shadow:inset 0 1px 0 #fff,inset 0 -1px 1px #667d6e72;opacity:1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rack{position:relative;flex:1;min-height:0;isolation:isolate;overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rack:after{content:"";position:absolute;left:3%;right:3%;bottom:1%;height:9%;border-radius:50%;background:#020b0a70;filter:blur(9px);z-index:-1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover{position:absolute;top:50%;left:50%;height:90%;width:67%;max-height:425px;color:var(--ink);border-radius:4px 13px 13px 4px;background:radial-gradient(ellipse at 94% 1%,#ffffffa6,transparent 56%),linear-gradient(130deg,var(--sleeve),#f7f3e8);box-shadow:inset 2px 1px 1px #ffffffcc,inset -2px -2px 2px #51635566,2px 5px 0 -3px #54625ad1,0 13px 16px -10px #000d;transform:translate(-50%,-50%) translateX(var(--offset,0px)) perspective(800px) rotateY(var(--angle,0deg)) scale(var(--size,1));z-index:var(--layer,1);transition:transform .26s ease-out;overflow:hidden;will-change:transform}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rack.drag .cover{transition:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .spine{position:absolute;inset:0 auto 0 0;width:14px;background:linear-gradient(90deg,#abbba1,#718d7f 70%,#acc4af);color:#17392d;writing-mode:vertical-rl;transform:rotate(180deg);display:grid;place-items:center;font:650 10px/1 ui-monospace,monospace;letter-spacing:.08em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .urgent .spine{color:#fff8ed;background:linear-gradient(90deg,#801d1b,#be4434 45%,#fc7961)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .urgent:not(.current){background:linear-gradient(105deg,#bd4434,#e07b65)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sleeve{position:absolute;inset:0 0 0 14px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;padding:13px 13px 11px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capline,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .line{display:flex;align-items:baseline;justify-content:space-between;gap:7px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capline{font:600 11px/1.28 ui-monospace,monospace;flex-wrap:wrap}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverphoto{width:clamp(66px,22cqw,96px);aspect-ratio:1;border-radius:8px;object-fit:contain;background:#18413c;align-self:flex-start}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .covername,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .partname{font:400 clamp(28px,8.2cqw,36px)/.99 Georgia,serif;letter-spacing:-.056em;overflow-wrap:anywhere}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverid{display:grid;gap:7px;align-content:center;min-height:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverfacts{display:grid;gap:6px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printfact{border-top:1px solid #35595130;padding-top:4px;display:block}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printfact small{display:block;font-size:11px;color:#465d55}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printfact b{display:block;font-size:15px;line-height:1.18}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverqty{display:flex;align-items:baseline;gap:5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverqty strong{font:400 30px/1 Georgia,serif;letter-spacing:-.04em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverqty span{font-size:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{padding:8px 17px 12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo small{font-size:12px;color:#d2e5d9}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo p{margin-top:3px;font-weight:620;font-size:17px;color:#fff9e9}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stations{margin:0 10px 5px;padding:3px;border-radius:17px;display:grid;grid-template-columns:repeat(4,1fr);flex:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stations button{height:44px;border-radius:13px;text-align:center;font-size:14px;font-weight:570}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stations [aria-pressed=true]{color:#173e36;background:var(--glass);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .identity{display:flex;align-items:center;gap:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall{width:clamp(78px,25cqw,102px);aspect-ratio:1;flex:none;position:relative;overflow:hidden;border-radius:13px;background:#cad9cf;box-shadow:inset 0 1px 0 white,0 2px 5px #123e3529;text-align:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall img{display:block;width:100%;height:100%;object-fit:contain}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall small{position:absolute;bottom:3px;right:4px;color:#fff;background:#153b34d9;padding:1px 4px;border-radius:5px;font-size:11px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .subline{color:var(--mid);font-size:14px;margin-top:5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 0;border-block:1px solid var(--line)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .facts strong{display:block;font-size:17px;line-height:1.15;margin-top:3px;overflow-wrap:anywhere}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .facts small{display:block;color:var(--mid);font-size:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .hot{color:var(--brick)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .big{font:400 clamp(37px,10.6cqw,49px)/1 Georgia,serif;letter-spacing:-.058em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .big small{font:550 18px/1 -apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .meter{display:flex;gap:2px;height:6px;border-radius:6px;overflow:hidden;background:#ccd8d0;margin:8px 0 5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .meter i{min-width:0}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .good{background:#307261}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rew{background:repeating-linear-gradient(125deg,#a67537 0 3px,#dabf87 3px 6px)}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .bad{background:#a94c3b}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rest{background:#b0bfb7}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .split{display:flex;justify-content:space-between;align-items:center;gap:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .step{display:flex;align-items:center;gap:3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .step button{width:44px;height:44px;display:grid;place-items:center;border-radius:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .step input{width:49px;text-align:center;border:0;background:transparent;min-height:44px;font-size:20px;font-weight:600;appearance:textfield}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) input::-webkit-inner-spin-button{appearance:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .choice{min-height:44px;padding:5px 10px;max-width:100%;font-size:15px;}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) select.choice{width:100%}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editline{display:flex;align-items:center;justify-content:space-between;gap:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editline .choice{max-width:49%}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rowbtn{display:flex;align-items:center;gap:10px;width:100%;border-bottom:1px solid var(--line);min-height:47px;padding:6px 2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rowbtn .rowtext{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:580}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rowbtn small{font-weight:500;color:var(--mid);font-size:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rowbtn .ic{color:#357267}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rows{display:grid}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sectiontitle{font-size:12px;font-weight:620;color:var(--mid);margin-bottom:4px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:8px 10px;font-size:14px;font-weight:600;min-height:47px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile span{font-size:12px;font-weight:600;white-space:nowrap}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile[aria-pressed=true],:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .glass[aria-pressed=true]{color:#fff;background:linear-gradient(158deg,#508673,#285e51 50%,#174d44);box-shadow:inset 0 1px 0 #b4e6d3,inset 0 -2px 2px #08372f,0 3px 4px -3px #0c3429}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .pair{display:grid;gap:4px;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .field{display:grid;gap:5px;font-size:13px;color:var(--mid);font-weight:600}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .field :is(input,textarea,select){width:100%;min-width:0;min-height:44px;padding:9px 11px;font:500 16px/1.3 -apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#ffffffba;border:1px solid #8aa59d7a;border-radius:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .field textarea{resize:vertical;min-height:72px;max-height:150px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .chips{display:flex;flex-wrap:wrap;gap:6px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .chips button{min-width:44px;padding:7px 10px;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tally{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tally>strong{font:400 32px/1.1 Georgia,serif;letter-spacing:-.045em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .statusline{border-left:3px solid #b17e39;padding:4px 9px;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .logline{display:grid;gap:3px;border-bottom:1px solid var(--line);padding:8px 0;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .logline time{font-size:12px;color:var(--mid)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) summary{cursor:pointer;min-height:44px;padding:11px 0;font-weight:600}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) details p{font-size:14px;line-height:1.45;padding-bottom:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .gallery{display:flex;min-height:0;flex:1;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;background:#173633}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .gallery img{width:100%;height:100%;min-width:0;flex:0 0 100%;object-fit:contain;scroll-snap-align:center;scroll-snap-stop:always}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toast{position:absolute;z-index:12;left:50%;top:32px;transform:translateX(-50%);padding:9px 14px;max-width:90%;width:max-content;border-radius:14px;background:#133f36;color:#f3fff3;box-shadow:0 3px 10px #103c3547;font-size:14px;pointer-events:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cardbody{display:flex;flex-direction:column;gap:12px}
+
+
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .marktest{font:620 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:inherit;opacity:.8}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .ticket{padding:10px 0;border-block:1px solid var(--line);display:grid;gap:6px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .inlinePic{width:100%;max-height:200px;object-fit:contain;background:#cedfd7;border-radius:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail{flex:none;display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:2px;padding:3px;border-radius:20px;background:linear-gradient(165deg,#c2d6cd,#dfede6 58%,#bfd0c7);box-shadow:inset 0 2px 4px #3c635535,inset 0 -1px 0 #ffffffe6;touch-action:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail button{display:flex;justify-content:center;align-items:center;gap:5px;border-radius:17px;min-width:0;font-size:13px;font-weight:650}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail svg {width:16px;height:16px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail [aria-pressed=true],:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail .aim{background:var(--glass);box-shadow:var(--shine);color:#164e43}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit{display:grid;grid-template-columns:minmax(78px,.65fr) minmax(125px,1.35fr);gap:12px;align-items:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub{min-width:0;position:relative;padding:0 4px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrubhead{display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--mid);font-size:12px;min-height:26px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrubhead button{position:relative;min-height:44px;min-width:44px;text-align:right;font-size:15px;color:var(--jade);font-variant-numeric:tabular-nums}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub input[type=range]{appearance:none;display:block;min-height:44px;width:100%;padding:0;margin:0;outline-offset:-2px;touch-action:pan-y;cursor:ew-resize;background:transparent}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub input::-webkit-slider-runnable-track{background:linear-gradient(to right,#367968 var(--fill),#acbeb3 var(--fill));height:7px;border-radius:30px;box-shadow:inset 0 1px 2px #254a3e66,0 1px 0 #fff}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub input::-webkit-slider-thumb{appearance:none;margin-top:-8px;width:32px;height:23px;border-radius:14px;background:linear-gradient(155deg,#fff 5%,#f1f9ef 28%,#bbd6c9 80%,#d4e6d7);box-shadow:inset 0 1px 1px #fff,inset 0 -2px 1px #86a899,0 2px 5px #1b40385c}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub input::-moz-range-track{background:#a8bdb0;height:7px;border-radius:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .scrub input::-moz-range-thumb{width:32px;height:23px;border:0;border-radius:14px;background:var(--glass);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .scrub{display:flex;align-items:center;gap:5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .scrubhead{order:2;flex:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .scrubhead>span{display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .scrubhead button{text-align:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .scrub input{min-width:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quantityEdit .choice{appearance:auto}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .trim .scrub{margin-top:-3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .check input{accent-color:#286554;width:18px;height:18px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile{touch-action:pan-y;user-select:none;-webkit-touch-callout:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tile b{font-weight:600}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .navcopy h1.libtitle{font:400 32px/1 Georgia,serif;letter-spacing:-.055em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .position{display:inline-flex;gap:5px;align-items:center;font-size:13px;font-weight:600;color:var(--jade)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .position svg,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall small svg,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall small .ic{width:12px;height:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .nav{touch-action:pan-y pinch-zoom}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen .quickshade{position:absolute;z-index:10;inset:0;background:#0a242642;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quicktools{position:absolute;left:9px;right:9px;display:flex;justify-content:space-evenly;gap:5px;transform:translateY(-50%);padding:6px;border-radius:22px;background:linear-gradient(150deg,#e4f3e7e3,#bfd4c9db);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quicktools button{flex:1;min-width:0;font-size:12px;display:flex;flex-direction:column;gap:2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quicktools .aim{transform:translateY(-4px);background:#effff4}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .gesturevalue{position:absolute;z-index:12;top:14%;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;background:#143f37f5;color:white;padding:13px 17px;border-radius:16px;box-shadow:0 8px 18px #163d3840;pointer-events:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quote{padding:10px 12px;border-left:3px solid #73a38a;background:#ffffff66}
+
+
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .system .testlabel{font:600 9px/1 ui-monospace,monospace;letter-spacing:.035em;opacity:.8;margin-left:4px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen.sheetopen{background:radial-gradient(ellipse at 88% 19%,#456b5e,transparent 65%),linear-gradient(145deg,#143937,#224940 58%,#284c42)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .system{color:#edf5ee}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .contextback{position:absolute;inset:0;overflow:hidden;z-index:-1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .contextback:after{content:"";position:absolute;inset:0;background:#13382d4a;backdrop-filter:blur(.6px);-webkit-backdrop-filter:blur(.6px)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen[data-origin=card] .system{color:var(--ink)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .view{position:relative;flex:0 1 auto;max-height:calc(100% - 52px);min-height:0;margin-top:auto;background:linear-gradient(140deg,#fffff8f2,#edf4eef2 47%,#d8e7ddf2);border-radius:25px 25px 0 0;box-shadow:inset 0 1.5px 0 #fff,0 -7px 25px #082b2652;backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .view:before{content:"";display:block;width:35px;height:4px;flex:0 0 4px;align-self:center;border-radius:6px;background:#92a99e;margin-top:6px;pointer-events:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .view .nav{min-height:49px;padding-block:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .navcopy h1{font-size:21px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .navcopy .meta{display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .body{flex:0 1 auto;min-height:0;padding-top:8px;padding-bottom:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .home{background:#dce9e0;color:var(--ink)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .toast{top:30px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="extra"] .trim{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:44px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .precision{padding:4px 5px;font-size:13px;display:inline-flex;align-items:center;gap:4px;color:#205e4f}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack{height:8px;position:relative;border-radius:8px;background:#c5d5ca;margin:10px 1px 6px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack b{height:100%;display:block;border-radius:8px;background:linear-gradient(90deg,#618b71,#2b6455)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack i{position:absolute;height:15px;top:-3px;width:2px;background:#ad6940}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems .rowbtn{min-height:60px;padding:9px 10px;align-items:center;border:0;border-radius:15px;background:var(--glass);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems .rowbtn>.ic:last-child,.menuitems .rowbtn>small{display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems .rowtext{font-size:14px;line-height:1.2}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock{display:flex;align-items:center;gap:5px;padding:2px 9px 5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .stations{flex:1;min-width:0;margin:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .stations button{font-size:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .nav{min-height:46px;padding-inline:17px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .rack{min-height:140px;max-height:62cqh}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .cover{max-height:none;height:93%;width:64%}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen.sheetopen .nav{touch-action:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printtotal,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverparts{font-size:12px;color:#445e52}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverparts{display:grid;gap:2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{padding:9px 17px 10px;display:grid;gap:6px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus{display:flex;align-items:baseline;justify-content:space-between;gap:7px;border-top:1px solid #d8f3df4a;padding-top:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus strong{font:400 32px/1 Georgia,serif;letter-spacing:-.04em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus small{font-size:13px;color:#e9f5e6}
+
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .foot{margin-top:0;padding-top:9px;background:linear-gradient(150deg,#f9fdf6bb,#c5d9cdbb);box-shadow:inset 0 1.5px 1px #ffffffd9,0 -4px 14px -11px #325a49;border-radius:22px 22px 0 0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .home{background:#d2e2d6}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .cardbody{justify-content:space-evenly}
+
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline{display:flex;gap:2px;background:#d0dfd5;border-radius:15px;padding:2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline button{flex:1;text-align:center;border-radius:13px;font-size:13px;font-weight:600;padding-inline:4px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline [aria-pressed=true]{background:var(--glass);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .thumbqty{display:flex;align-items:center;gap:9px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .thumbqty .scrub{flex:1;display:flex;align-items:center;gap:7px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .thumbqty .scrubhead{gap:4px;min-width:86px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .thumbqty .scrubhead button{min-width:44px;text-align:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .thumbqty input{min-width:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toast{max-height:64px;top:3px;left:50%;font-size:12px;padding:5px 10px}
+@container mobile (max-height:657px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .rack{max-height:none}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus{padding-top:3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{gap:3px;padding-block:6px}}
+@container mobile (max-height:570px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .cardbody{justify-content:flex-start}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail button .ic{display:none}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .foot{gap:2px;padding-top:3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body.flow{gap:6px}}
+@container mobile (max-height:650px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cardbody{gap:8px;padding-top:4px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .facts{padding-block:7px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover{height:93%}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverphoto{width:61px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .covername{font-size:27px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sleeve{gap:3px;padding-block:8px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body.flow{gap:9px}}
+@container mobile (max-height:545px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverid{display:flex;align-items:center}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverphoto{width:42px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall{width:65px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{padding-block:4px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .foot{gap:4px;padding-top:3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cardbody{gap:6px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverfacts{gap:3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .big{font-size:33px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .body{padding-inline:12px}}
+@container mobile (min-width:480px) and (max-height:505px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .view:has(.cardbody){display:grid;grid-template-columns:1.1fr 1fr;grid-template-rows:48px minmax(0,1fr)}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .view:has(.cardbody) .nav{grid-column:1/-1}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .view:has(.cardbody) .foot{align-self:center}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen .view:has(.rack){display:grid;grid-template-columns:1.5fr 1fr;grid-template-rows:48px 1fr auto}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .view:has(.rack) .nav{grid-column:1/-1}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rack{grid-row:2/4}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{align-self:center}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stations{grid-template-columns:1fr 1fr}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sleeve{padding:5px 8px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverqty strong{font-size:19px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .covername{font-size:20px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printfact b{font-size:12px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .coverphoto{width:30px}}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .signature{display:block;width:100%;height:80px;touch-action:none;background:linear-gradient(165deg,#eff7ef,#d8e4da);box-shadow:inset 0 2px 5px #264e3c28,inset 0 -1px 0 #ffffffed;border-radius:13px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .paperid{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .paperid img{width:110px;max-width:42%;height:auto;image-rendering:pixelated}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photoentry{position:relative;display:flex;gap:10px;align-items:center;min-height:53px;border-radius:15px;padding:6px 12px;background:var(--glass);box-shadow:var(--shine);font-weight:600}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photoentry .inlinePic{width:46px;height:46px;object-fit:contain;border-radius:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photoentry small{margin-left:auto;font-size:12px;color:var(--mid)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photoentry input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photoentry:focus-within{outline:2px solid var(--jade);outline-offset:2px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock{margin-top:auto}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captureplus{--ci-rot:var(--ral,#af2b1e);flex:0 0 44px;width:44px;height:44px;border-radius:15px;display:grid;place-items:center;color:#fff;background-color:var(--ci-rot);background-image:linear-gradient(155deg,#ffffff59 0%,#ffffff17 23%,transparent 47%,#580b083d 87%,#ffffff18);box-shadow:inset 0 1.5px 0 #ffd2c8,inset 1px 0 1px #fff3,inset 0 -2.5px 1px #681811,0 4px 8px -3px #051d18}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captureplus .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captureplus svg{width:24px;height:24px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captureplus:active{transform:translateY(1px)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .readpaper small{font-size:13px;color:var(--mid)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .readpaper{display:flex;align-items:center;gap:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .readpaper small{display:block}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .readpaper img{width:77px;height:88px;object-fit:contain;border-radius:10px;background:#c9d8cd}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .paperoriginal{width:100%;max-height:50cqh;object-fit:contain}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .papertext{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .printfact .duemark,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .facts .duemark{display:inline-flex;align-items:center;min-height:24px;width:fit-content;max-width:100%;margin-top:2px;padding:3px 9px;border-radius:8px;color:#fff8f2;background:linear-gradient(153deg,#c65844 2%,#a13b2d 45%,#8d3228 90%);box-shadow:inset 0 1px 0 #ffccbc9c,inset 0 -1px 1px #70291dd9,0 1px 3px #70352a28;font-weight:700}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.urgent:not(.current){background:linear-gradient(130deg,#cf6650,#b54d39 56%,#9a392d);color:#fff9ed}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.urgent:not(.current) :is(.printfact small,.printtotal,.coverparts){color:#fff4e7}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.urgent:not(.current) .printfact{border-color:#ffddd270}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.urgent .spine{width:15px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.current .coverphoto{width:min(100%,36cqw,20cqh,153px);border-radius:10px}
+@container mobile (max-height:650px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.current .coverphoto{width:min(30cqw,15cqh,99px)}}
+@container mobile (max-width:350px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock{padding-inline:5px;gap:3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .stations button{font-size:11.5px}}
+@container mobile (min-width:480px) and (max-height:505px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover.current .coverphoto{width:min(15cqh,47px)}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock{display:grid;grid-template-columns:minmax(0,1fr) 44px;grid-template-rows:auto auto;gap:2px;padding:1px 5px 3px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .stations{grid-row:1/3;grid-column:1}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .captureplus{grid-column:2;grid-row:1}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock>.iconbutton{grid-column:2;grid-row:2}}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .quicktools button{color:#16483e}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .footnav{display:flex;gap:5px;align-items:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .footnav .toolrail{flex:1;min-width:0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .footnav .toolrail{grid-template-columns:minmax(0,1fr) minmax(0,1.29fr) minmax(0,.73fr)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editdue{align-self:stretch;display:flex;flex-direction:column;justify-content:flex-start}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editdue .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editdue svg{width:12px;height:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .editdue .ic{margin-left:3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .view.covered .navcopy .meta{display:block}
+@container mobile (max-width:355px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .toolrail button .ic{display:none}}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline button small:not(:empty){display:inline-grid;place-items:center;min-width:16px;margin-left:3px;border-radius:9px;background:#225d50;color:#fff;font:600 11px/16px -apple-system,"Segoe UI",sans-serif}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .rack{touch-action:pinch-zoom}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .gallery{touch-action:pan-x pinch-zoom}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen[data-origin=card] .contextback:after{background:#153d342d;backdrop-filter:blur(.25px);-webkit-backdrop-filter:blur(.25px)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .griphint{display:flex;gap:5px;align-items:center;margin:5px 0 0;color:#496457;font:550 11px/1.2 -apple-system,"Segoe UI",sans-serif}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .griphint .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .griphint svg{width:14px;height:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover:not(.current) .griphint{visibility:hidden}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;flex:0 0 auto;gap:14px;min-height:0;padding:5px 14px 8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus{display:grid;gap:1px;border:0;padding:0;white-space:nowrap}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus strong{font-size:26px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus small{font-size:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .rack{flex:1 1 0;max-height:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libnext{display:flex;justify-content:space-between;align-items:center;gap:5px;padding:4px 9px;text-align:left;min-height:46px;border-radius:15px;background:linear-gradient(150deg,#afdccc26,#33585044 55%,#103c325e);box-shadow:inset 0 1px 0 #dff5e64d,inset 0 -1px 1px #06312988}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libnext small{display:block;font-size:12px;color:#c7dcd0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libnext b{font-size:16px;color:#f1f8ec;line-height:1.13}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libnext>.ic{width:18px;height:18px}
+@container mobile (max-width:355px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{gap:8px;padding-inline:10px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libnext b{font-size:15px}}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .amountsummary{position:relative}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .amountsummary .big{padding-right:93px;min-height:44px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory{color:var(--mid)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory summary{position:absolute;top:0;right:0;display:flex;align-items:center;list-style:none;gap:6px;padding:3px 2px;min-height:44px;font-size:13px;border-radius:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory[open]>div{padding-top:5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory summary::-webkit-details-marker{display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory summary>.ic{display:grid;place-items:center;width:31px;height:25px;border-radius:12px;background:var(--glass);color:var(--jade);box-shadow:var(--shine)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory summary svg{width:15px;height:15px;transition:transform .16s ease}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory[open] summary svg{transform:rotate(90deg)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .orderhistory[open] .logline{color:var(--ink);overflow-wrap:anywhere}
+@container mobile (min-width:480px) and (max-height:505px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{grid-template-columns:minmax(0,1fr);gap:5px;padding-inline:7px}}
+@container mobile (min-width:480px) and (max-height:505px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .rack{height:100%}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .griphint{display:none}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo .workstatus{flex-wrap:wrap}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock{margin:0}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .focusinfo{padding-inline:10px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock .stations button{font-size:12px}}
+@container mobile (max-width:479px) and (max-height:620px){
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .coverid{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:3px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .covername{font-size:clamp(22px,8cqw,27px);line-height:1.02}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .cover.current .coverphoto{width:min(72px,14cqh);border-radius:8px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .sleeve{gap:3px;padding:7px 8px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=library] .griphint{margin-top:2px}
+}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen .view{z-index:1;isolation:isolate;background:linear-gradient(140deg,#fcfdf8,#edf4ee 47%,#d8e7dd);backdrop-filter:none;-webkit-backdrop-filter:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cover{transform:translate(-50%,-50%) translateX(calc(var(--offset,0px) + var(--peek-slide,0px) + var(--depth,0)*var(--peek-depth,0px))) perspective(800px) rotateY(calc(var(--angle,0deg) + var(--peek-angle,0deg))) scale(var(--size,1))}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .glass.materialaction{grid-column:1/-1;color:#123f57;background:linear-gradient(155deg,#f1fcff,#c4e1f0 40%,#9cc7db 92%,#b2d5e7);box-shadow:inset 0 1.5px 0 #fff,inset 1px 0 1px #e7f6ffab,inset 0 -2px 1px #52869a8c,0 3px 5px -3px #1f4d64a8}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(.libdock,.footnav,.foot>.mainbtn,.foot>.glass,.appswitch),:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .libdock button,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .footnav button{touch-action:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .photosmall small:has(.ic){display:grid;place-items:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .dayhead{padding:16px 18px 8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .dayhead .eyebrow{display:block;margin-bottom:3px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .daylead{display:grid;gap:5px;padding:15px 16px;border-radius:18px;color:var(--ink);background:radial-gradient(ellipse at 92% 0%,#eaf4dc,transparent 72%),linear-gradient(145deg,#d9e8da,#cbded5);box-shadow:inset 0 1px 0 #fafff0,inset 0 -1px 0 #72908370}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .dayleadheader{display:flex;align-items:center;justify-content:space-between;gap:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .daylead h2{font:400 27px/1.12 Georgia,serif;letter-spacing:-.035em}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .daylead .leadopen{justify-self:start;display:inline-flex;align-items:center;gap:7px;color:#194e42;font-weight:660;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .sheetopen:is([data-origin=stock],[data-origin=day]) .system{color:var(--ink)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems [data-do=toggleTilt]{grid-column:1/-1;min-height:48px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .menuitems [data-do=toggleTilt]>small{display:block}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .appswitch{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .daydue .rowbtn small{color:var(--brick);font-weight:650}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .daylead .duemark{padding:3px 8px;border-radius:8px;background:var(--ral,#af2b1e);color:#fff;font-size:14px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stocktotal{display:grid;gap:1px;padding-block:2px 10px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stocktotal strong{font:500 38px/1.1 Georgia,serif;font-variant-numeric:tabular-nums}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stocktotal strong small{font:500 19px/1.1 -apple-system,"Segoe UI",sans-serif}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stockmove{width:100%;display:flex;align-items:center;gap:8px;min-height:52px;padding-block:6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stockmove>span{flex:1;min-width:0;display:grid}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stockmove small{color:var(--mid);font-size:12px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .stockmove strong{white-space:nowrap}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .body{padding-bottom:5px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .foot{padding-top:2px}
+@container mobile (max-height:670px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tiles{gap:4px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tile{min-height:44px;padding-block:5px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .body{padding-block:3px;gap:7px}}
+@container mobile (max-height:670px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home{height:26px;flex-basis:26px}}
+@container mobile (min-width:480px) and (max-height:505px){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home{height:18px;flex-basis:18px}}
+@container mobile (min-width:480px) and (max-height:505px){
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra].sheetopen .view{max-height:100%;flex:1 1 0;margin-top:2px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .view:before{margin-top:2px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .nav{min-height:44px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .body:has(.tiles){flex:1;display:grid;grid-template-columns:minmax(98px,.72fr) minmax(0,2.6fr);gap:7px;align-items:start;padding:2px 10px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tally{flex-direction:column;align-items:flex-start;gap:0}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tally strong{font-size:25px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .captrack{margin-block:3px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .tile{display:grid;justify-content:center;align-content:center;gap:1px;text-align:center;font-size:12px;line-height:1.12;padding:3px 2px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .foot:has(.materialaction){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 6px}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .foot .materialaction{grid-column:1}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=extra] .foot .footnav{grid-column:1/-1}
+}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=scan]{color:#f3faf3;background:#142f30}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=scan] .home{color:#eaf8ed;background:#173432}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace{flex:1;min-height:0;position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;background:radial-gradient(ellipse at 78% 24%,#3c6259,transparent 66%),linear-gradient(148deg,#172f31,#21443e 68%,#112d2a)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace:before,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace:after{content:"";position:absolute;inset:0;pointer-events:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace:before{z-index:-3;background:var(--atelier) center/cover;opacity:.075}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace:after{z-index:-1;background:linear-gradient(180deg,#071b1ea6,transparent 21%,transparent 68%,#0a2629bd)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-head{grid-row:1;display:flex;align-items:center;gap:10px;padding:4px 12px;min-height:50px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-head h1{font:400 29px/1 Georgia,serif;letter-spacing:-.045em;color:#fff;text-shadow:0 1px 7px #071c1ce6}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-head .iconbutton,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side>span{color:#f7fff5;background:linear-gradient(150deg,#d3f4dd61,#85a99b42 35%,#112e2d91 95%);box-shadow:inset 0 1.5px 0 #f1fff5a6,inset 0 -2px 1px #082524b3,0 3px 6px -4px #05211b;backdrop-filter:blur(15px) saturate(1.22);-webkit-backdrop-filter:blur(15px) saturate(1.22)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight{grid-row:2;place-self:center;position:relative;width:min(67%,33cqh,270px);aspect-ratio:4/5;max-height:83%;pointer-events:none;color:#d8f4e4b5}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight i{position:absolute;width:24px;height:24px;border:solid currentColor;filter:drop-shadow(0 1px 2px #061c1cad)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight i:nth-child(1){top:0;left:0;border-width:2px 0 0 2px;border-radius:10px 0 0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight i:nth-child(2){top:0;right:0;border-width:2px 2px 0 0;border-radius:0 10px 0 0}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight i:nth-child(3){bottom:0;left:0;border-width:0 0 2px 2px;border-radius:0 0 0 10px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight i:nth-child(4){bottom:0;right:0;border-width:0 2px 2px 0;border-radius:0 0 10px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-feedback{grid-row:3;justify-self:center;max-width:90%;margin:2px 0 8px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) [data-scanstatus]{display:block;background:#0d2728de;color:#f0f8ef;border-radius:12px;padding:5px 10px;font-size:13px;text-align:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-feedback:has([data-scanstatus]:empty){display:none}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-dock{grid-row:4;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:10px;padding:11px 14px 6px;border-radius:25px 25px 0 0;background:linear-gradient(145deg,#a7d3be4a,#3159517a 45%,#173432e8);box-shadow:inset 0 1.5px 0 #e1f6e780,0 -4px 16px -11px #04251d;backdrop-filter:blur(19px) saturate(1.3);-webkit-backdrop-filter:blur(19px) saturate(1.3)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-tools{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;justify-items:center}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side{display:grid;place-items:center;gap:2px;min-width:57px;color:#f2faf1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side>span{display:grid;place-items:center;width:44px;height:40px;border-radius:15px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side small{font-size:12px;font-weight:600}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .dictating [data-do=dictate]>span{background:linear-gradient(155deg,#d47568,var(--ral,#af2b1e) 66%,#87291f)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#e7f6e6,#78988b 36%,#214d42 75%,#c5d7c6);box-shadow:inset 0 1px 1px #fcfff6,0 3px 8px #0d272d77}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter>span{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;color:#274e49;background:linear-gradient(155deg,#fffef2,#e7f1e5 45%,#c3dbce);box-shadow:inset 0 1.5px 0 #fff,inset 0 -2px 2px #638a7b91,0 1px 3px #1c413a}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter .ic,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter svg{width:22px;height:22px}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter,:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side>span{transition:transform .13s ease-out}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter:active:not(:disabled),:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-side:active:not(:disabled)>span{transform:translateY(1.5px) scale(.965)}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-text{display:flex;align-items:center;gap:2px;margin:0;padding-left:13px;border-radius:16px;background:linear-gradient(158deg,#f5faf1f2,#deede2e8 60%,#cae1d2ec);box-shadow:inset 0 1px 0 #fff,inset 0 -2px 1px #577d6b6b,0 3px 7px -4px #061d19;color:#173e35}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-text input{height:44px;min-width:0;flex:1;border:0;border-radius:9px;padding:0 2px;background:transparent;color:#183d37;font:500 16px/1.25 -apple-system,"Segoe UI",sans-serif}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-text input::placeholder{color:#456158;opacity:1}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-text button{display:grid;place-items:center;width:46px;flex:0 0 46px;min-height:44px;border-radius:15px;color:#165747}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .capture-text button:not(:disabled) .ic{width:32px;height:31px;background:linear-gradient(150deg,#477f6c,#165747);border-radius:11px;color:white;box-shadow:inset 0 1px 0 #a9d7ba,inset 0 -1px 1px #133e32}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]).capture-keyboard{align-items:start}
+:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]).capture-keyboard .device{height:min(844px,calc(var(--capture-height) - 6px))}
+@container mobile (min-width:480px) and (max-height:505px){
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-workspace{grid-template-columns:minmax(0,1fr) clamp(230px,49%,315px);grid-template-rows:48px minmax(0,1fr) auto}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-head{grid-column:1/-1}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-sight{grid-column:1;grid-row:2/4;width:min(65%,48cqh);max-height:79%}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-feedback{grid-column:2;grid-row:2;align-self:end}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .camera-dock{grid-column:2;grid-row:3;padding:7px 9px;gap:5px;border-radius:20px 0 0}
+ :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter{width:54px;height:54px}:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .shutter>span{width:46px;height:46px}
+}
+@media(prefers-reduced-motion:reduce){:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) *{transition:none!important;scroll-behavior:auto!important}}
+
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]){width:100%;height:100vh;height:100dvh}body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .device{height:min(calc(100vh - 8px),844px);height:min(calc(100dvh - 8px),844px);width:min(calc(100% - 6px),399px)}@media(orientation:landscape) and (max-height:520px){body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .device{width:min(100% - 6px,900px);border-radius:35px}body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen{border-radius:28px}body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .system{height:16px;flex-basis:16px}body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .island{height:8px;width:41px;top:2px}body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .home{height:18px;flex-basis:18px}}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand])[data-werkstatt-feststand] { position:fixed; inset:0; z-index:45; background:radial-gradient(ellipse at 50% 25%,#f3f4ef,#c6d2cc); }
+.kr-tshell:has([data-werkstatt-feststand]) > :is(.kr-kopf,nav) { display:none; }
+dialog[open][data-spec-id="auftrag"]:has([data-werkstatt-feststand]) {position:fixed;inset:0!important;margin:0!important;padding:0!important;inline-size:100%!important;min-block-size:100dvh;block-size:100dvh!important;max-inline-size:100%;max-block-size:100dvh!important;border:0;box-shadow:none;border-radius:0;animation:none!important;transform:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;}
+dialog[data-spec-id="auftrag"]:has([data-werkstatt-feststand]) > :is(header,div:first-child) { display:none; }
+dialog[open][data-spec-id="auftrag"]:has([data-werkstatt-feststand]) > [data-overlay-body] {position:relative;display:block;flex:1 1 100%;min-block-size:0;inline-size:100%;padding:0;overflow:hidden;}
+dialog[open][data-spec-id="auftrag"] [data-werkstatt-feststand] {position:absolute;inset:0;}
+[data-werkstatt-feststand] .coverphoto img { display:block; width:100%; height:100%; object-fit:contain; border-radius:inherit; }
+[data-werkstatt-feststand] .positionsblatt { display:flex; flex-direction:column; flex:1; min-height:0; }
+[data-werkstatt-feststand] .offeneOption {color:var(--mid);font-size:13px;}
+@media(prefers-reduced-motion:reduce){[data-werkstatt-feststand] *,[data-werkstatt-feststand] *::before,[data-werkstatt-feststand] *::after{animation:none!important;transition:none!important;}}
+
+[data-werkstatt-feststand] .blattplatz {display:contents;}
+/* Der JavaScript-Timer der Handykarte liest die Haltezeit in Millisekunden. */
+[data-werkstatt-feststand] .rack {--kr-arbeit-haltedauer:370;--kr-arbeit-gestentoleranz:7px;}
+[data-werkstatt-feststand] .contextback.kartenhintergrund { display:flex; flex-direction:column; padding-top:31px; color:var(--ink); background:radial-gradient(ellipse at 98% 4%,#c5dcd5aa,transparent 57%),linear-gradient(145deg,#f8f8f2 9%,#e8efea 63%,#d7e5df); }
+[data-werkstatt-feststand] .kartenhintergrund > .body { flex:none; display:grid; gap:7px; }
+[data-werkstatt-feststand] .kartenhintergrund .photosmall {width:60px;}
+[data-werkstatt-feststand] .kartenhintergrund > .foot {visibility:hidden;}
+[data-werkstatt-feststand] .feststandBlatt:focus {outline:0;}
+
+/* Im Browser ist das Gerät selbst der Rahmen. Die Bibliothek behält ihren dunklen Werkstatthintergrund. */
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand])[data-werkstatt-feststand] {
+  display:block; background:#f5f5f0; --back:#f4f4f0; --line:#49565d2b;
+  --glass:linear-gradient(156deg,#fffffff5 0%,#f5f6f5de 48%,#dce2e1cc 100%);
+  --shine:inset 0 1.5px 0 #fff,inset 1px 0 1px #ffffffab,inset 0 -1.5px 1px #626e713d,0 3px 6px -3px #33464a65;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand])[data-werkstatt-feststand] > .screen {
+  border:0; border-radius:0; box-shadow:none; width:100%; height:100%; min-width:0;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) > .screen:not([data-page=library]):not([data-page=scan]),
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .contextback.kartenhintergrund {
+  background:radial-gradient(ellipse at 92% 4%,#e2e9e977,transparent 58%),linear-gradient(148deg,#fdfcf7,#f3f3ee 62%,#e5e9e7);
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen.sheetopen .feststandBlatt,
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .foot {
+  background:linear-gradient(150deg,#fffffff5,#f4f5f1f2 55%,#e3e7e4f2);
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) :is(.photosmall,.scrub,.resultline) {
+  background:linear-gradient(148deg,#f9f9f5,#e2e5e1);
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .meter {height:10px;background:#e8e5df}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .meter .rest {
+  background:repeating-linear-gradient(125deg,#ecc675 0 5px,#b85d44 5px 8px);
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen.sheetopen .feststandBlatt::before {display:none}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .blattgriff {
+  display:grid;place-items:center;align-self:stretch;flex:0 0 25px;border:0;background:transparent;touch-action:none;cursor:grab;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .blattgriff i {
+  width:38px;height:5px;border-radius:9px;background:#778381;box-shadow:0 1px 0 #fff;transform:translateY(var(--zug,0));
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .blattgriff:active {cursor:grabbing}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .kartenhintergrund {padding-top:env(safe-area-inset-top)}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack {background:#dedfda}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack[data-grenze="rahmen"] b {background:#a56627}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack[data-grenze="stopp"] b {background:#ac483a}
+
+.teilegalerieBand {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;touch-action:pan-x pinch-zoom;background:#273332;border-radius:15px}
+.teilegalerieBand figure {display:grid;place-items:center;flex:0 0 100%;margin:0;height:clamp(150px,37dvh,420px);scroll-snap-align:start;scroll-snap-stop:always}
+.teilegalerieBand img {display:block;max-width:100%;width:100%;height:100%;object-fit:contain}
+.teilegalerieWahl,.teilekameraDock {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.teilegalerieWahl button,.teilekameraDock button,.teilekameraBild button,.teilegalerieHinzufuegen {min-height:44px;min-width:44px;cursor:pointer}
+.teilegalerieWahl button,.teilekameraDock button,.teilekameraBild button {border:0;border-radius:14px;background:linear-gradient(155deg,#fff,#e0e5e2);color:#223b3b;box-shadow:inset 0 1px 0 #fff,0 2px 5px #263d3824;padding:6px 10px}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=gallery] .feststandBlatt {min-height:min(68%,590px)}
+.teilekameraBild {position:relative;display:grid;place-items:center;min-height:28dvh;border-radius:16px;overflow:hidden;color:#fff;background:#172121}
+.teilekameraBild video {width:100%;max-height:50dvh;object-fit:contain;display:block}
+.teilekameraBild:not([data-kamera=bereit]) video {display:none}
+.teilekameraBild p {padding:16px;max-width:32ch}
+.teilekameraDock {width:100%;padding-bottom:env(safe-area-inset-bottom)}
+.teilekameraDock .teileAusloeser {display:grid;place-items:center;flex:0 0 64px;height:64px;border:3px solid #3b4a4c;border-radius:50%;background:#fdfcf8}
+.teileAusloeser span {width:48px;height:48px;border-radius:50%;border:1px solid #a2aba8;box-shadow:0 1px 4px #44534a4a}
+.teileAusloeser:active span {transform:scale(.90);background:#e1e7e4}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=gallery] .feststandBlatt {
+  flex:1 1 100%;height:100%;max-height:100%;margin:0;border-radius:0;box-shadow:none;background:#f6f7f3;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=gallery] .feststandBlatt > .body {flex:1 1 0;min-height:0}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=gallery] .feststandBlatt > .body:has(.teilegalerieBand) {
+  position:relative;display:flex;flex-direction:column;gap:0;min-height:0;padding:0;background:#173633;
+}
+.screen[data-page=gallery] .teilegalerieBand {flex:1 1 0;min-height:0;background:#173633;border-radius:0}
+.screen[data-page=gallery] .teilegalerieBand figure {height:100%}
+.screen[data-page=gallery] .teilegalerieWahl {padding:2px 12px;color:#fff;background:#173633}
+.screen[data-page=gallery] .teilegalerieWahl span {font-size:13px}
+.screen[data-page=gallery] .teilegalerieWahl button {background:transparent;box-shadow:none;color:#fff}
+.screen[data-page=gallery] [aria-live]:not(:empty) {background:#f9faf6;padding:6px 12px}
+.teilegalerieHinzufuegen {display:flex;align-items:center;justify-content:center;gap:8px;width:100%;font-weight:650}
+dialog[open]:has(.teilekameraBild) {inline-size:100%;max-inline-size:100%;height:100dvh;max-height:100dvh;margin:0;inset:0;border-radius:0;padding-top:env(safe-area-inset-top)}
+dialog[open]:has(.teilekameraBild) [data-overlay-body] {display:flex;flex-direction:column;min-height:0}
+dialog[open] .teilekameraBild {flex:1;background:#192323}
+dialog[open] .teilekameraBild video {min-height:0;height:100%;max-height:100%;object-fit:contain}
+body dialog[open][data-spec-id="navigation.handymenue"][data-r53-form="dock"] {
+  inset:auto 0 0;inset-block:auto 0;inset-inline:0;inline-size:100%;max-inline-size:100%;max-block-size:88dvh;
+  margin:0;translate:none;transform:none;padding:0 14px max(12px,env(safe-area-inset-bottom));border-radius:25px 25px 0 0;
+  background:linear-gradient(148deg,#fffffc,#edf1ee 63%,#e0e7e3);color:#19393b;box-shadow:inset 0 1.5px 0 #fff,0 -8px 28px #21383036;
+}
+body dialog[data-spec-id="navigation.handymenue"]::backdrop {background:#233d3830;backdrop-filter:blur(1px)}
+body dialog[data-spec-id="navigation.handymenue"] header button[data-r53-schliessen] {display:none}
+body dialog[open][data-spec-id="mehrarbeit.genau"][data-r53-form="blatt"] {
+  inset:auto 0 0;inset-block:auto 0;inset-inline:0;margin:0;inline-size:100%;max-inline-size:100%;
+  block-size:auto;max-block-size:85dvh;min-block-size:0;padding:0 14px max(12px,env(safe-area-inset-bottom));
+  background:linear-gradient(148deg,#fffefa,#e7ece8);border-radius:25px 25px 0 0;color:#19393b;
+  box-shadow:inset 0 1.5px 0 #fff,0 -8px 28px #21383036;
+}
+body dialog[data-spec-id="mehrarbeit.genau"]::backdrop {background:#193c352b;backdrop-filter:blur(.5px)}
+body dialog[data-spec-id="mehrarbeit.genau"] [data-overlay-body] {flex:0 1 auto;padding:8px 0 14px}
+body dialog[data-spec-id="mehrarbeit.genau"] footer {padding:0;background:transparent}
+body dialog[data-spec-id="mehrarbeit.genau"] label {display:grid;gap:7px;width:100%}
+body dialog[data-spec-id="mehrarbeit.genau"] input {width:100%;min-height:44px;border:1px solid #bcc9c3;border-radius:10px;background:#f9faf7;padding:6px 12px;font:inherit}
+body dialog[data-spec-id="mehrarbeit.genau"] .mainbtn {min-height:46px;width:100%;border:0;border-radius:14px;background:linear-gradient(145deg,#487f6c,#164f49);color:white;display:flex;gap:8px;align-items:center;justify-content:center}
+@media (max-width:767px), (max-width:1023px) and (max-height:519px) and (orientation:landscape) and (pointer:coarse) {
+  body [data-intake-resting] dialog[open][data-spec-id="eingang"] {
+    background:linear-gradient(165deg,#183131ed,#132b2be8 62%,#102627f5),url('/design/station-galvanik-morning-normal-fbb3ec2d.webp') center/cover;
+    color:#f6f8f0;border:0;border-radius:0;
+  }
+  body [data-intake-resting] dialog[data-spec-id="eingang"] > header,
+  body [data-intake-resting] dialog[data-spec-id="eingang"] > footer {background:transparent;border:0;color:inherit}
+  body [data-intake-resting] dialog[data-spec-id="eingang"] > header h2 {color:inherit;font:400 27px/1 Georgia,serif}
+  body [data-intake-resting] .ev-rein-feld > div:has(#intake-note) {
+    background:linear-gradient(150deg,#50676255,#1b373a77);border-color:#c5d7d03d;
+    box-shadow:inset 0 1px 0 #ffffff3b,0 4px 14px #082b2630;
+  }
+  body [data-intake-resting] .ev-rein-feld div:has(> #intake-note) {background:transparent;box-shadow:none;color:#f6f8f0}
+  body [data-intake-resting] .ev-rein-feld :is(label,summary,[aria-hidden="true"] b) {color:#e1ebe6}
+  body [data-intake-resting] #intake-note {background:transparent;color:#fff}
+  body [data-intake-resting] #intake-note::placeholder {color:#d6e1de}
+  body [data-intake-resting] [data-spec-id="rein.foto"] {
+    background:linear-gradient(155deg,#fbfcf5,#a7bdb5);color:#20423e;border:3px solid #f5faf4;box-shadow:0 0 0 2px #28504a,0 4px 9px #102f2d80;
+  }
+}

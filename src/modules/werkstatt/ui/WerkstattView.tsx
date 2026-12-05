@@ -1,7 +1,7 @@
 "use client";
 
-import {WORKSHOP_QUOTE_COPY, WORKSHOP_TEMPLATE_COPY} from '@/ui/situationCatalog';
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {ORDER_TERM_COPY, WORKSHOP_QUOTE_COPY, WORKSHOP_TEMPLATE_COPY} from '@/ui/situationCatalog';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Auftragszeile,
   Button,
@@ -11,7 +11,10 @@ import {
   WipMenge,
   Zustand,
   type Geraet,
+  useKrGeraet,
 } from "@/ui/kr";
+import { HandyPlattenbibliothek } from "./HandyPlattenbibliothek";
+import { HandyNavigation, useFeststandHandy } from "@/ui/kr/design-final/FeststandHandy";
 import { Arbeitsliste, Glasknopf, type Arbeitston } from "@/ui/kr/design-final";
 import type {
   WorkshopOrderCard,
@@ -21,6 +24,16 @@ import type {
 
 const PICKER_DIALOG_ID = "werkstatt-order-picker";
 type PickerKind = "order" | "goods-out";
+
+const lieferdatum = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+
+function terminImUeberblick(order: WorkshopOrderCard) {
+  if (order.risk === "blocked") return order.statusText;
+  if (order.risk !== "unknown") return order.kurzfrist || order.dueValue || order.statusText;
+  // Der Liefertermin ist gespeichert, auch wenn der Betriebskalender keine Bewertung erlaubt.
+  const datum = Date.parse(order.dueDate);
+  return Number.isFinite(datum) ? `${ORDER_TERM_COPY.deliveryDate} ${lieferdatum.format(datum)}` : ORDER_TERM_COPY.status.unbekannt;
+}
 
 function readDevice(): Geraet {
   if (window.innerWidth <= 699) return "handy";
@@ -175,6 +188,8 @@ export function WerkstattView({
   ports: WerkstattViewPorts;
   onRetry: () => void;
 }) {
+  const handy = useFeststandHandy(useKrGeraet());
+  const navigation = useContext(HandyNavigation);
   const device = useSyncExternalStore(
     subscribeDevice,
     readDevice,
@@ -314,6 +329,9 @@ export function WerkstattView({
       : stationFilter === "ausgang" ? stationLabel(order.station) === WORKSHOP_TEMPLATE_COPY.outgoing
         : stationLabel(order.station) === WORKSHOP_TEMPLATE_COPY.galvanic;
   });
+
+  if (handy && navigation) return <HandyPlattenbibliothek auftraege={shownOrders} station={stationFilter} terminFuer={terminImUeberblick}
+    onStation={station => { setStationFilter(station); setBundleFilterActive(false); }} ports={ports} />;
 
   return (
     <section data-testid="werkstatt-v11">

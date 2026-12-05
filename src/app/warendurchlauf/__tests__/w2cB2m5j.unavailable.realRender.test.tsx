@@ -1,3 +1,4 @@
+import { AppShell, KrApp } from "@/ui/kr/AppShell";
 import { KREILE_TENANT_SLUG } from "@/lib/tenant";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -147,6 +148,33 @@ afterEach(() => {
 });
 
 describe("W2C-B2M5J unavailable UI", () => {
+  it("erreicht Station, Plus und die Positionsmeldung aus derselben Handy-Bibliothek", async () => {
+    const entry = { ...order("m1-auftrag", "TEST-M1", "TEST-Teil", "galvanik"),
+      parts: [{ id: "m1-position", name: "TEST Winkel", quantity: 1 }] };
+    const auth = allowedAuthorization();
+    auth.data.permissions.push("perm_op_status");
+    ports.resolveAuthorization.mockResolvedValue(auth);
+    ports.getGalvanikOrdersAction.mockResolvedValueOnce({ ok: true, data: [entry] });
+    const { default: Seite } = await import("../page");
+    const plus = vi.fn();
+    render(<KrApp geraet="handy"><AppShell geraet="handy" variante="werkstatt" aktiv="werkstatt"
+      werkstattUebersicht kuerzel="T" suche={null} plus={null} onKonto={vi.fn()} onStart={vi.fn()}
+      onNav={vi.fn()} onNeuerEingang={plus}>{await Seite()}</AppShell></KrApp>);
+
+    const stationen = screen.getByRole("navigation", {name: "Station wählen"});
+    fireEvent.click(within(stationen).getByRole("button", {name: /Galvanik/}));
+    expect(screen.getByRole("heading", {level: 1, name: "Aufträge"})).toBeVisible();
+    expect(screen.getAllByRole("navigation", {name: "Station wählen"})).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", {name: /Durchlaufzettel scannen/}));
+    expect(ports.openGlobalCreate).toHaveBeenCalledExactlyOnceWith("DIRECT_INTAKE");
+    const assign = vi.fn();
+    vi.stubGlobal("location", {...globalThis.location,assign});
+    try {
+      fireEvent.click(screen.getByRole("button", {name:/Nächster Schritt.*Fertig melden/}));
+      expect(assign).toHaveBeenCalledExactlyOnceWith("/orders/m1-auftrag?von=werkstatt&pos=m1-position&werkzeug=report");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("liest nach einer bestätigten Auftragsänderung den Werkstattbestand erneut", async () => {
     const { default: WarendurchlaufIndex } = await import("../page");
     const mounted = render(await WarendurchlaufIndex());

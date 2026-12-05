@@ -1,7 +1,11 @@
 "use client";
 
 import {useEffect} from "react";
+import Image from "next/image";
+import type { OrderPartPhoto } from "@/lib/types/operationalOrder";
+import { useOrderPartPhoto } from "@/components/attachments/useOrderPartPhoto";
 import { useRouter } from "next/navigation";
+import { useKrGeraet } from "@/ui/kr";
 import { requestGlobalCreate } from "@/components/layout/GlobalCreateFlow";
 import { usePageView } from "@/hooks/usePageView";
 import { useOverlayStore } from "@/lib/overlayStore";
@@ -10,7 +14,11 @@ import {
   type WorkshopViewModel,
 } from "@/modules/werkstatt/public";
 
-/** App composition adapter: owns legacy app hooks and injects narrow Werkstatt ports. */
+function WerkstattTeilefoto({ original }: { original: OrderPartPhoto }) {
+  const src = useOrderPartPhoto(original);
+  return src ? <Image src={src} alt={original.part} width={480} height={320} unoptimized referrerPolicy="no-referrer" /> : null;
+}
+
 export function WerkstattAppAdapter({
   view,
 }: {
@@ -18,6 +26,7 @@ export function WerkstattAppAdapter({
 }) {
   usePageView();
   const router = useRouter();
+  const handy = useKrGeraet() === "handy";
   useEffect(() => {
     const refresh = () => router.refresh();
     window.addEventListener("kreile:intake-changed", refresh);
@@ -35,7 +44,17 @@ export function WerkstattAppAdapter({
       view={view}
       onRetry={() => router.refresh()}
       ports={{
-        onOpenOrder: openOrder,
+        teilefoto: foto => <WerkstattTeilefoto original={foto} />,
+        onOpenOrder: (...ziel) => {
+          const [id, focus, itemId] = ziel;
+          if (!handy || view.kind !== "data" || !view.pickerOrders.some(order => order.id === id && order.station === "galvanik")) {
+            return openOrder(...ziel);
+          }
+          const query = new URLSearchParams({ von: "werkstatt" });
+          if (itemId) query.set("pos", itemId);
+          if (focus) query.set("werkzeug", focus);
+          globalThis.location.assign(`/orders/${encodeURIComponent(id)}?${query}`);
+        },
         onOpenQuote:openQuote,
         onOpenGoodsOut: openOrder,
         onOpenWip: () => router.push("/warendurchlauf/galvanik"),

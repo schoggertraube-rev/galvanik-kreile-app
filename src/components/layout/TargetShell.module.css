@@ -43,23 +43,30 @@
 .moreGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .moreDockGrid {
   display: grid;
-  grid-template-columns: repeat(var(--gb-dock-mehr-spalten), minmax(0, 1fr));
-  gap: var(--gb-dock-mehr-abstand);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
 }
 .moreDockTile {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  min-block-size: var(--gb-dock-mehr-knopfhoehe);
+  justify-content: flex-start;
+  min-block-size: 60px;
   gap: var(--gb-dock-abstand);
-  padding: var(--gb-dock-mehr-abstand);
-  border-radius: var(--gb-dock-aktiv-radius);
+  padding: 9px 10px;
+  border-radius: 15px;
+  background:linear-gradient(156deg,#fffffff5,#f5f6f5de 48%,#dce2e1cc);
+  box-shadow:inset 0 1.5px 0 white,inset 1px 0 1px #ffffffab,inset 0 -1.5px 1px #626e713d,0 3px 6px -3px #33464a65;
   color: inherit;
-  text-align: center;
+  text-align: start;
   text-decoration: none;
   font: var(--gb-dock-mehr-schrift);
 }
+.moreDockTile:active {transform:translateY(1px);box-shadow:inset 0 2px 4px #33464a36}
+.handyMenukopf {display:flex;align-items:center;gap:10px;color:#19393b;font-size:20px;letter-spacing:-.025em}
+.handyMenukopf button {display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:linear-gradient(152deg,#fff,#dfe7e5);box-shadow:inset 0 1px 0 #fff,0 2px 4px #394d4640}
+.handyMenukopf svg {width:19px;height:19px}
+.moreDockAktionen .moreTile {border:0;border-radius:14px;background:linear-gradient(156deg,#fff,#e4e9e6);color:#264342;min-height:44px;padding:8px 12px}
 .moreDockTile:focus-visible { outline: var(--gb-fokus-breite) solid currentColor; outline-offset: -2px; }
 .moreDockTile svg { inline-size: var(--gb-icon-mass); block-size: var(--gb-icon-mass); }
 .moreDockAktionen {

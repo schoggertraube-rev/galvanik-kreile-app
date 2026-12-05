@@ -283,13 +283,13 @@ export async function readOrderEvidenceBatch(authorization:Pick<AuthorizationSna
    ORDER BY wanted.id,evidence.recorded_at DESC,evidence.evidence_key`);
    try{
     const {readHandoffIntakeOriginalsInTransaction}=await import('./orderStationAttachment');
-    return {rows,intake:await withTenantSavepoint(tx,child=>readHandoffIntakeOriginalsInTransaction(child,authorization,{orderIds}))};
+    return {rows,intake:await withTenantSavepoint(tx,child=>readHandoffIntakeOriginalsInTransaction(child,authorization,{orderIds},true))};
    }catch(error){console.error('[INTAKE_HANDOFF_EVIDENCE_UNAVAILABLE]',error);return {rows,intake:null};}
   });
   for(const id of orderIds){
    try{
     const linked=intake?.filter(file=>file.orderId===id);
-    const parts=linked ? [...new Set(linked.map(file=>file.itemId))] : null;
+    const parts=linked ? [...new Set(linked.filter(file=>file.uebergabe).map(file=>file.itemId))] : null;
     const files=authorization.permissions.includes("perm_op_photos") ? linked?.filter(file=>["image/jpeg","image/png","image/webp"].includes(file.mime))
       .map(({id,orderId,itemId,mime})=>({id,orderId,itemId,mime})) : undefined;
     result.set(id,{code:'OK',data:rows.filter(row=>row.order_target===id).map(row=>mapRecord(row,authorization,{targetType:'ORDER',targetId:id})),

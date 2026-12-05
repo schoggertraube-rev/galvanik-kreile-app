@@ -67,7 +67,7 @@ import {getOrderStationReceiptAction} from "@/app/warendurchlauf/actions";
 import {createOrderIntakeAction} from "@/app/actions/eingang.actions";
 import {leseVorgangsakteAction} from "@/app/actions/logging.actions";
 import {useGalvanikHandoffAttachmentPorts} from "@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter";
-import { DomainAttachmentPanel } from "@/components/attachments/DomainAttachmentPanel";
+import { DomainAttachmentPanel, uploadContextOriginal } from "@/components/attachments/DomainAttachmentPanel";
 import { CommunicationPanel } from "@/components/communication/CommunicationPanel";
 import {ComplaintPanel} from '@/modules/orders/public';
 import {getComplaints} from '@/app/actions/complaints.actions';
@@ -485,7 +485,7 @@ export function OrderCardAppAdapter({
   orderId: string;
   onOpenCustomer?: (id: string) => void;
   onClose?: () => void;
-  fallbackHref?: "/orders";
+  fallbackHref?: "/orders" | "/warendurchlauf";
   initialFocus?: OrderOverlayFocus;
   initialItemId?:string;
 }) {
@@ -1752,8 +1752,9 @@ export function OrderCardAppAdapter({
     router,
     storeCustomer,
   ]);
-  const close =
-    onClose ?? (fallbackHref ? () => router.replace(fallbackHref) : storeClose);
+  const close = onClose ?? (fallbackHref === "/warendurchlauf"
+    ? () => window.location.replace("/warendurchlauf?platte="+encodeURIComponent(orderId))
+    : fallbackHref ? () => router.replace(fallbackHref) : storeClose);
   const readRecord=useCallback<OrderRecordRead>(async()=>{
     const result=await leseVorgangsakteAction({typ:'auftrag',id:orderId});
     if(result.code!=='OK')return {code:'ERROR'};
@@ -1785,15 +1786,21 @@ export function OrderCardAppAdapter({
     const item=snapshot.card.items.find(candidate=>candidate.id===input.itemId);
     const line=item?.extraWork.find(candidate=>candidate.catalogPositionId===input.catalogPositionId);
     if(!item)return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.extraWorkError};
+    const key=JSON.stringify(["mehrarbeit",item.id,input.catalogPositionId,input.minutes,line?.lineVersion??0,snapshot.card.version]);
+    const request=requestId(key,snapshot.card.version);
+    const lineId=line?.lineId??request.clientEventId;
     const result=await changeOrderItemExtraWorkAction({
-      lineId:line?.lineId??crypto.randomUUID(),orderId,itemId:item.id,catalogPositionId:input.catalogPositionId,
+      lineId,orderId,itemId:item.id,catalogPositionId:input.catalogPositionId,
       minutes:input.minutes,active:true,expectedLineVersion:line?.lineVersion??0,
-      expectedOrderVersion:snapshot.card.version,clientEventId:crypto.randomUUID(),
+      expectedOrderVersion:request.expectedVersion,clientEventId:request.clientEventId,
     });
     if(result.code!=="OK")return {ok:false,message:result.message};
-    await load(true);
+    const fresh=await load(true);
+    if(!fresh?.card.items.find(p=>p.id===item.id)?.extraWork.some(l=>l.lineId===lineId && l.minutes===input.minutes && l.lineVersion===result.receipt.lineVersion))
+      return {ok:false,message:ORDER_CARD_TEMPLATE_COPY.handy.buchungNachladen};
+    forgetRequest(key,request.clientEventId);
     return {ok:true};
-  },[load,orderId,snapshot]);
+  },[forgetRequest,load,orderId,requestId,snapshot]);
   const materialRequests = useRef(new Map<string, MaterialRequest>());
   const photos = state.kind === "data" && state.card.id === orderId && !showingDevice ? state.card.partPhotos ?? [] : [];
   const gallery = photos.filter((photo, index) => photos.findIndex(other => other.receiptId === photo.receiptId) === index);
@@ -1861,6 +1868,18 @@ export function OrderCardAppAdapter({
         : <PartImage photo={photo}/>}
       onViewPhoto={id=>{setFailedImage(null);setViewedReceipt(id);}}
       initialPhotosOpen={initialFocus==='photos'}
+      onSavePartPhoto={snapshot && !showingDevice && offlineScope && hasPermission("perm_op_photos") && hasArea("auftraege") ? async (itemId,file,versuch) => {
+        const card=snapshot.card;
+        if(card.id!==orderId || !card.items.some(item=>item.id===itemId))return {code:"CONFLICT",message:ORDER_CARD_TEMPLATE_COPY.handy.fotoFehler};
+        const result=await uploadContextOriginal({auftragId:orderId,teilId:itemId,fotoArt:"teile",
+          phase:card.station==="angenommen"?"eingang":card.station==="galvanik"?"arbeit":"fertig",
+          ...(card.station==="galvanik"?{uebergabeVersion:card.version}:{})},file,offlineScope,versuch);
+        if(result.code==="OK"){
+          await load(true);
+          window.dispatchEvent(new Event("kreile-sync-orders"));
+        }
+        return result;
+      } : undefined}
       initialReport={initialFocus==='report'} initialGoodsOut={initialFocus==='goods-out'}
       initialTool={initialFocus === 'work-time' || initialFocus === 'extra-work' || initialFocus === 'extra-work-approval' ? initialFocus : undefined}
       onRecordExtraWorkReply={snapshot && !showingDevice && mayReadPrices && hasArea('auftraege') && hasArea('preise') && packageSwitches?.p3_werkstatt ? async input => {
@@ -1874,6 +1893,12 @@ export function OrderCardAppAdapter({
         return { ok: true };
       } : undefined}
       initialItemId={initialItemId}
+      onSelectItem={fallbackHref === "/warendurchlauf" ? id => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("pos", id);
+        url.searchParams.delete("werkzeug");
+        window.history.replaceState(window.history.state, "", url);
+      } : undefined}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
       photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
       pickupPanel={snapshot?.card.id===orderId && snapshot.card.freeze && snapshot.card.station==='fertig' &&
@@ -1916,6 +1941,7 @@ export function OrderCardAppAdapter({
       onOpenCustomer={onOpenCustomer ?? storeCustomer}
       onOpenInvoice={openInvoice}
       onClose={close}
+      onReload={() => { void load(true); }}
     />
     {invoiceCorrectionDialog?<InvoiceSourceCorrectionDialog orderNumber={invoiceCorrectionDialog.orderNumber} busy={feedback.kind==='submitting'}
       error={feedback.kind==='error'||feedback.kind==='conflict'?feedback.message:null}

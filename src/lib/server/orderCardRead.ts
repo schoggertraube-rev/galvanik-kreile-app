@@ -788,7 +788,36 @@ function nettoDerGrundpositionen(items: readonly OrderCardItem[]): number | null
   }
   return netto;
 }
-type TodayCardRow={kind:string;order_id:string;position:number;data:unknown};
+type CardSnapshotRow = { kind: string; order_id: string; position: number; data: unknown };
+
+function readCardSnapshot(
+  tx: import('./privilegedDb').PrivilegedTenantTransaction,
+  tenantId: string,
+  orderIds: readonly string[],
+) {
+  const ids = sql`ARRAY[${sql.join(orderIds.map(id => sql`${id}`), sql`, `)}]::text[]`;
+  return tx.execute<CardSnapshotRow>(sql`SELECT * FROM private.read_today_card_snapshot_v1(${tenantId}, ${ids})`);
+}
+
+function qualifyCardSnapshot(authorization: Pick<AuthorizationSnapshot, 'tenantId'>, rows: readonly CardSnapshotRow[]) {
+  const records = <T>(kind: string) => rows.filter(row => row.kind === kind).map(row => row.data as T);
+  const queues = records<QueueRow & OrderOriginRow>('queue');
+  if (!queues.length) return null;
+
+  const queue = qualifyOrderQueue(authorization, queues);
+  const origin = qualifyOrderOrigin(authorization, queues);
+  const content = records<ContentEventRow>('content');
+  if (content.length > 1) throw new Error('ORDER_CARD_CONTENT_EVENT_INVALID');
+  const items = qualifyCurrentOrderItems(
+    authorization, queue, origin.source === 'REKLAMATION_NACHARBEIT',
+    records<IntakeRow>('intake'), records<CurrentItemRow>('item'), content[0] ?? null, records<OrderPriceEvent>('price'),
+  );
+  const freeze = qualifyOrderFreeze(authorization, queue, items, records<ExtraWorkRow>('extra'), records<FreezeRow>('freeze'));
+  const handover = records<CardHandoverEvent>('handover');
+  if (handover.length > 1) throw new Error('ORDER_CARD_HANDOVER_EVENT_INVALID');
+  return { queue, origin, items, freeze, handover: handover[0] };
+}
+
 /** One snapshot query for the displayed order facts. Both projections use
  * the same current-item, intake/content/price, freeze and handover validators.
  * No actor list, agreement hints, timeline, print queue or assignment menu. */
@@ -803,12 +832,8 @@ export async function readTodayOrderCards(authorization:TodayOrderReadAuthorizat
  if(orderIds.length===0)return results;
  try{
   const {db}=await withPageReadPhase('cards.import',()=>import('@/db'));
-  const readRows=(nested:import('./privilegedDb').PrivilegedTenantTransaction,selectedIds:readonly string[])=>{
-   const ids=sql`ARRAY[${sql.join(selectedIds.map(id=>sql`${id}`),sql`, `)}]::text[]`;
-   return nested.execute<TodayCardRow>(sql`SELECT * FROM private.read_today_card_snapshot_v1(${authorization.tenantId},${ids})`);
-   };
-   let rows:TodayCardRow[];
-   try{rows=Array.from(await withPageReadPhase('cards.snapshot',()=>withPrivilegedTenantTransaction(authorization,tx=>withTenantSavepoint(tx,nested=>readRows(nested,orderIds)))));}
+   let rows:CardSnapshotRow[];
+   try{rows=Array.from(await withPageReadPhase('cards.snapshot',()=>withPrivilegedTenantTransaction(authorization,tx=>withTenantSavepoint(tx,nested=>readCardSnapshot(nested,authorization.tenantId,orderIds)))));}
    catch{
     rows=[];
     // The parent transaction has finished before acquiring child connections.
@@ -819,7 +844,7 @@ export async function readTodayOrderCards(authorization:TodayOrderReadAuthorizat
       // Keep the identical SQL and native tenant/savepoint contract. A valid
       // group stays one snapshot; only the failing group is divided further.
       // This avoids re-planning every UNION/view for every unaffected order.
-      rows.push(...await withPageReadPhase(selectedIds.length===1?'cards.one_snapshot':'cards.snapshot',()=>withPrivilegedTenantTransaction(authorization,isolated=>withTenantSavepoint(isolated,nested=>readRows(nested,selectedIds)))));
+      rows.push(...await withPageReadPhase(selectedIds.length===1?'cards.one_snapshot':'cards.snapshot',()=>withPrivilegedTenantTransaction(authorization,isolated=>withTenantSavepoint(isolated,nested=>readCardSnapshot(nested,authorization.tenantId,selectedIds)))));
      }catch(error){
       if(selectedIds.length===1){
        const id=selectedIds[0];
@@ -837,7 +862,7 @@ export async function readTodayOrderCards(authorization:TodayOrderReadAuthorizat
     const middle=Math.ceil(orderIds.length/2);
     await withPageReadPhase('cards.fallback',async()=>{if(orderIds.length===1)await readIsolated(orderIds);else await Promise.all([readIsolated(orderIds.slice(0,middle)),readIsolated(orderIds.slice(middle))]);});
    }
-   const byOrder=new Map<string,TodayCardRow[]>();
+   const byOrder=new Map<string,CardSnapshotRow[]>();
    for(const row of rows){const group=byOrder.get(row.order_id);if(group)group.push(row);else byOrder.set(row.order_id,[row]);}
    type PreparedCard={queue:ReturnType<typeof qualifyOrderQueue>;origin:ReturnType<typeof qualifyOrderOrigin>;items:OrderCardItem[];freeze:LiveOrderCard['freeze'];handover:CardHandoverEvent|undefined};
    const prepared=new Map<string,PreparedCard>();
@@ -850,15 +875,9 @@ export async function readTodayOrderCards(authorization:TodayOrderReadAuthorizat
     if(results.has(orderId))continue;
     try{
      const group=byOrder.get(orderId)??[];
-     const records=<T>(kind:string)=>group.filter(row=>row.kind===kind).map(row=>row.data as T);
-     const queues=records<QueueRow&OrderOriginRow>('queue');
-     if(!queues.length){results.set(orderId,{code:'NOT_FOUND',message:'Auftrag nicht verfügbar.'});continue;}
-     const queue=qualifyOrderQueue(authorization,queues),origin=qualifyOrderOrigin(authorization,queues),isReworkOrder=origin.source==='REKLAMATION_NACHARBEIT';
-     const content=records<ContentEventRow>('content');if(content.length>1)throw Error('ORDER_CARD_CONTENT_EVENT_INVALID');
-     const items=qualifyCurrentOrderItems(authorization,queue,isReworkOrder,records<IntakeRow>('intake'),records<CurrentItemRow>('item'),content[0]??null,records<OrderPriceEvent>('price'));
-     const freeze=qualifyOrderFreeze(authorization,queue,items,records<ExtraWorkRow>('extra'),records<FreezeRow>('freeze'));
-     const handover=records<CardHandoverEvent>('handover');if(handover.length>1)throw Error('ORDER_CARD_HANDOVER_EVENT_INVALID');
-     prepared.set(orderId,{queue,origin,items,freeze,handover:handover[0]});
+     const card=qualifyCardSnapshot(authorization,group);
+     if(card)prepared.set(orderId,card);
+     else results.set(orderId,{code:'NOT_FOUND',message:'Auftrag nicht verfügbar.'});
     }catch(error){failCard(orderId,error);}
    }
    await withPageReadPhase('cards.qualify',()=>withPrivilegedTenantTransaction(authorization,async tx=>{
@@ -938,68 +957,10 @@ export async function readLiveOrderCardSource(
 
   try {
     const data = await withPrivilegedTenantTransaction(authorization, async (tx) => {
-      const queueRows = await tx.execute<QueueRow>(sql`
-        SELECT id, tenant_id, version, order_number, customer_id, customer_name,
-               title, task, station, current_station, current_station_id, status,
-               intake_date, due_date::date::text AS due_date, created_at, tenant_integrity_ok,
-               (SELECT source.intake_source FROM public.orders source
-                WHERE source.id = queue.id AND source.tenant_id = queue.tenant_id) AS intake_source,
-               (SELECT source.handover_mode FROM public.orders source
-                WHERE source.id = queue.id AND source.tenant_id = queue.tenant_id) AS handover_mode
-        FROM private.v_operational_station_queue_v1 queue
-        WHERE id = ${input.orderId}
-        LIMIT 2
-      `);
-      if (queueRows.length === 0) return null;
-      const queue=qualifyOrderQueue(authorization,queueRows);
-
-      const originRows = await tx.execute<OrderOriginRow>(sql`
-        SELECT tenant_id, source, nacharbeit_zu,EXISTS(SELECT 1 FROM private.quote_conversion_receipts quote WHERE quote.tenant_id=orders.tenant_id AND quote.order_id=orders.id) AS has_commercial_quote
-        FROM public.orders orders
-        WHERE tenant_id = ${authorization.tenantId}
-          AND id = ${input.orderId}
-        LIMIT 2
-      `);
-      const origin=qualifyOrderOrigin(authorization,originRows);
-      const isReworkOrder=origin.source==='REKLAMATION_NACHARBEIT';
-
-      const currentRows = await tx.execute<CurrentItemRow>(sql`
-        SELECT id, name, quantity, material, surface_requested, execution_requested,
-               catalog_service_id::text AS catalog_service_id, unit,
-               CASE WHEN preis_netto IS NULL THEN NULL ELSE round(preis_netto * 100)::bigint END AS unit_price_cents,
-               vat_rate_basis_points, current_station_id
-        FROM public.items
-        WHERE tenant_id = ${authorization.tenantId}
-          AND order_id = ${input.orderId}
-        ORDER BY created_at, id
-      `);
-
-      const intakeRows = await tx.execute<IntakeRow>(sql`
-        SELECT tenant_id, order_id, customer_id, items_snapshot,
-               current_order_version, current_station, current_status, integrity_ok, surface_mapping_readable
-        FROM private.v_order_intake_receipts_v1
-        WHERE order_id = ${input.orderId}
-        ORDER BY recorded_at DESC
-        LIMIT 2
-      `);
-      const contentEvents = await tx.execute<ContentEventRow>(sql`
-        SELECT tenant_id, order_id, event_type, event_schema_version,
-               aggregate_version, status, payload
-        FROM public.events
-        WHERE tenant_id = ${authorization.tenantId}
-          AND order_id = ${input.orderId}
-          AND event_type = 'ORDER_CONTENT_CHANGED_V1'
-        ORDER BY aggregate_version DESC, created_at DESC
-        LIMIT 1
-      `);
-      const contentEvent=contentEvents[0]??null;
-      let priceEvents:OrderPriceEvent[]=[];
-      if(contentEvent){
-        priceEvents=await tx.execute<OrderPriceEvent>(sql`SELECT aggregate_version,payload FROM public.events WHERE tenant_id=${authorization.tenantId} AND order_id=${input.orderId}
-          AND event_type='ORDER_INVOICE_PRICES_SET_V1' AND status='success' AND event_schema_version=1 AND user_id IS NOT NULL
-          AND aggregate_version>${contentEvent!.aggregate_version} AND aggregate_version<=${queue.version} ORDER BY aggregate_version,created_at,id`);
-      }
-      const items=qualifyCurrentOrderItems(authorization,queue,isReworkOrder,intakeRows,currentRows,contentEvent,priceEvents);
+      const rows = await readCardSnapshot(tx, authorization.tenantId, [input.orderId]);
+      const snapshot = qualifyCardSnapshot(authorization, rows);
+      if (!snapshot) return null;
+      const { queue, origin, items, freeze: mappedFreeze, handover: handoverEvent } = snapshot;
 
       const customerRows = await tx.execute<{ phone: string | null; customer_number: string | null }>(sql`
         SELECT phone, customer_number FROM public.customers
@@ -1088,27 +1049,6 @@ export async function readLiveOrderCardSource(
         LIMIT 50
       `)).map((row) => mapLabelPrint(row, authorization.tenantId, queue.id));
 
-      const extraRows = await tx.execute<ExtraWorkRow>(sql`
-        SELECT tenant_id, order_id, item_id, line_id::text AS line_id,
-               catalog_position_id::text AS catalog_position_id,
-               catalog_position_name, minutes, hourly_rate_cents, amount_cents,
-               frozen, line_version, frozen_at, integrity_ok
-        FROM private.v_order_extra_work_live_v1
-        WHERE order_id = ${input.orderId}
-        ORDER BY item_id, catalog_position_name, catalog_position_id
-      `);
-      const freezeRows = await tx.execute<FreezeRow>(sql`
-        SELECT tenant_id, order_id, aggregate_version, freeze_id::text AS freeze_id,
-               rate_id::text AS rate_id, hourly_rate_cents, total_amount_cents,
-               line_count, frozen_at, integrity_ok
-        FROM private.v_order_frozen_receipts_v1
-        WHERE order_id = ${input.orderId}
-          AND active = true
-        ORDER BY occurred_at DESC
-        LIMIT 2
-      `);
-      const mappedFreeze=qualifyOrderFreeze(authorization,queue,items,extraRows,freezeRows);
-
       const canReadMoney = authorization.permissions.includes("perm_view_prices");
       const cancellationRows=queue.status==='storniert'?await tx.execute<{reason:string;at:string;actor:string;quoteId:string|null;quoteNumber:string|null}>(sql`SELECT event.notes AS reason,event.created_at::text AS at,coalesce(actor.full_name,'Name fehlt') AS actor,event.payload->>'quoteId' AS "quoteId",quote.quote_number AS "quoteNumber" FROM public.events event LEFT JOIN public.app_users actor ON actor.tenant_id=event.tenant_id AND actor.id=event.user_id LEFT JOIN private.quotes quote ON quote.tenant_id=event.tenant_id AND quote.id::text=event.payload->>'quoteId' WHERE event.tenant_id=${authorization.tenantId} AND event.order_id=${input.orderId} AND event.event_type='ORDER_CANCELLED_V1' AND event.status='success' ORDER BY event.created_at DESC,event.id DESC LIMIT 1`):[];
       // The awarded edition also owns operational unit facts. Read it once on
@@ -1120,7 +1060,6 @@ export async function readLiveOrderCardSource(
       }
       const commercialQuote=canReadMoney?awardedQuote:undefined;
       const cardItems=qualifiedItemUnits(items,awardedQuote);
-      const [handoverEvent]=await tx.execute<{id:string;event_type:string;payload:{receipt:{orderId:string;orderVersion:number;message:string;taskId:string|null;mailActor:{originalItemId:string}}}}>(sql`SELECT id,event_type,payload FROM public.events WHERE tenant_id=${authorization.tenantId} AND order_id=${input.orderId} AND event_type IN ('ORDER_HANDOVER_MAIL_V1','ORDER_HANDOVER_CHANGED_V1') AND event_schema_version=1 AND status='success' ORDER BY aggregate_version DESC,created_at DESC,id DESC LIMIT 1`);
       const handoverNotice=await qualifyHandoverNotice(tx,authorization,queue,handoverEvent);
       const activeComplaint=queue.station!=='fertig'?await (await import('./orderReleaseRead')).readOpenOrderComplaint(tx,authorization.tenantId,input.orderId):undefined;
       return {

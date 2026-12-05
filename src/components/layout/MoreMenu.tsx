@@ -11,6 +11,8 @@ import { Dialog, Icon } from '@/ui/kr';
 import { GlasNavigationsSymbol } from '@/ui/kr/design-final/Glasnavigation';
 import type { NavigationsEintrag } from '@/ui/navigation/register';
 import { OFFLINE_LOGOUT_COPY } from '@/ui/situationCatalog';
+import { WORKSHOP_TEMPLATE_COPY } from '@/ui/werkstattCopy';
+import { HandyZurueck } from '@/ui/kr/design-final/FeststandHandy';
 import styles from "./TargetShell.module.css";
 
 export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
@@ -78,7 +80,8 @@ export function MoreMenu({ open, oeffner, onClose, ziele, werkzeuge, amDock }: {
   </button>;
 
   return (
-    <Dialog titel="Mehr" icon="grid" oeffner={oeffner} onSchliessen={onClose} beschaeftigt={busy} amDock={amDock}>
+    <Dialog titel="Mehr" icon="grid" oeffner={oeffner} onSchliessen={onClose} beschaeftigt={busy} amDock={amDock} dataSpecId={amDock?"navigation.handymenue":undefined}>
+        {amDock && <div className={styles.handyMenukopf}><HandyZurueck onClick={onClose}/><strong>{pathname==="/warendurchlauf"?WORKSHOP_TEMPLATE_COPY.handyFeststand.werkstatt:WORKSHOP_TEMPLATE_COPY.handyFeststand.appMenue}</strong></div>}
         {logoutUnconfirmed && <p role="alert">{OFFLINE_LOGOUT_COPY.abmeldenNichtBestaetigt}</p>}
         <div className={amDock ? styles.moreDockGrid : styles.moreGrid}>
           {hasArea("mails") ? <a className={zielStil} data-spec-id="navigation.nachrichten" href="/nachrichten" onClick={nativeLink}>

@@ -145,8 +145,9 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
     if(path==='/nachrichten'){const event=new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'nachrichten'}});return !window.dispatchEvent(event);}
     router.push(path);return true;
   }}/> : null;
+  const handyBibliothek = device === 'handy' && pathname === '/warendurchlauf';
   const menuTargets = sichtbareNavigation(hidden).filter(entry =>
-    !['tag', 'werkstatt', 'nachrichten', 'einstellungen'].includes(entry.id));
+    (entry.id !== 'tag' || handyBibliothek) && !['werkstatt', 'nachrichten', 'einstellungen'].includes(entry.id));
   const schliesseUndOeffne = (ziel: string) => () => {
     if (device === 'handy' && moreMenu) {
       if (new URL(ziel, window.location.href).href === window.location.href) setMoreMenu(null);
@@ -159,7 +160,10 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const overlay = (werkstattWerkzeuge: ReactNode) => (
     <>
       <MoreMenu open={moreMenu !== null} oeffner={moreMenu?.oeffner} onClose={() => setMoreMenu(null)} ziele={menuTargets} amDock={device === 'handy'}
-        werkzeuge={device === 'handy' ? <>{workshop && werkstattWerkzeuge}{news}</> : null} />
+        werkzeuge={device === 'handy' ? <>{handyBibliothek && <>
+          <button type="button" className={styles.moreTile} onClick={() => { setMoreMenu(null); setSearchOpen(true); }}>{APP_SHELL_COPY.searchOpen}</button>
+          {permissions.hasPermission('perm_view_leitstand') && <button type="button" className={styles.moreTile} onClick={schliesseUndOeffne(ORDER_WEEK_ROUTE)}>{ORDER_WEEK_NAVIGATION.text}</button>}
+        </>}{workshop && werkstattWerkzeuge}{news}</> : null} />
       <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
       <OrderScannerDialog open={scannerOpener !== null} opener={scannerOpener} onOpenChange={open=>{if(!open)setScannerOpener(null);}} />
     </>
@@ -177,6 +181,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           navigationsleiste={navigationRail}
           aktiv={areaForPath(pathname)}
           tageskopf={pathname==='/'}
+          werkstattUebersicht={pathname==='/warendurchlauf'}
           kuerzel={permissions.initials || "K"}
           datum={aktuellesBetriebsdatum}
           ausgeblendet={hidden}

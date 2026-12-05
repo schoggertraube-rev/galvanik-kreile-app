@@ -1,6 +1,8 @@
 'use client';
 import Image from 'next/image';
+import { createPortal } from 'react-dom';
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { HandyNavigation } from './design-final/FeststandHandy';
 import { weiterMitEnter } from './tastatur';
 import { Icon, type IconName } from './Icon';
 import { Chip } from './Chip';
@@ -17,10 +19,10 @@ export type {Bereich} from '../navigation/register';
 export interface NavEintrag { id: Bereich; text: string; icon: IconName; badge?: { n: number; rot?: boolean }; }
 export interface AppShellProps {
   geraet: Geraet;
-  /** buero = Seitenleiste bzw. Dock · werkstatt = Kompaktkopf + feste Aktionsleiste */
+  /** Die Werkstattvariante ergänzt am Handy die Kurzbefehle. */
   variante: 'buero' | 'werkstatt';
   aktiv: Bereich; kuerzel: string; datum?: ReactNode;
-  tageskopf?: boolean;
+  tageskopf?: boolean; werkstattUebersicht?: boolean;
   /** vom Admin je Person gesperrte Bereiche (OE-2609-09) werden nicht angezeigt */
   ausgeblendet?: Bereich[]; badges?: Partial<Record<Bereich, { n: number; rot?: boolean }>>;
   suche: ReactNode; plus: ReactNode; neuigkeiten?:ReactNode;
@@ -32,21 +34,24 @@ export interface AppShellProps {
   /** nur variante=werkstatt */ onAuftragOeffnen?: () => void; onMehrarbeit?: () => void; onFertigMelden?: () => void;
   ebene?: ReactNode | ((werkstattWerkzeuge: ReactNode) => ReactNode); zustand?:ReactNode;children: ReactNode;
 }
-/** Navigation nach Gerät, nicht nach Rolle. Aktionsleiste NUR variante=werkstatt – nie auf Büro-Desktop (G3/G4). Kalender-Menüpunkt erst nach M365-Abnahme. */
+/** Auf Desktop und Tablet gehören Werkstattaktionen zum Auftrag. Der Rahmen liefert das Hauptmenü. */
 export function AppShell(p: AppShellProps) {
   const interactive = useHydrated();
   const [tageskopfZiel,setTageskopfZiel] = useState<HTMLDivElement|null>(null);
+  const [stationsziel, setStationsziel] = useState<HTMLDivElement | null>(null);
   const [menuOffen,setMenuOffen] = useState(false);
   const handy = p.geraet === 'handy';
   const leiste = p.navigationsleiste ?? p.geraet === 'desktop';
+  const handyBibliothek = Boolean(handy && p.werkstattUebersicht && !leiste);
+  const seitentitelImKopf = p.tageskopf || handyBibliothek;
   const klein = handy;
   const werkstatt = p.variante === 'werkstatt';
   const kopf = (
-    <header className={cx('kr-kopf', klein && styles.handyKopf, p.tageskopf && styles.tagKopf)}>
-      {p.tageskopf ? <div ref={setTageskopfZiel} className={styles.tagTitel}/> :
+    <header className={cx('kr-kopf', klein && styles.handyKopf, seitentitelImKopf && styles.tagKopf)}>
+      {seitentitelImKopf ? <div ref={setTageskopfZiel} className={styles.tagTitel}/> :
         <button type="button" className="kr-marke" aria-label="Startseite" disabled={!interactive} onClick={p.onStart}><span className="kr-logo">{KREILE_KOPF_KUERZEL}</span><span className="kr-marke-name">KREILE</span></button>}
       {!klein && p.neuigkeiten}
-      {p.suche}
+      {!handyBibliothek && p.suche}
       {p.datum && p.geraet === 'desktop' && <span className={cx('kr-datum',p.tageskopf&&styles.tagDatum)} aria-hidden={p.tageskopf||undefined}>{p.datum}</span>}
       {!klein && p.plus}
       {(!klein || p.tageskopf) && <button type="button" className="kr-avatar" aria-label={APP_SHELL_COPY.accountOpen} disabled={!interactive} onClick={event => p.onKonto(event.currentTarget)}>{p.kuerzel}</button>}
@@ -64,7 +69,7 @@ export function AppShell(p: AppShellProps) {
   ] : [];
   const werkstattKnopf = (aktion: typeof werkstattAktionen[number]) => <Glasknopf key={aktion.text}
     text={aktion.text} icon={<Icon name={aktion.icon} />} ton={aktion.ton} disabled={!interactive} onClick={aktion.ausloesen} />;
-  const werkstattLeiste = werkstattAktionen.filter(aktion => aktion.ausloesen && (!handy || aktion.ton === 'haupt'));
+  const werkstattLeiste = handyBibliothek ? [] : werkstattAktionen.filter(aktion => aktion.ausloesen && (!handy || aktion.ton === 'haupt'));
   const werkstattWeitere = handy ? werkstattAktionen.filter(aktion => aktion.ausloesen && aktion.ton !== 'haupt' && !aktion.imDock) : [];
   const ebene = typeof p.ebene === 'function' ? p.ebene(werkstattWeitere.length > 0
     ? <div className={styles.werkstattWerkzeuge}>{werkstattWeitere.map(werkstattKnopf)}</div> : null)
@@ -107,10 +112,11 @@ export function AppShell(p: AppShellProps) {
         oeffnen={{text: APP_SHELL_COPY.openMainMenu, icon: <Icon name="grid" />, ausloesen: () => setMenuOffen(true)}}
         schliessen={{text: APP_SHELL_COPY.closeMainMenu, icon: <Icon name="x" />, ausloesen: () => setMenuOffen(false)}} />
     : <Glasnavigation art="dock" kompakt={handy} label={APP_SHELL_COPY.mainMenu} aktiv={aktiv}
-        eintraege={dockEintraege} deaktiviert={!interactive} erfassung={erfassung}
+        eintraege={handyBibliothek ? [] : dockEintraege} deaktiviert={!interactive} erfassung={erfassung}
+        stationswahl={handyBibliothek ? <div ref={setStationsziel}/> : undefined}
         weitere={{text: 'Mehr', bezeichnung: APP_SHELL_COPY.moreAreas, icon: <GlasNavigationsSymbol bereich="mehr" />, eintraege: weitereZiele, aufrufen: oeffner => p.onNav('mehr', oeffner)}} />;
-  return <><a className={styles.skip} href="#main">{APP_SHELL_COPY.skipToContent}</a><div className="kr-streifen" /><div className={cx('kr-tshell', styles.rahmen, leiste ? styles.mitLeiste : styles.mitDock)}>
-    {kopf}{p.zustand}<main id="main" className="kr-inhalt"><TageskopfZiel.Provider value={tageskopfZiel}>{p.children}</TageskopfZiel.Provider></main>
+  return <><a className={styles.skip} href="#main">{APP_SHELL_COPY.skipToContent}</a>{!handyBibliothek && <div className="kr-streifen" />}<div data-handybibliothek={handyBibliothek || undefined} className={cx('kr-tshell', styles.rahmen, leiste ? styles.mitLeiste : styles.mitDock)}>
+    {kopf}{p.zustand}<main id="main" className="kr-inhalt"><TageskopfZiel.Provider value={tageskopfZiel}><Stationsziel.Provider value={stationsziel}><HandyNavigation.Provider value={{start:p.onStart,menue:button=>p.onNav("mehr",button)}}>{p.children}</HandyNavigation.Provider></Stationsziel.Provider></TageskopfZiel.Provider></main>
     {werkstattLeiste.length > 0 ? <>
       <nav className={styles.werkstattAktionen} aria-label="Werkstatt-Aktionen">
         {werkstattLeiste.map(werkstattKnopf)}
@@ -119,8 +125,10 @@ export function AppShell(p: AppShellProps) {
     </> : nav}
   </div>{ebene}</>;
 }
-export interface SeitenKopfProps { titel: string; werkzeug?: ReactNode; }
+export interface SeitenKopfProps { titel: string; werkzeug?: ReactNode; imRahmen?: boolean; }
 const TageskopfZiel=createContext<HTMLDivElement|null>(null);
+const Stationsziel = createContext<HTMLDivElement | null>(null);
+export function useWerkstattStationsziel() { return useContext(Stationsziel); }
 export function useTageskopfZiel() {
   const ziel = useContext(TageskopfZiel);
   // Eine nachgeladene Seite kann noch hydrieren, obwohl der Rahmen sein Portal bereits kennt.
@@ -128,8 +136,10 @@ export function useTageskopfZiel() {
   return hydriert ? ziel : null;
 }
 /** Genau EINE Überschrift je Seite (G5). Keine Overline, keine Unterzeile. */
-export function SeitenKopf({ titel, werkzeug }: SeitenKopfProps) {
-  return <div className="kr-seite-kopf"><h1 className="kr-seite-titel">{titel}</h1>{werkzeug && <div className="kr-seite-werkzeug">{werkzeug}</div>}</div>;
+export function SeitenKopf({ titel, werkzeug, imRahmen }: SeitenKopfProps) {
+  const ziel = useTageskopfZiel();
+  const kopf = <div className="kr-seite-kopf"><h1 className="kr-seite-titel">{titel}</h1>{werkzeug && <div className="kr-seite-werkzeug">{werkzeug}</div>}</div>;
+  return imRahmen && ziel ? createPortal(kopf, ziel) : kopf;
 }
 /** Runde 52: ein Größenkontext für Seite und alle darüber geöffneten Ebenen. */
 export function KrApp({ geraet, children, portal = false, vorfinal }: { geraet: Geraet; children: ReactNode; portal?: boolean; vorfinal?:boolean }) {

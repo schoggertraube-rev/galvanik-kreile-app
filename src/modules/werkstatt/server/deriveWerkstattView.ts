@@ -10,6 +10,11 @@ import type {
 
 function toWorkshopOrderCard(order: WerkstattSurfaceOrder): WorkshopOrderCard {
   return {
+    foto: order.foto,
+    erstesTeil: order.erstesTeil,
+    plattenPositionen:order.plattenPositionen,
+    offenePositionen: order.offenePositionen,
+    naechsterSchritt: order.naechsterSchritt,
     ausgabeFrei:order.ausgabeFrei,
     id: order.id,
     orderNumber: order.orderNumber,

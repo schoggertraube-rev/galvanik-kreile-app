@@ -34,16 +34,20 @@ export interface GlasDialogProps {
 export function isTopGlassDialog(element: HTMLElement | null) {
   const visible = [...document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"]:not(dialog)')]
     .filter(dialog => !dialog.closest('[hidden], [aria-hidden="true"]') && getComputedStyle(dialog).display !== 'none');
-  return (visible.findLast(dialog => dialog.matches(':modal')) ?? visible.at(-1)) === element;
+  const modal = visible.findLast(dialog => dialog.matches(':modal'));
+  const inner = modal && visible.findLast(dialog => dialog.matches(".feststandBlatt") && modal.contains(dialog));
+  return (inner ?? modal ?? visible.at(-1)) === element;
 }
 
 const blattVerlauf = 'kreileGlasblatt';
 const offeneBlaetter = new Set<string>();
+const interneRueckwege = new WeakSet<PopStateEvent>();
 
-function useBlattZurueck(
+export function useBlattZurueck(
   offen: boolean,
-  element: RefObject<HTMLDialogElement | null>,
+  element: RefObject<HTMLElement | null>,
   schliessen: () => boolean | void,
+  feststand = false,
 ) {
   const id = useId();
   const schliessenAktuell = useRef(schliessen);
@@ -51,7 +55,14 @@ function useBlattZurueck(
 
   useLayoutEffect(() => {
     if (!offen) return;
-    const ort = window.location.href;
+    const ort = () => {
+      const url=new URL(window.location.href);
+      if(feststand && url.pathname.startsWith('/orders/') && url.searchParams.get('von')==='werkstatt'){
+        url.searchParams.delete('pos');url.searchParams.delete('werkzeug');
+      }
+      return url.href;
+    };
+    const ursprung=ort();
     const eintrag = () => window.history.state?.[blattVerlauf] as string | undefined;
     const vorher = eintrag();
     const zustand = () => ({ ...window.history.state, [blattVerlauf]: id });
@@ -60,8 +71,8 @@ function useBlattZurueck(
     else window.history.pushState(zustand(), '');
     offeneBlaetter.add(id);
 
-    function zurueck() {
-      if (window.location.href !== ort || eintrag() === id || !isTopGlassDialog(element.current)) return;
+    function zurueck(event: PopStateEvent) {
+      if (interneRueckwege.has(event) || ort() !== ursprung || eintrag() === id || !isTopGlassDialog(element.current)) return;
       if (schliessenAktuell.current() === false) window.history.pushState(zustand(), '');
     }
     window.addEventListener('popstate', zurueck);
@@ -69,10 +80,21 @@ function useBlattZurueck(
       window.removeEventListener('popstate', zurueck);
       offeneBlaetter.delete(id);
       queueMicrotask(() => {
-        if (window.location.href === ort && eintrag() === id && !offeneBlaetter.has(id)) window.history.back();
+        if (ort() !== ursprung || eintrag() !== id || offeneBlaetter.has(id)) return;
+        if (!feststand) { window.history.back(); return; }
+        // Der asynchrone Rücksprung gehört zum geschlossenen Blatt. Ein inzwischen
+        // angetipptes Blatt behält seinen eigenen Eintrag und bleibt offen.
+        window.addEventListener('popstate', (event) => {
+          interneRueckwege.add(event);
+          const oben = [...offeneBlaetter].at(-1);
+          if (oben && ort() === ursprung && eintrag() !== oben) {
+            window.history.pushState({ ...window.history.state, [blattVerlauf]: oben }, '');
+          }
+        }, { once: true, capture: true });
+        window.history.back();
       });
     };
-  }, [offen, element, id]);
+  }, [offen, element, id, feststand]);
 }
 
 export function GlasDialog({

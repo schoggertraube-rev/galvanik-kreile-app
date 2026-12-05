@@ -31,10 +31,11 @@ export async function uploadDomainAttachment(targetType:'CUSTOMER'|'ORDER',targe
 }
 
 /** The cards and the workshop use the same original queue and read-back. */
-export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,scope:string|null) {
+export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,scope:string|null,versuch?:{itemId:string;id:string}) {
   if(!scope)return {code:'FORBIDDEN' as const,message:INTAKE_FILE_CONTEXT_COPY.contextForbidden};
-  const itemId=crypto.randomUUID(),id=crypto.randomUUID();
-  await retainPendingOriginal(scope,{id,itemId,kind:'file',file,deviceId:getIntakeDeviceId(),kontext});
+  const {itemId,id}=versuch??{itemId:crypto.randomUUID(),id:crypto.randomUUID()};
+  await retainPendingOriginal(scope,{id,itemId,kind:'file',file,deviceId:getIntakeDeviceId(),kontext,
+    ...(kontext.teilId && kontext.fotoArt==='teile'?{captureOrigin:'warenfoto' as const}:{})});
   const pending={code:'PENDING' as const,message:INTAKE_FILE_CONTEXT_COPY.pending};
   if(!navigator.onLine)return {...pending,queuedForReconnect:true as const};
   try{

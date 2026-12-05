@@ -1,3 +1,4 @@
+import { findOrderPartPhoto } from "@/lib/domain/evidenceVisibility";
 import {readWorkshopQuoteGoodsAction} from '@/app/actions/quotes.actions';
 import { hasAuthorizationArea, resolveAuthorization } from "@/lib/server/authorization";
 import {
@@ -19,26 +20,6 @@ const CONFLICT_MESSAGE = "Werkstattdaten enthalten widersprüchliche Auftragsken
 
 function render(view: WorkshopViewModel) {
   return <WerkstattAppAdapter view={view} />;
-}
-
-function toWerkstattSurfaceOrder(order: WarendurchlaufOrder): WerkstattSurfaceOrder {
-  return {
-    ausgabeFrei:order.ausgabeFrei,
-    id: order.id,
-    orderNumber: order.orderNumber,
-    customerName: order.customerName,
-    title: order.title,
-    itemDescription: order.itemDescription,
-    surfaceRequested: order.surfaceRequested,
-    station: order.station,
-    status: order.status,
-    statusText: order.statusText,
-    risk: order.risk,
-    dueDate: order.dueDate,
-    dueLabel: order.dueLabel,
-    dueValue: order.dueValue,
-    kurzfrist: order.kurzfrist,
-  };
 }
 
 function hasDuplicateCanonicalOrder(orders: readonly WarendurchlaufOrder[]) {
@@ -106,10 +87,49 @@ export default async function WarendurchlaufIndex() {
     return render({ kind: "conflict", message: CONFLICT_MESSAGE });
   }
 
-  if (wareneingangResult.data.length === 0 && galvanikResult.data.length === 0 && quoteGoodsResult.code==="OK"&&quoteGoodsResult.quotes.length===0&&!quoteGoodsResult.limited) {
+  if (wareneingangResult.data.length === 0 && galvanikResult.data.length === 0
+    && quoteGoodsResult.code === "OK" && quoteGoodsResult.quotes.length === 0 && !quoteGoodsResult.limited) {
     return render({ kind: "empty", canCreateOrder });
   }
 
+  const auftraege = [...wareneingangResult.data, ...galvanikResult.data];
+  const fotos = new Map<string, NonNullable<WerkstattSurfaceOrder["foto"]>>();
+  if (authorization.data.permissions.includes("perm_op_photos")) {
+    const { readOrderEvidenceBatch } = await import("@/lib/server/evidenceRead");
+    const mitTeilen = auftraege.filter(order => order.parts?.length);
+    const belege = await readOrderEvidenceBatch(authorization.data, mitTeilen.map(order => order.id));
+    for (const order of mitTeilen) {
+      const beleg = belege.get(order.id);
+      if (beleg?.code !== "OK") continue;
+      const foto = findOrderPartPhoto(authorization.data, order.id, order.parts.slice(0, 1), beleg.data, beleg.intakePhotoFiles);
+      if (foto) fotos.set(order.id, foto);
+    }
+  }
+  function toWerkstattSurfaceOrder(order: WarendurchlaufOrder): WerkstattSurfaceOrder {
+    const erstesTeil = order.parts?.[0];
+    return {
+      foto: fotos.get(order.id),
+      plattenPositionen: order.parts?.map(p => ({id:p.id,name:p.name,quantity:p.quantity})),
+      erstesTeil: erstesTeil ? { id: erstesTeil.id, name: erstesTeil.name, quantity: erstesTeil.quantity } : undefined,
+      offenePositionen: order.parts?.filter(part => part.currentStationId !== "fertig").length,
+      naechsterSchritt: order.task?.trim() || undefined,
+      ausgabeFrei:order.ausgabeFrei,
+      id: order.id,
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      title: order.title,
+      itemDescription: order.itemDescription,
+      surfaceRequested: order.surfaceRequested,
+      station: order.station,
+      status: order.status,
+      statusText: order.statusText,
+      risk: order.risk,
+      dueDate: order.dueDate,
+      dueLabel: order.dueLabel,
+      dueValue: order.dueValue,
+      kurzfrist: order.kurzfrist,
+    };
+  }
   return render({
     kind: "data",
     quoteGoods:quoteGoodsResult.code==="OK"?quoteGoodsResult.quotes:[],quoteGoodsLimited:quoteGoodsResult.code==="OK"&&quoteGoodsResult.limited,quoteGoodsError:quoteGoodsResult.code==="OK"?null:quoteGoodsResult.message,

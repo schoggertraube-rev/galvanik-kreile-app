@@ -1,6 +1,11 @@
 export type WorkshopQuoteGoods={id:string;number:string;customer:string;parts:string;due:string;kind:'expected'|'blocked'|'here';locations:string[];reason:string|null};
 /** Minimal real order surface injected by the route composition root. */
 export type WerkstattSurfaceOrder = {
+  foto?: import("@/lib/types/operationalOrder").OrderPartPhoto;
+  erstesTeil?: { id: string; name: string; quantity?: number; unit?: string | null };
+  plattenPositionen?: { id:string; name:string; quantity?:number; unit?:string|null }[];
+  offenePositionen?: number;
+  naechsterSchritt?: string;
   ausgabeFrei?:boolean;
   id: string;
   orderNumber: string;
@@ -20,7 +25,12 @@ export type WerkstattSurfaceOrder = {
 
 export type WorkshopOrderCard = Pick<
   WerkstattSurfaceOrder,
+  | "foto"
   | "ausgabeFrei"
+  | "plattenPositionen"
+  | "erstesTeil"
+  | "offenePositionen"
+  | "naechsterSchritt"
   | "id"
   | "orderNumber"
   | "customerName"
@@ -54,7 +64,8 @@ export type WerkstattKpiSnapshot = {
 
 /** App-owned interactions injected into the reusable Werkstatt UI. */
 export type WerkstattViewPorts = {
-  onOpenOrder: (orderId: string) => void;
+  teilefoto?: (foto: NonNullable<WorkshopOrderCard["foto"]>) => import("react").ReactNode;
+  onOpenOrder: (orderId: string, focus?: "work-time" | "extra-work" | "extra-work-approval" | "report", itemId?: string) => void;
   onOpenQuote?:(quoteId:string)=>void;
   onOpenGoodsOut: (orderId: string) => void;
   onOpenWip: () => void;
