@@ -74,12 +74,14 @@ export function SettingsAdminClient({
   catalogLocked,
   returnTo = null,
   openCatalog=false,
+  returnAfterHourlyRate = false,
 }: {
   initialSnapshot: SystemSettingsSnapshot;
   initialServices: CatalogService[];
   catalogLocked: string | null;
   returnTo?: string | null;
   openCatalog?:boolean;
+  returnAfterHourlyRate?: boolean;
 }) {
   const [rebuildingToday,setRebuildingToday]=useState(false);
   const { canManageCompany, canManageLogins } = initialSnapshot.capabilities ?? {
@@ -136,6 +138,9 @@ export function SettingsAdminClient({
   const companyReady = Object.entries(company).every(([key, value]) => key === "paymentTermDays" ? Number(value) > 0 : String(value).trim().length > 0);
   const catalogReady = catalogLocked === null && services.length > 0;
   const rateReady = hourlyRate.hourlyRateCents !== null;
+  const canReturn = returnAfterHourlyRate
+    ? canManageCompany && canManageFinancial && rateReady
+    : companyReady && (!canManageFinancial || catalogReady && rateReady);
   const currentUser = users.find((user) => user.isCurrent) ?? null;
   const visibleUsers = canManageLogins ? users : currentUser ? [currentUser] : [];
   const activeUsers = visibleUsers.filter((user) => user.active);
@@ -387,7 +392,7 @@ export function SettingsAdminClient({
         <div><strong>Firmendaten</strong>{companyReady ? <span>vollständig</span> : <Link href="#company-data">fehlt – in Firmendaten eintragen</Link>}</div>
         {canManageFinancial ? <div><strong>Leistung mit Preis</strong><span>{catalogReady ? "vorhanden" : "noch offen"}</span></div> : null}
         {canManageFinancial ? <div><strong>Stundensatz</strong><span>{rateReady ? "gespeichert" : "noch offen"}</span></div> : null}
-        {companyReady && (!canManageFinancial || catalogReady && rateReady) && returnTo ? <Link href={returnTo}>Zurück zum vorherigen Vorgang</Link> : null}
+        {canReturn && returnTo ? <Link href={returnTo}>Zurück zum vorherigen Vorgang</Link> : null}
       </div>
       <div id="company-data" className={styles.grid}>{field("companyName", E_INVOICE_SETTINGS_COPY.fieldLabels.companyName)}{field("street", E_INVOICE_SETTINGS_COPY.fieldLabels.street)}{field("zip", E_INVOICE_SETTINGS_COPY.fieldLabels.zip)}{field("city", E_INVOICE_SETTINGS_COPY.fieldLabels.city)}{field("country", E_INVOICE_SETTINGS_COPY.fieldLabels.country)}{field("taxId", E_INVOICE_SETTINGS_COPY.fieldLabels.taxId)}{field("taxNumber", E_INVOICE_SETTINGS_COPY.fieldLabels.taxNumber)}{field("iban", E_INVOICE_SETTINGS_COPY.fieldLabels.iban)}{field("bic", E_INVOICE_SETTINGS_COPY.fieldLabels.bic)}{field("bankName", E_INVOICE_SETTINGS_COPY.fieldLabels.bankName)}{field("paymentTermDays", E_INVOICE_SETTINGS_COPY.fieldLabels.paymentTermDays, "number")}{field("logoUrl", E_INVOICE_SETTINGS_COPY.fieldLabels.logoUrl)}</div>
       <div className={styles.grid}>

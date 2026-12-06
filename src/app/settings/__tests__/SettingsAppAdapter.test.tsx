@@ -10,6 +10,7 @@ const ports = vi.hoisted(() => ({
   readSettings: vi.fn(),
   saveFeature: vi.fn(),
   saveCompany: vi.fn(),
+  saveHourlyRate: vi.fn(),
   changeOwnPin: vi.fn(),
   saveManagedUser: vi.fn(),
   createManagedUser: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("@/app/actions/settings.actions", () => ({
   saveDayCalendarSettingsAction:vi.fn().mockResolvedValue({code:'OK'}),
   readEmailTemplatesAction: vi.fn().mockResolvedValue({code:'OK',templates:[]}),
 }));
-vi.mock("@/app/actions/orders.actions", () => ({ setExtraWorkHourlyRateAction: vi.fn() }));
+vi.mock("@/app/actions/orders.actions", () => ({ setExtraWorkHourlyRateAction: ports.saveHourlyRate }));
 
 import { SettingsAppAdapter } from "../SettingsAppAdapter";
 
@@ -80,6 +81,26 @@ describe("Gregor system administration composition", () => {
     expect(screen.getByRole("button",{name:"Firmendaten speichern"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Leistungskatalog"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Stundensatz Mehrarbeit (€/h)")).not.toBeInTheDocument();
+  });
+
+  it("kehrt aus der Auftragskarte nach dem gespeicherten Stundensatz direkt zurück", async () => {
+    const returnTo = "/orders/test-auftrag?pos=test-teil&werkzeug=report";
+    ports.saveHourlyRate.mockResolvedValue({
+      code: "OK", receipt: { rateId: "test-satz", hourlyRateCents: 6000, aggregateVersion: 1 },
+    });
+    const view = render(await SettingsAppAdapter({ returnTo, returnAfterHourlyRate: true }));
+    expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Stundensatz Mehrarbeit (€/h)"), { target: { value: "60,00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stundensatz speichern" }));
+    expect(await screen.findByRole("link", { name: "Zurück zum vorherigen Vorgang" })).toHaveAttribute("href", returnTo);
+
+    const source = await ports.readSettings();
+    ports.readSettings.mockResolvedValue({ ...source, snapshot: { ...source.snapshot,
+      extraWorkHourlyRate: { rateId: "test-satz", hourlyRateCents: 6000, version: 1 } } });
+    view.unmount();
+    render(await SettingsAppAdapter({ returnTo }));
+    expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
   });
 
   it("opens the catalog tab directly when the existing settings grant permits it",async()=>{

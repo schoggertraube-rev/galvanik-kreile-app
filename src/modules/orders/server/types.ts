@@ -157,7 +157,7 @@ export type OrderCardActionPorts = {
   photo?: OrderCardActionAvailability;
   handoff: OrderCardActionAvailability;
   evidence: OrderCardActionAvailability;
-  freeze: OrderCardActionAvailability;
+  freeze: OrderCardActionAvailability & { canSetHourlyRate?: boolean };
   invoice: OrderCardActionAvailability;
   payment: OrderCardActionAvailability;
   goodsOut: OrderCardActionAvailability;

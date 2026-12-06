@@ -936,3 +936,19 @@ it("öffnet die Korrektur im Handyverlauf nur für die ausgewählte Position mit
   fireEvent(andererVerlauf.parentElement!, new Event("toggle"));
   expect(screen.queryByRole("button", { name: "Stand korrigieren" })).not.toBeInTheDocument();
 });
+
+it("zeigt den Einrichtungslink nur mit dem Recht zur Stundensatzpflege", () => {
+  const renderCard = (canSetHourlyRate: boolean) => <OrderCardView onClose={vi.fn()} onOpenCustomer={vi.fn()}
+    state={{ kind: "data", card: { ...card, station: "galvanik" } }}
+    actions={{ ...actions, freeze: { visible: true, enabled: false, reason: "Ein gültiger Stundensatz fehlt.", canSetHourlyRate } }}/>;
+  const view = render(renderCard(false));
+  expect(screen.getByText("Ein gültiger Stundensatz fehlt.")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Stundensatz jetzt einrichten" })).not.toBeInTheDocument();
+  view.rerender(renderCard(true));
+  const link = screen.getByRole("link", { name: "Stundensatz jetzt einrichten" });
+  const settings = new URL(link.getAttribute("href")!, "https://kreile.invalid");
+  expect(settings.pathname).toBe("/settings");
+  expect(settings.searchParams.get("tab")).toBe("extra-work-rate");
+  expect(settings.searchParams.get("returnTo")).toBe("/orders/order-1?pos=item-1&werkzeug=report");
+  expect(settings.hash).toBe("#extra-work-rate");
+});

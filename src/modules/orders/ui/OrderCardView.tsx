@@ -548,8 +548,16 @@ export function OrderCardView({
       {openInvoicePdf ? <><Button art="sekundaer" icon="file" text="Rechnungs-PDF öffnen" onClick={openInvoicePdf} /><Hinweis ton="warn">{E_INVOICE_COPY.printNotice}</Hinweis></> : null}
     </KartenBlock>}
   </>;
+  const positionsziel = selectedItem
+    ? "?" + new URLSearchParams({ pos: selectedItem.id, werkzeug: "report" }).toString()
+    : "";
+  const auftragsziel = `/orders/${encodeURIComponent(card.id)}${positionsziel}`;
   const feedback = <>
-    {!serverBusy && actions.freeze.visible && !actions.freeze.enabled && actions.freeze.reason?.includes("Stundensatz") ? <Hinweis ton="warn">{actions.freeze.reason} <a href={`/settings?returnTo=${encodeURIComponent(`/orders/${card.id}`)}#extra-work-rate`}>Stundensatz jetzt einrichten</a>.</Hinweis> : null}
+    {!serverBusy && actions.freeze.visible && !actions.freeze.enabled && actions.freeze.reason?.includes("Stundensatz") ? (
+      <Hinweis ton="warn">{actions.freeze.reason}
+        {actions.freeze.canSetHourlyRate ? <> <a href={`/settings?tab=extra-work-rate&returnTo=${encodeURIComponent(auftragsziel)}#extra-work-rate`}>Stundensatz jetzt einrichten</a>.</> : null}
+      </Hinweis>
+    ) : null}
     {!responsibilityFeedback&&actions.feedback.kind !== "idle" ? (actions.feedback.kind === "submitting"||actions.feedback.kind === "pending") ? <Zustand art="laedt" text={actions.feedback.message} /> : <Hinweis ton={actions.feedback.kind === "success" ? "ok" : "warn"}>{actions.feedback.message}{(actions.feedback.kind === "error" || actions.feedback.kind === "conflict") && actions.feedback.correction && actions.onCorrectInvoiceSource ? <Button art="sekundaer" icon="edit" text={actions.feedback.correction.label} onClick={actions.onCorrectInvoiceSource} /> : null}{actions.feedback.kind === "conflict" ? <Button art="sekundaer" icon="refresh" text="Neu laden" onClick={() => void actions.onReload()} /> : null}</Hinweis> : null}
     {card.invoiceMailWaiting?<Hinweis icon="mail"><span role="status" data-spec-id="auftrag.rechnungsmail-wartet">{card.invoiceMailWaiting}</span></Hinweis>:null}
     {notice ? <Hinweis ton="warn">{notice}</Hinweis> : null}
