@@ -88,19 +88,26 @@ describe("Gregor system administration composition", () => {
     ports.saveHourlyRate.mockResolvedValue({
       code: "OK", receipt: { rateId: "test-satz", hourlyRateCents: 6000, aggregateVersion: 1 },
     });
-    const view = render(await SettingsAppAdapter({ returnTo, returnAfterHourlyRate: true }));
-    expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
+    const originalUrl = window.location.href;
+    window.history.replaceState(null, "", "#extra-work-rate");
+    try {
+      const view = render(await SettingsAppAdapter({ returnTo }));
+      expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Stundensatz Mehrarbeit (€/h)"), { target: { value: "60,00" } });
-    fireEvent.click(screen.getByRole("button", { name: "Stundensatz speichern" }));
-    expect(await screen.findByRole("link", { name: "Zurück zum vorherigen Vorgang" })).toHaveAttribute("href", returnTo);
+      fireEvent.change(screen.getByLabelText("Stundensatz Mehrarbeit (€/h)"), { target: { value: "60,00" } });
+      fireEvent.click(screen.getByRole("button", { name: "Stundensatz speichern" }));
+      expect(await screen.findByRole("link", { name: "Zurück zum vorherigen Vorgang" })).toHaveAttribute("href", returnTo);
 
-    const source = await ports.readSettings();
-    ports.readSettings.mockResolvedValue({ ...source, snapshot: { ...source.snapshot,
-      extraWorkHourlyRate: { rateId: "test-satz", hourlyRateCents: 6000, version: 1 } } });
-    view.unmount();
-    render(await SettingsAppAdapter({ returnTo }));
-    expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
+      const source = await ports.readSettings();
+      ports.readSettings.mockResolvedValue({ ...source, snapshot: { ...source.snapshot,
+        extraWorkHourlyRate: { rateId: "test-satz", hourlyRateCents: 6000, version: 1 } } });
+      view.unmount();
+      window.history.replaceState(null, "", "#company-data");
+      render(await SettingsAppAdapter({ returnTo }));
+      expect(screen.queryByRole("link", { name: "Zurück zum vorherigen Vorgang" })).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+    }
   });
 
   it("opens the catalog tab directly when the existing settings grant permits it",async()=>{

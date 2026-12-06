@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {MANAGED_USER_COPY,PAGE_READ_COPY,TODAY_MODEL_COPY} from "@/ui/situationCatalog";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import {
   changeOwnPinAction,
   createManagedUserAction,
@@ -68,20 +68,26 @@ function suggestedShortCode(fullName: string): string {
   return (initials || fullName.replace(/[^A-Za-zÄÖÜäöü0-9]/g, "").slice(0, 2).toUpperCase()).slice(0, 3);
 }
 
+function subscribeSettingsAnchor(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+const hourlyRateAnchorActive = () => window.location.hash === "#extra-work-rate";
+const noSettingsAnchorOnServer = () => false;
+
 export function SettingsAdminClient({
   initialSnapshot,
   initialServices,
   catalogLocked,
   returnTo = null,
   openCatalog=false,
-  returnAfterHourlyRate = false,
 }: {
   initialSnapshot: SystemSettingsSnapshot;
   initialServices: CatalogService[];
   catalogLocked: string | null;
   returnTo?: string | null;
   openCatalog?:boolean;
-  returnAfterHourlyRate?: boolean;
 }) {
   const [rebuildingToday,setRebuildingToday]=useState(false);
   const { canManageCompany, canManageLogins } = initialSnapshot.capabilities ?? {
@@ -138,7 +144,9 @@ export function SettingsAdminClient({
   const companyReady = Object.entries(company).every(([key, value]) => key === "paymentTermDays" ? Number(value) > 0 : String(value).trim().length > 0);
   const catalogReady = catalogLocked === null && services.length > 0;
   const rateReady = hourlyRate.hourlyRateCents !== null;
-  const canReturn = returnAfterHourlyRate
+  const hourlyRateAnchor = useSyncExternalStore(subscribeSettingsAnchor, hourlyRateAnchorActive, noSettingsAnchorOnServer);
+  const backToOrder = hourlyRateAnchor && returnTo?.startsWith("/orders/");
+  const canReturn = backToOrder
     ? canManageCompany && canManageFinancial && rateReady
     : companyReady && (!canManageFinancial || catalogReady && rateReady);
   const currentUser = users.find((user) => user.isCurrent) ?? null;

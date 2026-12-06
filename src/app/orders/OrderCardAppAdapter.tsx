@@ -1636,18 +1636,15 @@ export function OrderCardAppAdapter({
         operate,
         operate ? null : "Ihre Rolle darf keinen Zustandsbeleg hinzufügen.",
       ),
-      freeze: {
-        ...availability(
-          card?.station === "galvanik",
-          operate && Boolean(snapshot?.master?.currentRate),
-          !operate
-            ? "Ihre Rolle darf den Abschluss nicht auslösen."
-            : !snapshot?.master?.currentRate
-              ? "Ein gültiger Stundensatz fehlt."
-              : null,
-        ),
-        canSetHourlyRate: hasArea("einstellungen") && hasArea("preise"),
-      },
+      freeze: availability(
+        card?.station === "galvanik",
+        operate && Boolean(snapshot?.master?.currentRate),
+        !operate
+          ? "Ihre Rolle darf den Abschluss nicht auslösen."
+          : !snapshot?.master?.currentRate
+            ? "Ein gültiger Stundensatz fehlt."
+            : null,
+      ),
       invoice: availability(
         invoiceReady,
         finance,
