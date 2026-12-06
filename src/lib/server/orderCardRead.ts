@@ -579,6 +579,18 @@ export function canViewOrderCard(authorization: Pick<AuthorizationSnapshot,'perm
   return authorization.permissions.includes("perm_view_leitstand");
 }
 
+export function checkLiveOrderCardRead(
+  authorization: Pick<AuthorizationSnapshot, "permissions">,
+  input: { orderId: string },
+): Exclude<OrderCardReadResult<never>, { code: "OK" }> | undefined {
+  if (!hasExactKeys(input, ["orderId"]) || !validId(input.orderId)) {
+    return { code: "VALIDATION_ERROR", message: "Ungültige Auftragskennung." };
+  }
+  if (!canViewOrderCard(authorization)) {
+    return { code: "FORBIDDEN", message: "Auftragskarte ist nicht erlaubt." };
+  }
+}
+
 type OrderPriceEvent={aggregate_version:number;payload:{prices:unknown}};
 function qualifyCurrentOrderItems(authorization:Pick<AuthorizationSnapshot,'tenantId'>,queue:QueueRow,isReworkOrder:boolean,intakeRows:IntakeRow[],currentRows:CurrentItemRow[],contentEvent:ContentEventRow|null,priceEvents:OrderPriceEvent[]){
       const intake = intakeRows[0];
@@ -948,12 +960,8 @@ export async function readLiveOrderCardSource(
   authorization: Pick<AuthorizationSnapshot,'tenantId'|'permissions'>,
   input: { orderId: string },
 ): Promise<OrderCardReadResult<LiveOrderCardSource>> {
-  if (!hasExactKeys(input, ["orderId"]) || !validId(input.orderId)) {
-    return { code: "VALIDATION_ERROR", message: "Ungültige Auftragskennung." };
-  }
-  if (!canViewOrderCard(authorization)) {
-    return { code: "FORBIDDEN", message: "Auftragskarte ist nicht erlaubt." };
-  }
+  const denied = checkLiveOrderCardRead(authorization, input);
+  if (denied) return denied;
 
   try {
     const data = await withPrivilegedTenantTransaction(authorization, async (tx) => {

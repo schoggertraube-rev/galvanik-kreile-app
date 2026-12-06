@@ -150,13 +150,17 @@ async function readAuthorizedCompanyLetter(auth:AuthorizationSnapshot){
  return {code:'OK' as const,...(company.code==='OK'?{companyName:company.company.companyName}:{})};
 }
 
+function readAuthorizedPageReadSettings(auth: AuthorizationSnapshot) {
+  return withPageReadPhase("action.settings", () => readPageReadSettings(auth));
+}
+
 /** Existing settings read; invoice transport may also request its sender name. */
 export async function readPageReadSettingsAction(input?:{includeCompanyName:true}){
  if(input!==undefined&&(!input||Object.keys(input).join(',')!=='includeCompanyName'||input.includeCompanyName!==true))return {code:'SOURCE_INCOMPLETE' as const};
  const authorization=await resolveAuthorization();
  if(!authorization.ok)return {code:'FORBIDDEN' as const};
  try{
-  const settings=await withPageReadPhase('action.settings',()=>readPageReadSettings(authorization.data));
+  const settings=await readAuthorizedPageReadSettings(authorization.data);
   const company=input?.includeCompanyName?await readAuthorizedCompanyLetter(authorization.data):null;
   return {code:'OK' as const,settings,...(company?.code==='OK'&&company.companyName!==undefined?{companyName:company.companyName}:{})};
  }
@@ -581,34 +585,39 @@ async function readAuthorizedTodayOrderRows(auth:AuthorizationSnapshot,orderIds:
 
 export async function getLiveOrderCardAction(input:{orderId:string}):ReturnType<typeof readLiveOrderCardForPage>{
  const inherited=hasPageReadBudget();
- return withPageReadBudget(async()=>{
-  if(!inherited){
-   const settings=await readPageReadSettingsAction();
-   if(settings.code==='OK')configurePageReadBudget(settings.settings.queryTimeoutMs);
-  }
-  return readLiveOrderCardForPage(input);
- },DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
+ return withPageReadBudget(() => readLiveOrderCardForPage(input, !inherited), DEFAULT_PAGE_READ_SETTINGS.queryTimeoutMs);
 }
 
 async function readLiveOrderCardForPage(
   input: { orderId: string },
+  configureBudget: boolean,
 ): Promise<OrderCardActionResult<{ serverReadAt?:string; cacheLoginScope?:string; handoverConsequences?:Awaited<ReturnType<typeof import('@/lib/server/commands/immutableInvoiceCommand').readInvoiceShippingConsequences>>; nextActionRule?:ReturnType<typeof import('@/lib/server/v45OrderRead').readV45OrderRule>; card: LiveOrderCard; evidence: EvidenceReadRecord[]; partPhotos?: ReturnType<typeof import("@/lib/domain/evidenceVisibility").orderPartPhotos>; intakePhotoParts?:readonly string[]|null; customerInformed?:Awaited<ReturnType<typeof import('@/lib/server/orderReleaseRead').readOrderInformed>>; manualShipping?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readManualShipping>>; printQueue?:Awaited<ReturnType<typeof import('@/modules/orders/server-public').readOrderPrintQueue>>; pickupAppointment?:Awaited<ReturnType<typeof import('@/lib/server/pickupAppointmentPort').readOrderPickupAppointment>>; scrapReports?: import('@/modules/orders/public').OrderCardModel['scrapReports']; teilmeldungsstaende?: import('@/modules/orders/public').OrderCardModel['teilmeldungsstaende']; extraWorkReceipts?: {id:string;version:number;receiptId:string}[] }>> {
   noStore();
   try {
-    const authorization = await resolveOrderCardAuthorization();
+    const authorization = await withPageReadPhase("action.auth", resolveOrderCardAuthorization);
     if (!authorization.ok) return authorization.result;
-    const [{ readLiveOrderCard }, { readOrderEvidenceBatch }] = await Promise.all([
+    if (configureBudget) {
+      const settings = await readAuthorizedPageReadSettings(authorization.data).catch(() => undefined);
+      if (settings) configurePageReadBudget(settings.queryTimeoutMs);
+    }
+    const [{ checkLiveOrderCardRead, readLiveOrderCard }, { readOrderEvidenceBatch }, { readOrderInformed }] = await Promise.all([
       import("@/lib/server/orderCardRead"),
       import("@/lib/server/evidenceRead"),
+      import("@/lib/server/orderReleaseRead"),
     ]);
-    const card = await readLiveOrderCard(authorization.data, input);
+    const denied = checkLiveOrderCardRead(authorization.data, input);
+    if (denied) return denied;
+    const [card, customerInformed] = await Promise.all([
+      withPageReadPhase("action.cards", () => readLiveOrderCard(authorization.data, input)),
+      withPageReadPhase("action.informed", () => readOrderInformed(authorization.data, input.orderId)),
+    ]);
     if (card.code !== "OK") return card;
     // These qualified sources depend on the card identity/version, not on
     // each other. Keep one read budget and preserve every source's own guard.
-    const [{readInvoiceShippingConsequences},{readInvoiceVat},fundament,orders,tasks,{readOrderInformed},{readOrderPickupAppointment},{readV45OrderRule},{getPaymentState}]=await Promise.all([
+    const [{readInvoiceShippingConsequences},{readInvoiceVat},fundament,orders,tasks,{readOrderPickupAppointment},{readV45OrderRule},{getPaymentState}]=await Promise.all([
       import('@/lib/server/commands/immutableInvoiceCommand'),import('@/modules/accounting/server-public'),
       import('@/modules/fundament/server-public'),import('@/modules/orders/server-public'),import('@/modules/tasks/server-public'),
-      import('@/lib/server/orderReleaseRead'),import('@/lib/server/pickupAppointmentPort'),import('@/lib/server/v45OrderRead'),import('@/lib/server/paymentSummaryRead'),
+      import('@/lib/server/pickupAppointmentPort'),import('@/lib/server/v45OrderRead'),import('@/lib/server/paymentSummaryRead'),
     ]);
     const readCredit=canReadOrderPaymentCredit(authorization.data)?async(tx:import('@/lib/server/privilegedDb').PrivilegedTenantTransaction,tenantId:string,customerId:string)=>{
       const [{readCustomerCreditInTransaction},{readCustomerProfile}]=await Promise.all([import('@/modules/accounting/server-public'),import('@/modules/customers/server-public')]);
@@ -662,14 +671,14 @@ async function readLiveOrderCardForPage(
           const contracts=await withPrivilegedTenantTransaction(authorization.data,tx=>orders.leseMehrarbeitBuchungenInTransaction(tx,authorization.data.tenantId,[card.data.id]));
           return (contracts.get(card.data.id)?.positionen??[]).map(row=>({id:row.id,version:row.version,receiptId:row.buchungsId}));
         }).catch(()=>{console.error("[ORDER_EXTRA_WORK_RECEIPT_SOURCE_UNAVAILABLE]");return undefined;}) : undefined;
-    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,customerInformed,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige,scrapReports,teilmeldungsstaende,extraWorkReceipts]=await Promise.all([
+    const [handoverTask,shippingSettings,handoverConsequences,evidence,actors,manualShipping,printQueue,pickupAppointment,payment,cacheLoginScope,terminAnzeige,scrapReports,teilmeldungsstaende,extraWorkReceipts]=await Promise.all([
       card.data.handoverNotice?.taskId?(async()=>{const {withPrivilegedTenantTransaction}=await import('@/lib/server/privilegedDb');return withPrivilegedTenantTransaction(authorization.data,tx=>tasks.readOrderHandoverTaskState(tx,authorization.data,{orderId:card.data.id,taskId:card.data.handoverNotice!.taskId!}));})():Promise.resolve(undefined),
       card.data.handoverMode==='shipping'?fundament.readShippingSettings({tenantId:authorization.data.tenantId,actorId:authorization.data.userId,canRead:true}):Promise.resolve(undefined),
-      readInvoiceShippingConsequences(authorization.data,{orderId:card.data.id,expectedVersion:card.data.version,manualHandoverEventId:card.data.handoverNotice?.manualEventId},readInvoiceVat,fundament.readShippingSettingsInTransaction),
-      readOrderEvidenceBatch(authorization.data,[input.orderId]).then(results=>results.get(input.orderId)),
+      withPageReadPhase("action.shipping", () => readInvoiceShippingConsequences(authorization.data,{orderId:card.data.id,expectedVersion:card.data.version,manualHandoverEventId:card.data.handoverNotice?.manualEventId},readInvoiceVat,fundament.readShippingSettingsInTransaction)),
+      withPageReadPhase("action.evidence", () => readOrderEvidenceBatch(authorization.data,[input.orderId]).then(results=>results.get(input.orderId))),
       orders.readOrderActors(authorization.data,{orderId:input.orderId,version:card.data.version}),
       card.data.handoverMode==='shipping'?readManualShippingForOrder(authorization.data,input.orderId):Promise.resolve(undefined),
-      readOrderInformed(authorization.data,input.orderId),orders.readOrderPrintQueue(authorization.data,input.orderId),
+      orders.readOrderPrintQueue(authorization.data,input.orderId),
       readOrderPickupAppointment(authorization.data,input.orderId),
       card.data.station==='fertig'?getPaymentState(authorization.data,input.orderId,readCredit):Promise.resolve(undefined),
       readCacheLoginScope(),
