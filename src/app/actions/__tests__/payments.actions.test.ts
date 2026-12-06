@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { confirmPaymentAction, setPaymentModeAction } from "../payments.actions";
 
 const ports = vi.hoisted(() => ({
   confirmPayment: vi.fn(),
@@ -40,8 +41,6 @@ describe("F1.5 payment server actions", () => {
   it("delegates exact inputs and revalidates payment consumers only after command success", async () => {
     ports.confirmPayment.mockResolvedValueOnce({ code: "OK", receipt: {}, replayed: false });
     ports.setPaymentMode.mockResolvedValueOnce({ code: "OK", receipt: {}, replayed: false });
-    const { confirmPaymentAction, setPaymentModeAction } = await import("../payments.actions");
-
     await confirmPaymentAction(confirmInput);
     await setPaymentModeAction(modeInput);
 
@@ -56,8 +55,6 @@ describe("F1.5 payment server actions", () => {
   it("does not revalidate for any data-free command failure", async () => {
     ports.confirmPayment.mockResolvedValueOnce({ code: "CONFLICT", message: "stale" });
     ports.setPaymentMode.mockResolvedValueOnce({ code: "FORBIDDEN", message: "denied" });
-    const { confirmPaymentAction, setPaymentModeAction } = await import("../payments.actions");
-
     await confirmPaymentAction(confirmInput);
     await setPaymentModeAction(modeInput);
 
