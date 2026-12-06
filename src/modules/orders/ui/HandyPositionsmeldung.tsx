@@ -29,22 +29,32 @@ function VerlaufInhalt({ readRecord, onRetry }: { readRecord?: OrderRecordRead; 
     }))}/> : <p>{COPY.recordEmpty}</p>}</>;
 }
 
-function HandyVerlauf({ readRecord, version }: { readRecord?: OrderRecordRead; version: number }) {
+function HandyVerlauf({ readRecord, version, korrektur }: {
+  readRecord?: OrderRecordRead;
+  version: number;
+  korrektur?: { onOpen: () => void; disabled: boolean };
+}) {
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   return <details className="orderhistory" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{COPY.tabs.history}<HandySymbol name="ChevronRight"/></summary>
-    {open && <div><VerlaufInhalt key={version + "-" + attempt} readRecord={readRecord} onRetry={() => setAttempt(n => n + 1)}/></div>}
+    {open && <div>
+      <VerlaufInhalt key={version + "-" + attempt} readRecord={readRecord} onRetry={() => setAttempt(n => n + 1)}/>
+      {korrektur && <button className="glass positionskorrektur" type="button" disabled={korrektur.disabled} onClick={korrektur.onOpen}>
+        {COPY.positionReport.correct}
+      </button>}
+    </div>}
   </details>;
 }
 
 export function HandyPositionsmeldung({ card, item, onSelect, onClose, onFinish, disabled, reason, termin, dringend,
-  photo, onOpenPhoto, galerie, readRecord, feedback, tools, terminArt, onReport }: {
+  photo, onOpenPhoto, galerie, readRecord, feedback, tools, terminArt, onReport, onCorrect }: {
   card: OrderCardModel;
   item?: OrderCardItem;
   onSelect: (id: string) => void;
   onClose: () => void;
   onFinish?: (id: string) => void;
+  onCorrect?: () => void;
   onReport?: (id:string, meldung:OrderItemTeilmeldung) => Promise<boolean>;
   galerie?: ReactNode;
   disabled: boolean;
@@ -101,11 +111,12 @@ export function HandyPositionsmeldung({ card, item, onSelect, onClose, onFinish,
         <section className="amountsummary"><div className="big">{item?zahl.format(offen):"—"} <small>{COPY.handy.offen}</small></div>
           <div className="meter" aria-hidden="true">{gut>0&&<i className="good" style={{flex:gut}}/>}{ausschuss>0&&<i className="bad" style={{flex:ausschuss}}/>}{offen>0&&<i className="rest" style={{flex:offen}}/>}</div>
           <p className="meta">{!item?COPY.handy.ohnePositionen:[gut>0&&zahl.format(gut)+" "+COPY.handy.gut,offen>0&&zahl.format(offen)+" "+COPY.handy.offen,ausschuss>0&&zahl.format(ausschuss)+" "+COPY.positionReport.scrap,Boolean(stand?.rueckgabe)&&zahl.format(stand!.rueckgabe)+" "+COPY.positionReport.returned].filter(Boolean).join(" · ")||COPY.handy.keineTeileGemeldet}</p>
-          <HandyVerlauf key={card.id} readRecord={readRecord} version={card.version}/></section>{feedback}
+          <HandyVerlauf key={card.id + "/" + item?.id} readRecord={readRecord} version={card.version}
+            korrektur={onCorrect && stand?.meldungen?.length ? { onOpen: onCorrect, disabled } : undefined}/></section>{feedback}
       </div>
       <footer className="foot" id={`auftrag-${card.id}-melden`} tabIndex={-1}>
         {item && item.finished===false && offen>0 && <>
-          {teilbar && <div className="resultline" role="group" aria-label={COPY.handy.ergebnis}>{(["gut","nacharbeit","ausschuss"] as const).map(a=><button type="button" key={a} aria-pressed={a===art} onClick={()=>{setArt(a);setFehler("");}}>{a==="gut"?COPY.positionReport.good:a==="nacharbeit"?COPY.positionReport.rework:COPY.positionReport.scrap}</button>)}</div>}
+          {teilbar && <div className="resultline" role="group" aria-label={COPY.handy.ergebnis}>{(["gut","nacharbeit","ausschuss"] as const).map(a=><button type="button" key={a} data-ergebnis={a} aria-pressed={a===art} onClick={()=>{setArt(a);setFehler("");}}>{a==="gut"?COPY.positionReport.good:a==="nacharbeit"?COPY.positionReport.rework:COPY.positionReport.scrap}</button>)}</div>}
           {art==="ausschuss"&&<label className="field">{COPY.positionReport.reason}<input value={grund} required onChange={e=>setGrund(e.target.value)}/></label>}
           <div className="thumbqty"><div className="scrub" style={{"--fill": (offen<=1?100:100*(menge-1)/(offen-1))+"%"} as import("react").CSSProperties}>
             <div className="scrubhead"><span>{stueck==="Stück"?COPY.handy.stueckzahl:COPY.handy.menge}</span><button type="button" aria-label={COPY.handy.genaueMenge} disabled={!teilbar||offen<=1} onClick={()=>setBereich("exakt")}><b>{zahl.format(menge)}</b></button></div>

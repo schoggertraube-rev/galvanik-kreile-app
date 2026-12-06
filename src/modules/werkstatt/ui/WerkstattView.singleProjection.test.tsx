@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopViewModel, WerkstattViewPorts } from "../server/types";
+import { HandyPlattenbibliothek } from "./HandyPlattenbibliothek";
 import { WerkstattView } from "./WerkstattView";
 
 const view: WorkshopViewModel = {
@@ -65,4 +66,22 @@ it('KV goods filters partition the actual reader rows and open the exact quote',
 it('never hides the canonical list limit when no loaded quote is a goods candidate',()=>{
  render(<WerkstattView view={{...view,kind:'data',quoteGoods:[],quoteGoodsLimited:true}} ports={ports} onRetry={vi.fn()}/>);
  expect(screen.getByText('Anzeige auf die 100 zuletzt geänderten offenen KVs beschränkt.')).toBeVisible();
+});
+
+it("öffnet bei ausstehender Kundenantwort den vorhandenen Antwortdialog vom nächsten Schritt", () => {
+  const open = vi.fn();
+  const auftrag = {
+    id: "test-auftrag", orderNumber: "TEST-42", title: "TEST Zierringe", customerName: "TEST Ost",
+    itemDescription: null, surfaceRequested: null, station: "galvanik", status: "galvanik",
+    statusText: "Galvanik", risk: "green", dueDate: "", dueLabel: "", dueValue: "",
+    erstesTeil: { id: "test-teil", name: "TEST Zierringe" },
+  };
+  const plate = (kundenantwortOffen?: true) => <HandyPlattenbibliothek auftraege={[{...auftrag, kundenantwortOffen}]}
+    station="galvanik" onStation={vi.fn()} terminFuer={order => order.dueValue} ports={{ ...ports, onOpenOrder: open }}/>;
+  const view = render(plate(true));
+  fireEvent.click(screen.getByRole("button", { name: /Antwort eintragen/ }));
+  expect(open).toHaveBeenLastCalledWith("test-auftrag", "extra-work-approval", "test-teil");
+  view.rerender(plate());
+  fireEvent.click(screen.getByRole("button", { name: /Fertig melden/ }));
+  expect(open).toHaveBeenLastCalledWith("test-auftrag", "report", "test-teil");
 });

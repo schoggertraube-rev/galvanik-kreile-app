@@ -15,6 +15,7 @@ function toWorkshopOrderCard(order: WerkstattSurfaceOrder): WorkshopOrderCard {
     plattenPositionen:order.plattenPositionen,
     offenePositionen: order.offenePositionen,
     naechsterSchritt: order.naechsterSchritt,
+    kundenantwortOffen: order.kundenantwortOffen,
     ausgabeFrei:order.ausgabeFrei,
     id: order.id,
     orderNumber: order.orderNumber,

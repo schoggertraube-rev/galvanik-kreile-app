@@ -6,6 +6,7 @@ export type WerkstattSurfaceOrder = {
   plattenPositionen?: { id:string; name:string; quantity?:number; unit?:string|null }[];
   offenePositionen?: number;
   naechsterSchritt?: string;
+  kundenantwortOffen?: true;
   ausgabeFrei?:boolean;
   id: string;
   orderNumber: string;
@@ -31,6 +32,7 @@ export type WorkshopOrderCard = Pick<
   | "erstesTeil"
   | "offenePositionen"
   | "naechsterSchritt"
+  | "kundenantwortOffen"
   | "id"
   | "orderNumber"
   | "customerName"

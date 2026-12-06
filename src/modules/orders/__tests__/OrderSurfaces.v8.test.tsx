@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor,within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OrderCardView,InvoiceSourceCorrectionDialog, type OrderCardActionPorts, type OrderCardModel } from "../public";
+import {KrApp} from "@/ui/kr";
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
 
 const actions: OrderCardActionPorts = {
@@ -892,4 +893,46 @@ it("belegt eine telefonische Kundenantwort mit der gewählten Position und derse
   expect(await dialog.findByRole("status")).toHaveTextContent("Antwort gespeichert.");
   expect(record).toHaveBeenCalledTimes(2);
   expect(record.mock.calls[1]).toEqual(record.mock.calls[0]);
+});
+
+it("öffnet die Korrektur im Handyverlauf nur für die ausgewählte Position mit Recht", async () => {
+  const ruecknahme = vi.fn().mockResolvedValue(true);
+  const teilA = { ...card.items[0], finished: false };
+  const teilB = { ...teilA, id: "item-2", position: 2, name: "TEST zweites Teil" };
+  const stand: OrderCardModel = {
+    ...card, station: "galvanik", status: "galvanik", items: [teilA, teilB],
+    teilmeldungsstaende: [{
+      itemId: teilA.id, gesamt: 2, offen: 1, gut: 1, rueckgabe: 0,
+      meldungen: [{ eventId: "test-teilmeldung", erfasstAm: "2026-12-06T08:00:00Z",
+        gut: 1, nacharbeit: 0, ausschuss: 0, rueckgabe: 0 }],
+    }],
+  };
+  const karte = (erlaubt: boolean) => <KrApp geraet="handy"><OrderCardView state={{ kind: "data", card: stand }}
+    onClose={vi.fn()} onOpenCustomer={vi.fn()} onSelectItem={vi.fn()}
+    actions={{ ...actions, itemStatus: { visible: erlaubt, enabled: erlaubt, reason: null },
+      onReversePositionReport: ruecknahme }}/></KrApp>;
+  const view = render(karte(false));
+  const verlauf = screen.getByText("Verlauf", { selector: "summary" });
+  verlauf.parentElement!.setAttribute("open", "");
+  fireEvent(verlauf.parentElement!, new Event("toggle"));
+  expect(screen.queryByRole("button", { name: "Stand korrigieren" })).not.toBeInTheDocument();
+
+  view.rerender(karte(true));
+  fireEvent.click(screen.getByRole("button", { name: "Stand korrigieren" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Welche Teilmeldung willst du zurücknehmen?" }));
+  const speichern = dialog.getByRole("button", { name: "Teilmeldung zurücknehmen" }) as HTMLButtonElement;
+  expect(speichern).toBeDisabled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Grund" }), { target: { value: "TEST Korrektur" } });
+  fireEvent.submit(speichern.form!);
+  await waitFor(() => expect(ruecknahme).toHaveBeenCalledExactlyOnceWith(
+    teilA.id, { meldungId: "test-teilmeldung", grund: "TEST Korrektur" },
+  ));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Welche Teilmeldung willst du zurücknehmen?" })).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole("button", { name: "Position auswählen" }));
+  fireEvent.click(screen.getByRole("button", { name: /TEST zweites Teil/ }));
+  const andererVerlauf = screen.getByText("Verlauf", { selector: "summary" });
+  andererVerlauf.parentElement!.setAttribute("open", "");
+  fireEvent(andererVerlauf.parentElement!, new Event("toggle"));
+  expect(screen.queryByRole("button", { name: "Stand korrigieren" })).not.toBeInTheDocument();
 });

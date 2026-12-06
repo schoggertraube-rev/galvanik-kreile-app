@@ -61,9 +61,11 @@ export async function getWareneingangOrdersAction(): Promise<WarendurchlaufActio
   return getFixedStationOrdersAction("angenommen");
 }
 
-export async function getGalvanikOrdersAction(): Promise<WarendurchlaufActionResult<WarendurchlaufOrder[]>> {
+export async function getGalvanikOrdersAction(mitWerkstattBedienstand?: true) {
   const { getFixedStationOrdersAction } = await import("@/app/actions/orders.actions");
-  return getFixedStationOrdersAction("galvanik");
+  return mitWerkstattBedienstand === true
+    ? getFixedStationOrdersAction("galvanik", true)
+    : getFixedStationOrdersAction("galvanik");
 }
 
 export async function getOrderStationReceiptAction(

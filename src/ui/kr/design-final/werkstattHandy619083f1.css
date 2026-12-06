@@ -440,6 +440,42 @@ body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .captrack[data-gren
 
 .teilegalerieBand {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;touch-action:pan-x pinch-zoom;background:#273332;border-radius:15px}
 .teilegalerieBand figure {display:grid;place-items:center;flex:0 0 100%;margin:0;height:clamp(150px,37dvh,420px);scroll-snap-align:start;scroll-snap-stop:always}
+/* M1 am aufgestellten Tablet: dieselben Wege und Blätter, eine gemeinsame Lesebreite.
+   Die Höhe folgt dem Inhalt. Nur der Mittelteil scrollt, auch mit Bildschirmtastatur. */
+@media (min-width:600px) and (max-width:1279px) and (orientation:portrait) and (pointer:coarse) {
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen {
+    --tablet-spalte:min(100%,48rem); --tablet-rand:clamp(16px,3vw,30px);
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen:not([data-page=library]) :is(.view,.kartenhintergrund) {
+    width:var(--tablet-spalte); margin-inline:auto;
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card]:not(.sheetopen) {
+    padding:clamp(8px,2dvh,24px) var(--tablet-rand);
+    background:radial-gradient(ellipse at 88% 8%,#c1dade 0,transparent 62%),linear-gradient(135deg,#ebf2f2,#d6e2df 60%,#bed4dc);
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card]:not(.sheetopen) > .view {
+    flex:0 1 auto; margin-block:auto; max-height:100%; overflow:hidden;
+    border:1px solid #fff; border-radius:24px; background:linear-gradient(150deg,#ffffffef,#edf4f1d9 50%,#dae8e9ed);
+    box-shadow:inset 0 -2px 3px #58727d42,0 0 0 4px #ffffff38,0 16px 35px -18px #294858ad;
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page=card] .cardbody {
+    flex:0 1 auto; justify-content:flex-start; gap:16px; padding:10px var(--tablet-rand) 16px;
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cardbody .photosmall {
+    border-radius:16px;
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .cardbody .photosmall img { width:100%; height:100%; object-fit:contain; }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen .nav { padding-inline:var(--tablet-rand); }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen .foot { padding:12px var(--tablet-rand); gap:9px; }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen :is(.mainbtn,.toolrail button,.resultline button,.rowbtn,.tile,.chips button) {
+    min-height:50px; font-size:16px;
+  }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen .body.flow { gap:16px; padding-inline:var(--tablet-rand); }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen.sheetopen .feststandBlatt { max-width:var(--tablet-spalte); }
+  body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .tiles { grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); }
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline [data-ergebnis="ausschuss"] { color:var(--gb-risiko-tinte); }
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .resultline [data-ergebnis="ausschuss"][aria-pressed="true"] { background:var(--gb-risiko-glas); }
 .teilegalerieBand img {display:block;max-width:100%;width:100%;height:100%;object-fit:contain}
 .teilegalerieWahl,.teilekameraDock {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .teilegalerieWahl button,.teilekameraDock button,.teilekameraBild button,.teilegalerieHinzufuegen {min-height:44px;min-width:44px;cursor:pointer}
@@ -510,3 +546,39 @@ body dialog[data-spec-id="mehrarbeit.genau"] .mainbtn {min-height:46px;width:100
     background:linear-gradient(155deg,#fbfcf5,#a7bdb5);color:#20423e;border:3px solid #f5faf4;box-shadow:0 0 0 2px #28504a,0 4px 9px #102f2d80;
   }
 }
+
+/* Handy-Freigabe 06.12.: Korrektur nur im geöffneten Verlauf der gewählten Position. */
+[data-werkstatt-feststand] .orderhistory .positionskorrektur { min-height:44px; margin-top:7px; }
+
+/* Freigegebene Auftragskarte vom 06.12.2026, siehe docs/design-referenzen/auftragskarte-2026-12-06. */
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody {
+  overflow-y:auto;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody .identity {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:5px;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody .photosmall {
+  width:100%;
+  aspect-ratio:auto;
+  margin:0;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody .photosmall:has(img) {
+  height:clamp(145px,29dvh,310px);
+  border:0;
+  padding:0;
+  background:#173933;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody .photosmall img {
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .facts { padding-block:7px; }
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .facts .duemark {
+  padding:2px 6px;
+  font-size:1.14em;
+  font-weight:750;
+}
+body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .identity .subline { margin:2px 0; }

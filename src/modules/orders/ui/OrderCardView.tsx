@@ -45,6 +45,7 @@ import {
   ZahlungsSchwelle,
   Zustand,
   Zustandskette,
+  useKrGeraet,
   type Geraet,
   type IconName,
   type SchnellAktion,
@@ -230,10 +231,13 @@ export function OrderCardView({
   onClose: () => void;
   onReload?: () => void;
 }) {
-  const device = useSyncExternalStore(subscribeDevice, readDevice, () => "desktop" as const);
+  const rahmen = useKrGeraet();
+  const viewport = useSyncExternalStore(subscribeDevice, readDevice, () => "desktop" as const);
+  const device = rahmen === "handy" ? rahmen : viewport;
   const [paymentOpen, setPaymentOpen] = useState(false);
   const initialItemRef=useRef<HTMLDivElement>(null);
   const [selectedItemId, setSelectedItemId] = useState(initialItemId);
+  const [korrekturTeilId, setKorrekturTeilId] = useState<string | null>(null);
   const [bildwunsch, setBildwunsch] = useState<{ orderId: string; version: number; itemId: string; aufnahme?:true } | null>(null);
   const bildbereich = useRef<HTMLDivElement>(null);
   useEffect(()=>{initialItemRef.current?.focus();},[initialItemId, state.kind]);
@@ -297,6 +301,12 @@ export function OrderCardView({
     setPaymentMethod("");
   }
   const stationIndex = Math.max(0, STATIONS.indexOf(card.station as (typeof STATIONS)[number]));
+  const korrigiereTeil = !serverBusy && card.station === "galvanik"
+    && payment?.invoiceState !== "issued" && actions.itemStatus?.enabled
+    ? actions.onReversePositionReport : undefined;
+  const korrekturBelege = korrekturTeilId === selectedItem?.id
+    ? card.teilmeldungsstaende?.find(stand => stand.itemId === korrekturTeilId)?.meldungen
+    : undefined;
   // In der Vorlagenkarte folgen Werkstattschritte der Station. Eine Vorkasse schließt kein Teil ab.
   const current = !wide && payment?.status === "bezahlt" && card.station !== "abgeholt" ? 3 : stationIndex;
   const paymentFree = payment?.status === "bezahlt" || payment?.mode === "rechnung" || payment?.mode === "keiner";
@@ -385,25 +395,34 @@ export function OrderCardView({
   const terminHinweis = termin && (wide
     ? termin.risk === "blocked" || termin.dueValue === ORDER_TERM_COPY.notRecorded ? termin.statusText : terminKurz ?? termin.dueValue
     : [termin.statusText, termin.dueValue !== termin.statusText && termin.dueValue].filter(Boolean).join(" · "));
+  // Ältere Aufträge tragen den Kunden bereits als Präfix im gespeicherten Titel.
+  const kundenPraefix = card.customerName + " · ";
+  const sachTitel = card.title.startsWith(kundenPraefix) ? card.title.slice(kundenPraefix.length) : card.title;
+  const eigenstaendigerTitel = sachTitel && sachTitel !== card.customerName && sachTitel !== card.orderNumber;
+  const auftragsLink = <button type="button" onClick={() => setActiveTab("positions")}>{card.orderNumber}</button>;
+  const uebergabe = card.handoverMode === "pickup" ? "Abholung" : card.handoverMode === "shipping" ? "Versand" : null;
   const head = (
-    <Auftragskopf kompakt={wide} bild={wide && heroPhoto ? {src:heroPhoto.src,alt:heroPhoto.alt,label:ORDER_CARD_TEMPLATE_COPY.showImage(heroPhoto.alt),onOeffnen:heroPhoto.onOpen} : undefined} titelId={`auftrag-${card.id}-titel`} titel={card.title} termin={terminText} terminTon={wide ? (termin?.risk === "green" ? "plan" : terminTon) : undefined}
+    <Auftragskopf kompakt={wide} bild={wide && heroPhoto ? {src:heroPhoto.src,alt:heroPhoto.alt,label:ORDER_CARD_TEMPLATE_COPY.showImage(heroPhoto.alt),onOeffnen:heroPhoto.onOpen} : undefined} titelId={`auftrag-${card.id}-titel`} titel={wide ? (eigenstaendigerTitel ? sachTitel : auftragsLink) : card.title} termin={terminText} terminTon={wide ? (termin?.risk === "green" ? "plan" : terminTon) : undefined}
       hinweis={termin && terminHinweis ? {
         text: terminHinweis,
         ton: terminTon,
         symbol: <Icon name={termin.risk === "blocked" ? "lock" : wide && terminTon !== "neutral" ? "alert" : "calendar"} />,
       } : undefined}
       schliessen={<Button art="sekundaer" icon="x" label="Schließen" onClick={onClose} />}>
-      {wide && <p className={styles.orderSummary}>{[
-        "Auftrag "+card.orderNumber, templateTools?.quote && ("KV "+templateTools.quote.number+" über "+formatEuro(templateTools.quote.totalNetCents)),
-        ...new Set(card.items.map(item=>item.surface).filter(Boolean)), card.handoverMode==="pickup"?"Abholung":card.handoverMode==="shipping"?"Versand":null,
-        payment ? [paymentModeLabel(payment.mode), payment.invoiceState==="issued" ? payment.status : "Rechnung noch nicht ausgestellt"].filter(Boolean).join(" · ") : null
-      ].filter(Boolean).join(" · ")}</p>}
       <button type="button" aria-label={`${card.customerName} · Kundenakte`}
         onClick={() => onOpenCustomer(card.customerId)}><Icon name="user" />{card.customerName}</button>
-      {wide ? <button type="button" onClick={()=>setActiveTab("positions")}>{card.orderNumber}</button> : <span>{card.orderNumber}</span>}
+      {wide ? eigenstaendigerTitel && auftragsLink : <span>{card.orderNumber}</span>}
+      {wide && <>
+        {Array.from(new Set(card.items.map(item=>item.surface).filter(Boolean))).map(surface=><span key={surface} className={styles.processTag}>{surface}</span>)}
+        {uebergabe && <span className={styles.processTag}>{uebergabe}</span>}
+      </>}
       {!wide && <span>{card.items.length} {ORDER_CARD_TEMPLATE_COPY.positionCount(card.items.length)} · {card.status}</span>}
       {actions.dueDate?.visible && <button type="button" disabled={serverBusy || !actions.dueDate.enabled}
         aria-busy={commandBusy} onClick={() => setDueOpen(true)}><Icon name="calendar" />{ORDER_CARD_TEMPLATE_COPY.editDate}</button>}
+      {wide && (templateTools?.quote || payment) && <p className={styles.orderSummary}>{[
+        templateTools?.quote && ("KV "+templateTools.quote.number+" über "+formatEuro(templateTools.quote.totalNetCents)),
+        payment && [paymentModeLabel(payment.mode),payment.invoiceState==="issued" ? payment.status : "Rechnung noch nicht ausgestellt"].filter(Boolean).join(" · ")
+      ].filter(Boolean).join(" · ")}</p>}
     </Auftragskopf>
   );
 
@@ -420,19 +439,18 @@ export function OrderCardView({
 
   // Der Verlauf zeigt den belegten Stand. Aktionen liegen einmal am Teil, im Register oder am nächsten Schritt.
   const milestones = [
-    { label: "Anfrage", complete: false },
-    { label: "KV", complete: Boolean(templateTools?.quote) },
+    ...(templateTools?.quote ? [{ label: "KV", complete: true }] : []),
     { label: "Ware da", complete: Boolean(card.intakeAt), active: card.station === "angenommen" },
-    { label: "Galvanik", complete: current > 1, active: current === 1 },
-    { label: "Teile fertig", complete: current >= 2, active: card.station === "fertig" },
-    { label: "Rechnung abgleichen", complete: payment?.invoiceState === "issued" },
-    { label: "Rechnung beim Kunden", complete: false },
-    { label: payment?.mode === "vorkasse" ? "Vorkasse" : "Zahlung", complete: payment?.status === "bezahlt", active: card.station === "zahlung" },
-    { label: "Übergabe", complete: card.station === "abgeholt", active: card.station === "abgeholt" },
+    { label: "Galvanik", complete: stationIndex > 1, active: card.station === "galvanik" },
+    { label: "Teile fertig", complete: Boolean(card.frozenAt) || stationIndex >= 2, active: card.station === "fertig" },
+    ...(payment ? [
+      { label: "Rechnung", complete: payment.invoiceState === "issued" },
+      { label: payment.mode === "vorkasse" ? "Vorkasse" : "Zahlung", complete: payment.status === "bezahlt", active: card.station === "zahlung" },
+    ] : []),
+    { label: "Übergabe", complete: card.station === "abgeholt" || Boolean(payment?.goodsOut), active: card.station === "abgeholt" },
   ];
   const desktopChain = <div className={styles.stageGroup}>
-    <progress aria-label={ORDER_CARD_TEMPLATE_COPY.progress} max={milestones.length} value={milestones.filter(step => step.complete || step.active).length}/>
-    <ol className={styles.stageList}>{milestones.map(step =>
+    <ol aria-label={ORDER_CARD_TEMPLATE_COPY.progress} className={styles.stageList}>{milestones.map(step =>
       <li key={step.label} data-complete={step.complete || undefined} aria-current={step.active ? "step" : undefined}>
         <span>{step.active ? <i aria-hidden="true"/> : step.complete ? <Icon name="check"/> : null}{step.label}</span>
       </li>
@@ -603,8 +621,7 @@ export function OrderCardView({
         <PositionReport key={item.id} item={item} reports={card.scrapReports} teilmeldungen={card.teilmeldungsstaende}
           submit={payment?.invoiceState!=="issued" && current<2 ? reportScrap : undefined}
           mengenmeldung={payment?.invoiceState!=="issued" ? mengenmeldung : undefined}
-          korrigieren={payment?.invoiceState!=="issued" && current<2 && card.station==="galvanik" && actions.itemStatus?.enabled
-            ? actions.onReversePositionReport : undefined}
+          korrigieren={korrigiereTeil}
           schreibvorgang={actions.feedback.kind==="submitting"}/>
         {actions.itemStatus?.visible && !mengenmeldung && !hatMengenbeleg && <button type="button" className={styles.primaryReport} aria-label={finished?ORDER_CARD_TEMPLATE_COPY.positionReport.reopenAccessible:ORDER_CARD_TEMPLATE_COPY.positionReport.finishAccessible}
           disabled={!canFinish || actions.feedback.kind==="submitting"} onClick={()=>void actions.onToggleItemFinished?.(item.id,!finished)}>
@@ -669,6 +686,7 @@ export function OrderCardView({
         {wide ? desktopCard : handyWerkstatt ? <HandyPositionsmeldung card={card} item={selectedItem} onSelect={selectItem} onClose={onClose}
           onFinish={actions.itemStatus?.visible && actions.onToggleItemFinished ? id => void actions.onToggleItemFinished?.(id,true) : undefined}
           onReport={selectedItem && mengenmeldungenErreichbar(selectedItem) ? actions.onReportPosition : undefined}
+          onCorrect={selectedItem && korrigiereTeil ? () => setKorrekturTeilId(selectedItem.id) : undefined}
           disabled={serverBusy || !actions.itemStatus?.enabled || actions.feedback.kind === "submitting" || actions.feedback.kind === "pending"}
           reason={!actions.itemStatus?.enabled ? actions.itemStatus?.reason : undefined} termin={termin?.risk==="unknown" ? dueLabel(card.dueAt) : terminKurz || termin?.dueValue || dueLabel(card.dueAt)}
           terminArt={termin?.dueLabel || ORDER_TERM_COPY.deliveryDate}
@@ -681,6 +699,10 @@ export function OrderCardView({
         {photosOpen&&photoPanel&&!galerie?<Dialog titel="Fotos & Dokumente" icon="camera" groesse="breit" onSchliessen={()=>setPhotosOpen(false)} vorSchliessen={()=>!document.querySelector('[data-r53-photo-layer] [data-domain-uploading="true"]')}><div data-r53-photo-layer>{photoPanel}</div></Dialog>:null}
       </>
     </Seitenblatt>
+    {handyWerkstatt && korrigiereTeil && korrekturTeilId && korrekturBelege?.length ? (
+      <TeilmeldeKorrektur key={korrekturTeilId} meldungen={korrekturBelege} onClose={() => setKorrekturTeilId(null)}
+        onSave={korrektur => korrigiereTeil(korrekturTeilId, korrektur)}/>
+    ) : null}
     {paperOpen && onPreviewPaper ? <Dialog titel="Durchlaufpapier" icon="file" onSchliessen={()=>setPaperOpen(false)}>
       {card.items.map(item=><Button key={item.id} art="sekundaer" icon="file" text={item.name}
         label={`Durchlaufpapier für ${item.name} zeigen`} onClick={()=>onPreviewPaper(item.id)}/>)}
@@ -766,7 +788,16 @@ function PositionReport({item,reports,teilmeldungen,submit,mengenmeldung,korrigi
     finally {locked.current=false;setBusy(false);}
   }
   return <>
-    {stand && verifiedOpen!==undefined && <p>{copy.quantityProgress(stand.gesamt, stand.gesamt-verifiedOpen)}{stand.rueckgabe>0 && ` · ${copy.returned} ${stand.rueckgabe}`}</p>}
+    {stand && verifiedOpen!==undefined && <div className={styles.amountProgress}>
+      <span>{copy.quantityProgress(stand.gesamt, stand.gesamt-verifiedOpen)}{stand.rueckgabe>0 && ` · ${copy.returned} ${stand.rueckgabe}`}</span>
+      <div role="meter" aria-label={item.name} aria-valuemin={0} aria-valuemax={stand.gesamt} aria-valuenow={stand.gesamt-verifiedOpen}
+        aria-valuetext={copy.quantityProgress(stand.gesamt, stand.gesamt-verifiedOpen)}>
+        {stand.gut>0 && <i data-menge="gut" style={{flexGrow:stand.gut}}/>}
+        {stand.gesamt-verifiedOpen-stand.gut-stand.rueckgabe>0 && <i data-menge="ausschuss" style={{flexGrow:stand.gesamt-verifiedOpen-stand.gut-stand.rueckgabe}}/>}
+        {stand.rueckgabe>0 && <i data-menge="rueckgabe" style={{flexGrow:stand.rueckgabe}}/>}
+        {verifiedOpen>0 && <i data-menge="offen" style={{flexGrow:verifiedOpen}}/>}
+      </div>
+    </div>}
     {(teilmeldungen===null || stand && verifiedOpen===undefined) && <p role="status">{copy.quantityReadFailed}</p>}
     {mengenmeldung && !editing && count!==undefined && <PositionQuantityForm
       item={item} gesamt={knownTotal} bisherGemeldet={stand ? stand.gesamt-stand.offen : count}
@@ -774,7 +805,7 @@ function PositionReport({item,reports,teilmeldungen,submit,mengenmeldung,korrigi
     <dl className={styles.positionOutcomes}>
       <div><dt>{stand?copy.good:copy.status}</dt><dd>{stand?stand.gut:item.finished===undefined?"—":item.finished?copy.completed:copy.pending}</dd></div>
       <div><dt>{stand?copy.pending:copy.rework}</dt><dd aria-label={verifiedOpen===undefined?copy.unavailable:undefined}>{verifiedOpen??"—"}</dd></div>
-      <div><dt>{copy.scrap}</dt><dd>{count??"—"}{editable&&!editing&&<button type="button" aria-label={copy.editScrap(item.name)}
+      <div data-ergebnis="ausschuss"><dt>{copy.scrap}</dt><dd>{count??"—"}{editable&&!editing&&<button type="button" aria-label={copy.editScrap(item.name)}
         onClick={()=>{setAmount(String(count??0));setPieces("");setReason("");setMessage("");setEditing(true);}}><Icon name="edit"/></button>}</dd></div>
     </dl>
     {editing && <form className={styles.scrapForm} onSubmit={event=>{event.preventDefault();void save();}}>
@@ -882,7 +913,8 @@ function PositionQuantityForm({item,gesamt,bisherGemeldet,disabled,onSubmit}:{
     <div className={styles.quantityReportFields}>{werte.map(feld=>{
       const wert=menge[feld.key];
       const max=Math.max(0,rest-summe+wert);
-      return <fieldset className={styles.scrapField} key={feld.key} disabled={blockiert}>
+      return <fieldset className={styles.scrapField} data-ergebnis={feld.key} data-ausgewaehlt={wert>0||undefined}
+        key={feld.key} disabled={blockiert}>
         <legend>{feld.titel}</legend>
         <span className={styles.scrapQuantity}>
           <button type="button" aria-label={feld.weniger(item.name)} disabled={wert===0}

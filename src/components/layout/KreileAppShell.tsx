@@ -28,6 +28,9 @@ import {ORDER_WEEK_NAVIGATION, ORDER_WEEK_ROUTE} from '@/ui/navigation/orders';
 import {APP_SHELL_COPY} from '@/ui/allgemeinCopy';
 
 function readDevice(): Geraet {
+  // Auf Touch-Tablets nutzt das Hochformat den bestehenden Handyrahmen samt Plattenbibliothek.
+  if (window.innerWidth < 1280 && window.innerHeight > window.innerWidth &&
+      window.matchMedia?.('(pointer: coarse)').matches) return 'handy';
   return sessionLayoutDevice(window.innerWidth);
 }
 
@@ -178,7 +181,7 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
           geraet={device}
           zustand={permissions.offline24h?<DeviceStandStatus/>:null}
           variante={workshop ? "werkstatt" : "buero"}
-          navigationsleiste={navigationRail}
+          navigationsleiste={navigationRail && device !== 'handy'}
           aktiv={areaForPath(pathname)}
           tageskopf={pathname==='/'}
           werkstattUebersicht={pathname==='/warendurchlauf'}

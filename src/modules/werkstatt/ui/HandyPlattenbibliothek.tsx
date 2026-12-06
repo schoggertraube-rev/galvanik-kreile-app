@@ -18,8 +18,16 @@ export function HandyPlattenbibliothek({ auftraege, station, onStation, ports, t
   const [selected,setSelected]=useState(()=>typeof window==="undefined"?"":new URL(window.location.href).searchParams.get("platte")??""), [offset,setOffset]=useState(0),[toolsAt,setToolsAt]=useState<number|null>(null);
   const index=Math.max(0,auftraege.findIndex(o=>o.id===selected)), current=auftraege[index],total=auftraege.length;
   const choose=(i:number)=>{if(total)setSelected(auftraege[(i+total)%total].id);setToolsAt(null);};
-  const open=(o:WorkshopOrderCard,mode?:"report"|"work-time"|"extra-work")=>{setToolsAt(null);ports.onOpenOrder(o.id,mode,o.erstesTeil?.id);};
-  const next=(o:WorkshopOrderCard)=>o.station==="fertig" && o.ausgabeFrei===true ? ports.onOpenGoodsOut(o.id) : open(o,o.station==="galvanik"?"report":undefined);
+  const open = (order: WorkshopOrderCard, focus?: Parameters<WerkstattViewPorts["onOpenOrder"]>[1]) => {
+    setToolsAt(null);
+    ports.onOpenOrder(order.id, focus, order.erstesTeil?.id);
+  };
+  const meldeschritt = current?.station === "galvanik"
+    ? current.kundenantwortOffen ? "extra-work-approval" : "report"
+    : undefined;
+  const next = (order: WorkshopOrderCard) => order.station === "fertig" && order.ausgabeFrei === true
+    ? ports.onOpenGoodsOut(order.id)
+    : open(order, meldeschritt);
   const showTools=(y:number)=>{const rect=rack.current?.closest(".screen")?.getBoundingClientRect();if(rect)setToolsAt(Math.max(84,Math.min(rect.height-80,y-rect.top+66)));};
   const quick = toolsAt!==null && current ? <div className="quickshade" onClick={()=>setToolsAt(null)}>
     <div className="quicktools" role="group" aria-label={COPY.holdForTools} style={{top:toolsAt}} onClick={e=>e.stopPropagation()}>
@@ -54,7 +62,7 @@ export function HandyPlattenbibliothek({ auftraege, station, onStation, ports, t
               <span className="griphint"><HandySymbol name="Fingerprint"/>{COPY.holdForTools}</span></span>
           </span></button>;})}
     </div><div className="focusinfo" aria-live="polite"><div className="workstatus"><strong>{COPY.handyFeststand.offen(current.offenePositionen??"—")}</strong><small>{current.plattenPositionen?.length?COPY.handyFeststand.positionen(current.plattenPositionen.length):""}</small></div>
-      <button className="libnext" type="button" onClick={()=>next(current)}><span><small>{COPY.nextStep}</small><b>{current.station==="galvanik"?COPY.handyFeststand.fertigMelden:current.naechsterSchritt||COPY.openOrder}</b></span><HandySymbol name="ArrowRight"/></button></div></>:
+      <button className="libnext" type="button" onClick={()=>next(current)}><span><small>{COPY.nextStep}</small><b>{meldeschritt === "extra-work-approval" ? COPY.recordCustomerReply : meldeschritt === "report" ? COPY.handyFeststand.fertigMelden : current.naechsterSchritt || COPY.openOrder}</b></span><HandySymbol name="ArrowRight"/></button></div></>:
       <div className="body flow"><p className="meta">{COPY.noOrders}</p></div>}
     <div className="libdock"><nav className="stations" aria-label={COPY.stationPicker}>{(Object.keys(stationen) as Station[]).map(s=><button key={s} type="button" aria-pressed={s===station} onClick={()=>{setToolsAt(null);onStation(s);}}>{stationen[s]}</button>)}</nav>
       <button type="button" className="captureplus" aria-label={COPY.handyFeststand.eingang} onClick={ports.onScanOrder}><HandySymbol name="Plus"/></button>

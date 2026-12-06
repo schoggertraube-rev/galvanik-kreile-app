@@ -8,7 +8,7 @@ import styles from './Auftragskopf.module.css';
 export interface AuftragskopfProps {
   titelId: string;
   kompakt?: boolean;
-  titel: string;
+  titel: ReactNode;
   bild?: { src: string; alt: string; label?: string; onOeffnen?: () => void };
   termin?: string;
   terminTon?: 'plan' | 'frist' | 'sperre' | 'neutral';

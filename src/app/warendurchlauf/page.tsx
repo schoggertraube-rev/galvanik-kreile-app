@@ -61,7 +61,7 @@ export default async function WarendurchlaufIndex() {
   try {
     [wareneingangResult, galvanikResult, kpiResult,quoteGoodsResult] = await Promise.all([
       getWareneingangOrdersAction(),
-      getGalvanikOrdersAction(),
+      getGalvanikOrdersAction(true),
       getWarendurchlaufKPIs(),
       readWorkshopQuoteGoodsAction(),
     ]);
@@ -93,6 +93,7 @@ export default async function WarendurchlaufIndex() {
   }
 
   const auftraege = [...wareneingangResult.data, ...galvanikResult.data];
+  const offeneKundenantworten = new Set(galvanikResult.werkstatt?.freigabebedarf?.auftragIds);
   const fotos = new Map<string, NonNullable<WerkstattSurfaceOrder["foto"]>>();
   if (authorization.data.permissions.includes("perm_op_photos")) {
     const { readOrderEvidenceBatch } = await import("@/lib/server/evidenceRead");
@@ -113,6 +114,7 @@ export default async function WarendurchlaufIndex() {
       erstesTeil: erstesTeil ? { id: erstesTeil.id, name: erstesTeil.name, quantity: erstesTeil.quantity } : undefined,
       offenePositionen: order.parts?.filter(part => part.currentStationId !== "fertig").length,
       naechsterSchritt: order.task?.trim() || undefined,
+      kundenantwortOffen: offeneKundenantworten.has(order.id) || undefined,
       ausgabeFrei:order.ausgabeFrei,
       id: order.id,
       orderNumber: order.orderNumber,
