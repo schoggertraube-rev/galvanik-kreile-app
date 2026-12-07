@@ -121,6 +121,7 @@ vi.mock("@/components/telefonnotiz/FloatingParkedCall", () => ({
 }));
 
 import { KreileAppShell } from "@/components/layout/KreileAppShell";
+import styles from "@/components/layout/TargetShell.module.css";
 
 function renderShell(pathname: string, loginHandle?: string) {
   boundary.pathname.value = pathname;
@@ -195,6 +196,26 @@ describe("Navigation vorladen", () => {
     expect(idle).not.toHaveBeenCalled();
     expect(boundary.prefetch).not.toHaveBeenCalled();
   });
+});
+
+it("gibt beim ersten Laden im Tablet-Hochformat direkt den Handyrahmen frei", () => {
+  boundary.pathname.value = "/warendurchlauf";
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("innerHeight", 1165);
+  vi.stubGlobal("matchMedia", (query: string) =>
+    Object.assign(new EventTarget(), { matches: query === "(pointer: coarse)" }));
+  const shell = <KreileAppShell betriebsdatum="Di., 01.12."><div /></KreileAppShell>;
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(shell);
+  const vorMessung = `.${styles.vorGeraetemessung}`;
+  expect(container.querySelector(`${vorMessung} > .${styles.geraetLaedt}`)).not.toBeNull();
+  expect(container.querySelector(`${vorMessung} > .kr-app`)).not.toBeNull();
+
+  const onRecoverableError = vi.fn();
+  render(shell, { container, hydrate: true, onRecoverableError });
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  expect(container.querySelector(vorMessung)).toBeNull();
+  expect(container.querySelector(".kr-app")).toHaveAttribute("data-geraet", "handy");
 });
 
 it("übernimmt beim Laden von Dein Tag das Betriebsdatum über Mitternacht", () => {

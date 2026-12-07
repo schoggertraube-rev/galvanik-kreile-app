@@ -15,6 +15,7 @@ import { sessionLayoutDevice } from '@/lib/auth/sessionInactivity';
 import { useSessionInactivity } from '@/lib/auth/useSessionInactivity';
 import { formatiereBetriebsdatum } from '@/lib/domain/workingDays';
 import { SessionWarningBanner } from "./SessionWarningBanner";
+import { AuthenticatedLoading } from "./AuthenticatedLoading";
 import { EntityOverlayStack } from "./EntityOverlayStack";
 import { GlobalSearch } from "./GlobalSearch";
 import { MoreMenu } from "./MoreMenu";
@@ -41,7 +42,7 @@ function subscribeDevice(onChange: () => void) {
   };
 }
 
-const readServerDevice = (): Geraet => "desktop";
+const readServerDevice = (): null => null;
 const readNavigationRail = () => window.innerWidth >= 1024;
 const readServerNavigationRail = () => true;
 
@@ -67,7 +68,8 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   const router = useRouter();
   const permissions = usePermissions();
   const { hasArea, hasPermission } = permissions;
-  const device = useSyncExternalStore(subscribeDevice, readDevice, readServerDevice);
+  const gemessenesGeraet = useSyncExternalStore<Geraet | null>(subscribeDevice, readDevice, readServerDevice);
+  const device = gemessenesGeraet ?? "desktop";
   const navigationRail = useSyncExternalStore(subscribeDevice, readNavigationRail, readServerNavigationRail);
   const aktuellesBetriebsdatum = useSyncExternalStore(subscribeBetriebsdatum, formatiereBetriebsdatum, () => betriebsdatum);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -175,7 +177,8 @@ export function KreileAppShell({ children, globalCreate,loginHandle,vorfinalStyl
   return (
     <>
       <SessionWarningBanner show={sessionInvalid} />
-      <div style={{ height: "100dvh" }}>
+      <div style={{ height: "100dvh" }} className={gemessenesGeraet === null ? styles.vorGeraetemessung : undefined}>
+        {gemessenesGeraet === null && <div className={styles.geraetLaedt}><AuthenticatedLoading /></div>}
         <KrApp geraet={device} vorfinal={vorfinalStyle}>
           <AppShell
           geraet={device}
