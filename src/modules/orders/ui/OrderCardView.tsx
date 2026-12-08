@@ -262,21 +262,21 @@ export function OrderCardView({
   const [notice, setNotice] = useState("");
   const [dismissedInvoiceReceiptId, setDismissedInvoiceReceiptId] = useState<string | null>(null);
 
+  if (state.kind === "loading") return <Zustand art="laedt" text={stateText(state)} />;
   if (state.kind !== "data") {
-    const loading = state.kind === "loading";
-    const message = loading ? stateText(state) : `${stateText(state)} ${state.message}`;
+    const message = `${stateText(state)} ${state.message}`;
     if (device === "handy" && onSelectItem) return <Seitenblatt dataSpecId="auftrag" titel="Auftragskarte" onSchliessen={onClose}>
       <FeststandHandy seite="card"><header className="nav"><HandyZurueck onClick={onClose}/><div className="navcopy"><h1>{ORDER_CARD_TEMPLATE_COPY.handy.karte}</h1></div></header>
-        <div className="body flow"><p className="meta" role={loading ? "status" : "alert"}>{message}</p></div>
-        {!loading && state.kind !== "denied" && onReload && <footer className="foot"><button type="button" className="mainbtn" onClick={onReload}>{ORDER_CARD_TEMPLATE_COPY.handy.nachladen}</button></footer>}
+        <div className="body flow"><p className="meta" role="alert">{message}</p></div>
+        {state.kind !== "denied" && onReload && <footer className="foot"><button type="button" className="mainbtn" onClick={onReload}>{ORDER_CARD_TEMPLATE_COPY.handy.nachladen}</button></footer>}
       </FeststandHandy>
     </Seitenblatt>;
     return (
       <Seitenblatt
         titel="Auftragskarte" dataSpecId="auftrag"
         onSchliessen={onClose}
-        zustand={loading ? "laedt" : state.kind === "denied" ? "gesperrt" : "fehler"}
-        texte={{ laedtText: message, gesperrtText: message, fehlerText: message }}
+        zustand={state.kind === "denied" ? "gesperrt" : "fehler"}
+        texte={{ gesperrtText: message, fehlerText: message }}
       >
         {null}
       </Seitenblatt>

@@ -187,6 +187,8 @@ describe("Orders V1.1 one-surface truth", () => {
   it("focuses the scanned position when the order finishes loading", () => {
     const props = { actions, onClose: vi.fn(), onOpenCustomer: vi.fn(), initialItemId: "item-2" };
     const view = render(<OrderCardView {...props} state={{kind:"loading"}}/>);
+    expect(screen.getByRole("status")).toHaveTextContent("Auftragskarte wird geladen.");
+    expect(screen.queryByRole("dialog", { name: "Auftragskarte" })).not.toBeInTheDocument();
     const items = [...card.items, {...card.items[0], id:"item-2", position:2, name:"TEST QR-Position"}];
     view.rerender(<OrderCardView {...props} state={{kind:"data", card:{...card,items}}}/>);
     expect(screen.getByText("TEST QR-Position").closest(".kr-teil")).toHaveFocus();
