@@ -8,6 +8,7 @@ describe('Verkaufsstufe 1 route gate', () => {
     '/auth/callback',
     '/warendurchlauf',
     '/orders/auftrag-1',
+    '/lager',
     '/customers/kunde-1',
     '/buchhaltung/rechnungen',
     '/settings',
@@ -22,6 +23,7 @@ describe('Verkaufsstufe 1 route gate', () => {
     '/admin/analytics',
     '/kommunikation',
     '/finanzen',
+    '/lager/entnahme',
   ])('returns the non-stage route to the 404 boundary: %s', (pathname) => {
     expect(isSalesStageOneRoute(pathname)).toBe(false)
   })
@@ -29,5 +31,6 @@ describe('Verkaufsstufe 1 route gate', () => {
   it('does not accept lookalike prefixes', () => {
     expect(isSalesStageOneRoute('/orders-alt')).toBe(false)
     expect(isSalesStageOneRoute('/settings-old')).toBe(false)
+    expect(isSalesStageOneRoute('/lager-alt')).toBe(false)
   })
 })

@@ -14,6 +14,7 @@ function shouldRenewHandyLease(session: AppSession, now: number): boolean {
 }
 
 const LEGACY_AUTH_COOKIES = ['bypass-auth', 'kreile_role'] as const
+const LAGER_STAGE_ONE_ROUTE = '/lager'
 
 const SALES_STAGE_ONE_ROUTES = [
   '/start',
@@ -22,6 +23,7 @@ const SALES_STAGE_ONE_ROUTES = [
   '/nachrichten',
   '/warendurchlauf',
   '/orders',
+  LAGER_STAGE_ONE_ROUTE,
   '/customers',
   '/buchhaltung/rechnungen',
   '/settings',
@@ -30,7 +32,8 @@ const SALES_STAGE_ONE_ROUTES = [
 export function isSalesStageOneRoute(pathname: string): boolean {
   if (pathname === '/' || pathname.startsWith('/_next/')) return true
   return SALES_STAGE_ONE_ROUTES.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`),
+    (route) => pathname === route ||
+      (route !== LAGER_STAGE_ONE_ROUTE && pathname.startsWith(`${route}/`)),
   )
 }
 
