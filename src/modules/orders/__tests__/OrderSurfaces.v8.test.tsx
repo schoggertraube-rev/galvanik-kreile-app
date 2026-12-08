@@ -194,6 +194,17 @@ describe("Orders V1.1 one-surface truth", () => {
     expect(screen.getByText("TEST QR-Position").closest(".kr-teil")).toHaveFocus();
   });
 
+  it("keeps the selected position visible while the order details load", () => {
+    const props = { actions, onClose: vi.fn(), onOpenCustomer: vi.fn(), initialItemId: card.items[0]!.id };
+    const view = render(<OrderCardView {...props} state={{ kind: "data", card: { ...card, payment: { kind: "loading" } } }} />);
+    expect(screen.getByRole("dialog", { name: "Auftragskarte " + card.orderNumber })).toBeVisible();
+    expect(screen.getByText("Haltewinkel")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Positionen" })).toHaveAttribute("aria-selected", "true");
+    view.rerender(<OrderCardView {...props} state={{ kind: "data", card }} />);
+    expect(screen.getByText("Haltewinkel")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Positionen" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("shows the secured intake photo only on its linked part", () => {
     const items = [card.items[0], { ...card.items[0], id: "item-2", position: 2, name: "TEST zweites Teil" }];
     render(<OrderCardView state={{kind:"data",card:{...card,items,intakePhotoParts:["item-1"]}}}

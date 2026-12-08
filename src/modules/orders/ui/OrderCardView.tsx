@@ -186,7 +186,7 @@ export function OrderCardView({
   agreementMessage,
   standVom,
   deviceInvoiceId,
-  templateTools,
+  templateTools, detailsError,
   initialTool,
   readRecord,
   onBookWorkTime,
@@ -225,6 +225,7 @@ export function OrderCardView({
   standVom?: string;
   deviceInvoiceId?: string;
   templateTools?: OrderTemplateToolsModel | null;
+  detailsError?: string;
   initialTool?: OrderTemplateTool;
   readRecord?: OrderRecordRead;
   onBookWorkTime?: OrderWorkTimeBook;
@@ -297,7 +298,8 @@ export function OrderCardView({
     else setGalerieTeil(itemId);
   }
   const serverBusy=standVom!==undefined;
-  const commandBusy=serverBusy||undefined;
+  const detailsLoading = card.payment.kind === "loading";
+  const commandBusy = serverBusy || detailsLoading || Boolean(detailsError) || undefined;
   if(card.status==='storniert')return <Seitenblatt dataSpecId="auftrag" titel={`Auftragskarte ${card.orderNumber}`} onSchliessen={onClose}><KartenBlock label={cancelledCopy.title}><h2>{card.orderNumber+' · '+card.title}</h2><Hinweis>{cancelledCopy.explanation}</Hinweis>{card.cancellation?<><p>{cancelledCopy.reason+' · '+card.cancellation.reason}</p><p>{cancelledCopy.actor+' · '+card.cancellation.actor+' · '+formatMoment(card.cancellation.at)}</p></>:null}<Button text={cancelledCopy.customer} onClick={()=>onOpenCustomer(card.customerId)}/>{card.cancellation?.quoteId?<Button text={cancelledCopy.quote(card.cancellation.quoteNumber)} onClick={()=>window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'kv',arg:card.cancellation!.quoteId}}))}/>:null}{card.items.map(item=><p key={item.id}>{item.quantity+' × '+item.name}</p>)}</KartenBlock></Seitenblatt>;
 
   const invoiceSuccess = actions.feedback.kind === "success"
@@ -555,7 +557,9 @@ export function OrderCardView({
     {(!serverBusy || invoiceId) && <KartenBlock label="Rechnung">
       {!serverBusy && (card.payment.kind === "available"
         ? <Fakten zeilen={[{ k: "Zahlungsmodus", v: payment ? paymentModeLabel(payment.mode) : "Nicht belegt" }, { k: "Rechnung", v: payment?.invoiceState === "issued" ? payment.invoiceNumber ?? payment.status ?? "ausgestellt" : "noch nicht ausgestellt" }, { k: payment?.status === "bezahlt" ? "Bezahlt" : payment?.status === "teilbezahlt" ? "Noch offen" : "Offen", v: money(payment?.openAmountCents ?? null), warn: Boolean(payment?.openAmountCents) }]} />
-        : <Zustand art={card.payment.kind === "restricted" ? "gesperrt" : "fehler"} text={card.payment.message} />)}
+        : card.payment.kind === "loading"
+          ? <Zustand art="laedt" />
+          : <Zustand art={card.payment.kind === "restricted" ? "gesperrt" : "fehler"} text={card.payment.message} />)}
       {openInvoicePdf ? <><Button art="sekundaer" icon="file" text="Rechnungs-PDF öffnen" onClick={openInvoicePdf} /><Hinweis ton="warn">{E_INVOICE_COPY.printNotice}</Hinweis></> : null}
     </KartenBlock>}
   </>;
@@ -587,7 +591,10 @@ export function OrderCardView({
     if(card.items.length===1)onPreviewPaper?.(card.items[0].id);
     else setPaperOpen(true);
   }
-  const tools = <OrderTemplateTools model={templateTools ?? null} dialogForm={wide?"fenster":"blatt"} images={wide ? galleryButtons : undefined}
+  const tools = detailsLoading || detailsError
+    ? <Zustand art={detailsError ? "fehler" : "laedt"} text={detailsError}
+        aktion={detailsError ? { text: ORDER_CARD_TEMPLATE_COPY.handy.nachladen, icon: "refresh", onClick: () => void (onReload ?? actions.onReload)() } : undefined} />
+    : <OrderTemplateTools model={templateTools ?? null} dialogForm={wide?"fenster":"blatt"} images={wide ? galleryButtons : undefined}
     onOpenMaterial={(wide || handyWerkstatt) && onOpenMaterial} materialPanel={wide || handyWerkstatt ? materialBookingPanel : undefined}
     handy={handyWerkstatt ? {
       itemId: selectedItem?.id, onSelectItem: selectItem,
@@ -650,11 +657,11 @@ export function OrderCardView({
       disabled={serverBusy} aria-busy={commandBusy} onClick={() => { setMoreOpen(false); void actions.onPrintDeliveryNote?.(); }}/>}
     {device !== "desktop" && actions.label.visible && <Button art="sekundaer" icon="file" text="Laufzettel drucken"
       disabled={serverBusy || !actions.label.enabled} aria-busy={commandBusy} onClick={() => { setMoreOpen(false); void actions.onPrintLabel(); }}/>}
-    {(!wide || actions.onOpenQuote) && <Button art="sekundaer" icon="file" text="KV anlegen" disabled={serverBusy}
+    {(!wide || actions.onOpenQuote) && <Button art="sekundaer" icon="file" text="KV anlegen" disabled={serverBusy || !actions.onOpenQuote}
       aria-busy={commandBusy} onClick={() => { setMoreOpen(false); actions.onOpenQuote?.(); }}/>}
-    {(!wide || actions.onDuplicate) && <Button art="sekundaer" icon="copy" text="Duplizieren" disabled={serverBusy}
+    {(!wide || actions.onDuplicate) && <Button art="sekundaer" icon="copy" text="Duplizieren" disabled={serverBusy || !actions.onDuplicate}
       aria-busy={commandBusy} onClick={() => { setMoreOpen(false); void actions.onDuplicate?.(); }}/>}
-    {(!wide || actions.onOpenDocument) && <Button art="sekundaer" icon="upload" text="Dokument hinzufügen" disabled={serverBusy}
+    {(!wide || actions.onOpenDocument) && <Button art="sekundaer" icon="upload" text="Dokument hinzufügen" disabled={serverBusy || !actions.onOpenDocument}
       aria-busy={commandBusy} onClick={() => { setMoreOpen(false); actions.onOpenDocument?.(); }}/>}
     {actions.onRecordComplaint && <Button data-spec-id="auftrag.reklamation" art="sekundaer" icon="alert" text="Reklamation"
       disabled={serverBusy} aria-busy={commandBusy} onClick={() => { setMoreOpen(false); actions.onRecordComplaint?.(); }}/>}

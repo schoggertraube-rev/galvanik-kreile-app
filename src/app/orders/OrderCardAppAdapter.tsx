@@ -113,7 +113,11 @@ type Snapshot = {
 };
 type OnlineOrderRead=Awaited<ReturnType<typeof getLiveOrderCardAction>>;
 type SavedOrderRead=Extract<PendingDeviceRead,{port:'order.u2'}>;
-type LoadedOrderState=OrderCardState & {device?:{scope:string;read:SavedOrderRead;invoiceId?:string}};
+type LoadedOrderState = OrderCardState & {
+  snapshot?: Snapshot;
+  detailsError?: string;
+  device?: { scope: string; read: SavedOrderRead; invoiceId?: string };
+};
 type DeviceCardSync = { active: () => boolean; showingDevice: boolean };
 type TeilmengenAbsicht = Pick<Parameters<typeof setOrderItemFinishedAction>[0], "teilmeldung" | "teilmeldungKorrektur">;
 
@@ -136,7 +140,8 @@ type OrderCardLoadCode =
   | "ORDER_CARD_ACTION_FAILED"
   | "ORDER_CARD_EXTRA_WORK_ACTION_FAILED"
   | "ORDER_CARD_PAYMENT_ACTION_FAILED"
-  | "ORDER_CARD_CATALOG_ACTION_FAILED";
+  | "ORDER_CARD_CATALOG_ACTION_FAILED"
+  | "ORDER_CARD_WORKSHOP_ACTION_FAILED";
 
 class OrderCardLoadError extends Error {
   constructor(readonly code: OrderCardLoadCode) {
@@ -512,7 +517,9 @@ export function OrderCardAppAdapter({
     loaded.card.id!==orderId||loaded.device&&(!offline24h||loaded.device.scope!==offlineScope||!canUseSavedOrder(loaded.device.read))
   )?{kind:'loading'}:loaded;
   const savedRead=state.device?.read;
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const snapshot = state.snapshot ?? null;
+  const contactPhone = state.kind === "data" ? state.card.customerPhone : null;
+  const cardRead = useRef(0);
   const [feedback, setFeedback] = useState<OrderCardActionFeedback>({
     kind: "idle",
     message: "",
@@ -557,9 +564,11 @@ export function OrderCardAppAdapter({
   const deliveryNoteInFlight = useRef(false);
   const load = useCallback(
     async (preserve = false, onLateRead?: () => void, sync?: DeviceCardSync): Promise<Snapshot | null> => {
+      const read = ++cardRead.current;
+      const active = () => sync?.active() !== false;
+      const current = () => active() && read === cardRead.current;
       if (!preserve) setState({ kind: "loading" });
       if (!preserve) setFeedback({ kind: "idle", message: "" });
-      const active = () => sync?.active() !== false;
       try {
         const readFence=offlineScope?await captureDeviceReadFence(offlineScope,offline24h):null;
         const online=()=>invokeOrderCardLoadStep(
@@ -581,7 +590,7 @@ export function OrderCardAppAdapter({
         const readDeviceInvoice = () => {
           if (!mayReadPrices || !readServerReachability()) return;
           void readPayment().then(result => {
-            if (!active() || !sync?.showingDevice) return;
+            if (!current() || !sync?.showingDevice) return;
             const invoiceId = result.code === "OK" && result.data.orderId === orderId && result.data.invoiceState === "issued"
               ? result.data.payment?.invoiceId ?? undefined : undefined;
             setState(current => current.kind === "data" && current.card.id === orderId && current.device
@@ -590,11 +599,10 @@ export function OrderCardAppAdapter({
         };
         if (sync?.showingDevice) readDeviceInvoice();
         const showDevice=(saved:OnlineOrderRead|Awaited<ReturnType<typeof device>>)=>{
-          if(saved?.code!=='DEVICE'||!offlineScope||!sync||!active()||sync.showingDevice)return;
+          if(saved?.code!=='DEVICE'||!offlineScope||!sync||!current()||sync.showingDevice)return;
           const card=saved.read.data?.card;
           if(!card||!canUseSavedOrder(saved.read))return;
           sync.showingDevice = true;
-          setSnapshot(null);
           setState({
             kind:'data',
             card:mapCard(card,[],{kind:'unavailable',message:''},[],null),
@@ -614,11 +622,21 @@ export function OrderCardAppAdapter({
         if (result.code !== "OK") {
           if (sync?.showingDevice && result.code === "UNAVAILABLE") return null;
           if (sync) sync.showingDevice = false;
-          setSnapshot(null);
-          setState(failure(result));
+          if (current()) setState(failure(result));
           return null;
         }
-        const card = result.data.card;
+        const { card, evidence, intakePhotoParts, partPhotos, scrapReports, teilmeldungsstaende, customerInformed } = result.data;
+        const coreCard: OrderCardModel = {
+          ...mapCard(card, evidence, { kind: "loading" }, [], intakePhotoParts),
+          partPhotos,
+          scrapReports,
+          teilmeldungsstaende,
+          invoiceMailWaiting: customerInformed?.code === "OK" && customerInformed.invoiceMailQueued === true
+            ? INVOICE_DELIVERY_COPY.queued(card.customerName)
+            : undefined,
+        };
+        if (current() && !preserve && !sync?.showingDevice) setState({ kind: "data", card: coreCard });
+
         if(offline24h&&offlineScope){
           if(result.data.serverReadAt&&result.data.cacheLoginScope&&result.data.nextActionRule){
             await retainDevicePortResponse(offlineScope,true,{port:'order.u2',portVersion:1,objectId:card.id,serverReadAt:result.data.serverReadAt,sourceLoginScope:result.data.cacheLoginScope,response:result.data.nextActionRule,data:deviceOrderCardData(result.data)},readFence);
@@ -636,20 +654,25 @@ export function OrderCardAppAdapter({
             getActiveCatalogAction,
             onLateRead,
           ),
-          getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id), station: card.station }),
+          invokeOrderCardLoadStep(
+            "ORDER_CARD_WORKSHOP_ACTION_FAILED",
+            () => getOrderWorkshopToolsAction({ orderId: card.id, itemIds: card.items.map(item => item.id), station: card.station }),
+            onLateRead,
+          ),
         ]);
         if(!active())return null;
         if (sync?.showingDevice && paymentResult.code === "UNAVAILABLE") return null;
-        if (sync?.showingDevice && paymentResult.code === "UNAUTHENTICATED") {
-          sync.showingDevice = false;
-          setState(failure(paymentResult));
+        const expiredSession = [masterResult, paymentResult, catalogResult, workshopResult]
+          .find(result => result.code === "UNAUTHENTICATED");
+        if (expiredSession) {
+          if (sync) sync.showingDevice = false;
+          if (current()) setState(failure(expiredSession));
           return null;
         }
         const context = paymentContext(paymentResult, card);
         if ("conflict" in context) {
           if (sync?.showingDevice) return null;
-          setSnapshot(null);
-          setState({ kind: "conflict", message: context.conflict });
+          if (current()) setState({ kind: "conflict", message: context.conflict });
           return null;
         }
         const next = {
@@ -662,23 +685,37 @@ export function OrderCardAppAdapter({
           workshop: workshopResult.code === "OK" ? workshopResult.data : null,
         };
         if (sync) sync.showingDevice = false;
-        setSnapshot(next);
-        setState({
-          kind: "data",
-          card: {...mapCard(card, result.data.evidence, context, next.catalog, result.data.intakePhotoParts),partPhotos:result.data.partPhotos,scrapReports:result.data.scrapReports,teilmeldungsstaende:result.data.teilmeldungsstaende,...(result.data.customerInformed?.code==='OK'&&result.data.customerInformed.invoiceMailQueued===true?{invoiceMailWaiting:INVOICE_DELIVERY_COPY.queued(card.customerName)}:{})},
-        });
+        if (current()) {
+          setState({
+            kind: "data",
+            card: { ...coreCard, payment: context, catalog: next.catalog },
+            snapshot: next,
+          });
+        }
         return next;
       } catch (error) {
-        if(!active())return null;
+        if (!current()) return null;
         const code = error instanceof OrderCardLoadError
           ? error.code
           : "ORDER_CARD_LOAD_UNEXPECTED";
         console.error("[ORDER_CARD_LOAD_ERROR]", { code, orderId });
-        if (preserve || sync?.showingDevice) return null;
-        setSnapshot(null);
-        setState({
-          kind: "error",
-          message: `Auftragskarte konnte nicht sicher geladen werden. Fehlercode: ${code}.`,
+        if (sync?.showingDevice) return null;
+        setState(current => {
+          if (current.kind === "data" && current.card.id === orderId && (current.card.payment.kind === "loading" || current.detailsError)) {
+            const detailsError = `Zusatzdaten zum Auftrag konnten nicht geladen werden. Fehlercode: ${code}.`;
+            return {
+              kind: "data",
+              card: {
+                ...current.card,
+                payment: { kind: "unavailable", message: detailsError },
+              },
+              detailsError,
+            };
+          }
+          return preserve ? current : {
+            kind: "error",
+            message: `Auftragskarte konnte nicht sicher geladen werden. Fehlercode: ${code}.`,
+          };
         });
         return null;
       }
@@ -1589,14 +1626,15 @@ export function OrderCardAppAdapter({
     const card = snapshot?.card??savedRead?.data?.card;
     const invoiceCorrection=feedback.kind==='error'||feedback.kind==='conflict'?feedback.correction:undefined;
     const payment = snapshot?.payment;
-    const operate = hasPermission("perm_op_status");
-    const finance = hasPermission("perm_view_prices");
+    const actionDataReady = Boolean(card);
+    const operate = actionDataReady && hasPermission("perm_op_status");
+    const finance = actionDataReady && hasPermission("perm_view_prices");
     const goods = operate;
     const label = operate;
     const editDueDate = operate;
-    const editContent = canAction("editOrderContent");
-    const canConfirmPayment = canAction("confirmPayment");
-    const canPhoto = hasPermission("perm_op_photos");
+    const editContent = actionDataReady && canAction("editOrderContent");
+    const canConfirmPayment = actionDataReady && canAction("confirmPayment");
+    const canPhoto = actionDataReady && hasPermission("perm_op_photos");
     const canManageAgreement = hasArea("zahlungen");
     const orderAgreement = card?.agreement && card.agreement.orderId === card.id
       ? card.agreement
@@ -1619,7 +1657,7 @@ export function OrderCardAppAdapter({
       onTakeResponsibility,
       content: availability(Boolean(card), editContent && !card?.freeze, !editContent ? "Ihre Rolle darf Auftragsinhalte nicht ändern." : card?.freeze ? "Der Auftrag ist bereits fertig gemeldet." : null),
       itemStatus: availability(card?.station === "galvanik", operate && !card?.freeze, !operate ? "Ihre Rolle darf den Teilstatus nicht ändern." : card?.freeze ? "Der Auftrag ist bereits fertig gemeldet." : null),
-      contact: availability(Boolean(card?.customerPhone), Boolean(card?.customerPhone), card?.customerPhone ? null : "Keine Telefonnummer hinterlegt."),
+      contact: availability(Boolean(contactPhone), Boolean(contactPhone), contactPhone ? null : "Keine Telefonnummer hinterlegt."),
       photo: availability(Boolean(card), canPhoto, canPhoto ? null : "Ihre Rolle darf keine Fotos oder Dokumente hinzufügen."),
       dueDate: availability(
         Boolean(card) && card?.station !== "abgeholt",
@@ -1704,13 +1742,13 @@ export function OrderCardAppAdapter({
         ? (itemId, teilmeldung) => speichereTeilmengen(itemId, { teilmeldung }) : undefined,
       onReversePositionReport: operate && hasArea("auftraege") && packageSwitches?.p3_werkstatt
         ? (itemId, teilmeldungKorrektur) => speichereTeilmengen(itemId, { teilmeldungKorrektur }) : undefined,
-      onOpenStatusMail: () => document.getElementById(`order-communication-${orderId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      onCallCustomer: () => { if (card?.customerPhone) window.location.href = `tel:${card.customerPhone}`; },
+      onOpenStatusMail: card ? () => document.getElementById(`order-communication-${orderId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) : undefined,
+      onCallCustomer: () => { if (contactPhone) window.location.href = `tel:${contactPhone}`; },
       onOpenPhoto: () => document.getElementById(`order-documents-${orderId}`)?.querySelector<HTMLInputElement>('input[type="file"]')?.click(),
-      onOpenDocument: () => document.getElementById(`order-documents-${orderId}`)?.querySelector<HTMLInputElement>('input[type="file"]')?.click(),
+      onOpenDocument: card ? () => document.getElementById(`order-documents-${orderId}`)?.querySelector<HTMLInputElement>('input[type="file"]')?.click() : undefined,
       onRecordComplaint:card?.station==='abgeholt'&&hasArea('auftraege')?()=>{window.dispatchEvent(new CustomEvent('kreile:oeffne',{cancelable:true,detail:{ziel:'reklamation',arg:card.id+'#aufnehmen'}}));}:undefined,
-      onOpenQuote: () => { if (card) requestGlobalCreate({ intent: "QUOTE", prefill: { customerQuery: card.customerName } }); },
-      onDuplicate,
+      onOpenQuote: card ? () => requestGlobalCreate({ intent: "QUOTE", prefill: { customerQuery: card.customerName } }) : undefined,
+      onDuplicate: card ? onDuplicate : undefined,
       onChangeDueDate,
       onHandoff,
       onFreeze,
@@ -1719,7 +1757,7 @@ export function OrderCardAppAdapter({
       onRecordGoodsOut,
       manualShipping: { read: readManualShipment, send: sendManualShipment },
       onPrintLabel,
-      onPrintDeliveryNote: hasArea("auftraege") ? onPrintDeliveryNote : undefined,
+      onPrintDeliveryNote: actionDataReady && hasArea("auftraege") ? onPrintDeliveryNote : undefined,
       onReload: async () => {
         await load();
       },
@@ -1744,6 +1782,7 @@ export function OrderCardAppAdapter({
     speichereTeilmengen,
     packageSwitches?.p3_werkstatt,
     orderId,
+    contactPhone,
     canAction,
     hasArea,
     hasPermission,
@@ -1905,7 +1944,7 @@ export function OrderCardAppAdapter({
       onSelectItem={fallbackHref === "/warendurchlauf" ? rememberOrderPosition : undefined}
       onSelectPhotoPosition={rememberOrderPosition}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
-      photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
+      photoPanel={state.kind==='data'&&(snapshot||showingDevice)?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
       pickupPanel={snapshot?.card.id===orderId && snapshot.card.freeze && snapshot.card.station==='fertig' &&
         snapshot.card.handoverMode==='pickup' && snapshot.pickup!==undefined && hasArea('auftraege') && !showingDevice
         ? <PickupAppointmentForm key={orderId+':'+(snapshot.pickup?.eventId??'new')} current={snapshot.pickup} save={async values=>{
@@ -1922,10 +1961,11 @@ export function OrderCardAppAdapter({
             window.dispatchEvent(new Event('kreile-sync-orders'));
           }else setFeedback({kind:'error',message:PICKUP_APPOINTMENT_COPY.confirmFailed});
         }}/> : null}
-      complaintsPanel={state.kind==='data'&&!showingDevice?<ComplaintPanel filter={{orderId:state.card.id}} read={getComplaints}/>:null}
+      complaintsPanel={state.kind==='data'&&snapshot&&!showingDevice?<ComplaintPanel filter={{orderId:state.card.id}} read={getComplaints}/>:null}
       state={state}
       actions={actions}
       templateTools={templateTools}
+      detailsError={state.detailsError}
       readRecord={showingDevice?undefined:readRecord}
       onBookWorkTime={showingDevice?undefined:bookTemplateWorkTime}
       onSaveExtraWork={showingDevice?undefined:saveTemplateExtraWork}
@@ -1941,7 +1981,7 @@ export function OrderCardAppAdapter({
             ports={attachmentPorts}
           />
         ) : null}
-      documentsPanel={state.kind === "data"&&!showingDevice ? <div id={`order-communication-${state.card.id}`}><CommunicationPanel targetType="ORDER" targetId={state.card.id} /></div> : null}
+      documentsPanel={state.kind === "data"&&snapshot&&!showingDevice ? <div id={`order-communication-${state.card.id}`}><CommunicationPanel targetType="ORDER" targetId={state.card.id} /></div> : null}
       agreementMessage={agreementMessage}
       onOpenCustomer={onOpenCustomer ?? storeCustomer}
       onOpenInvoice={openInvoice}

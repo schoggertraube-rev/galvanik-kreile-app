@@ -124,6 +124,7 @@ export type OrderCardPayment = {
   };
 };
 export type OrderCardPaymentContext =
+  | { kind: "loading" }
   | { kind: "available"; value: OrderCardPayment }
   | { kind: "restricted" | "unavailable"; message: string };
 export type OrderCardActionReceipt = {
