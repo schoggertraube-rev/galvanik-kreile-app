@@ -56,6 +56,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
   try {
     await withPrecommitLock(async () => {
+      await run('scripts/quality/freigabe-schutz.mjs');
+      await run('scripts/quality/standard-pruefung.mjs');
+      await run('scripts/quality/doppel-pruefung.mjs');
       await run(tsc, '--noEmit', '--incremental', '--tsBuildInfoFile', join(directory, rootId + '.tsbuildinfo'));
       await run(process.env.npm_execpath, 'run', 'lint:staged');
       await run('scripts/test-staged-related.mjs');

@@ -1,0 +1,67 @@
+{
+  "hinweis": "Gesetz G20 (Owner 06.12.2026): Freigegeben = Endstand. Alles, was hier nicht steht, darf nach Auftrag angepasst werden. Pflege nur durch den PL nach ausdrücklicher Owner-Freigabe. Lesbares Register mit Referenzen, Überholtem und Vorschlägen: _review/FREIGABEN.md im Hauptordner 02_app.",
+  "freigaben": [
+    {
+      "id": "F-01",
+      "umfang": "Login/Startseite (Vollbild, Mitarbeiter-Kacheln, PIN, Code-Zugang)",
+      "status": "Erledigt · freigegeben",
+      "datum": "2026-12-02",
+      "commit": "a017e1ac",
+      "referenz": "Vercel-Vorschau galvanik-kreile-werkstatt-gthhz33e5.vercel.app/start (Commit a017e1ac)",
+      "geraete": [
+        "Desktop",
+        "Tablet",
+        "Handy"
+      ],
+      "dateien": [
+        "src/app/actions/auth.actions.ts",
+        "src/components/start/StartScreenClient.module.css",
+        "src/components/start/StartScreenClient.tsx",
+        "src/lib/auth/userDtos.ts",
+        "src/lib/server/startUserRead.ts",
+        "src/ui/kr/PinEingabe.module.css",
+        "src/ui/kr/PinEingabe.tsx"
+      ],
+      "basis_je_datei": {
+        "src/lib/server/startUserRead.ts": "04b93684"
+      },
+      "nachtraege": [
+        "2026-12-06 Owner-Ja: 04b93684 (startUserRead.ts, Kachel-Ausschluss über PIN-Richtlinie, verhaltensgleich) übernommen"
+      ],
+      "aenderung_freigegeben": []
+    },
+    {
+      "id": "F-02",
+      "umfang": "Auftragskarte (inkl. Handywege „Antwort eintragen“ und „Stand korrigieren“; KV-Rahmen und Freigabe im Ist-Stand)",
+      "status": "Erledigt · freigegeben",
+      "datum": "2026-12-06",
+      "commit": "1374a935",
+      "referenz": "docs/design-referenzen/auftragskarte-2026-12-06 (Bildreferenz im Repo) und Commit 1374a935 im TEST-Stand",
+      "geraete": [
+        "Handy",
+        "Tablet hochkant",
+        "Tablet quer",
+        "Desktop"
+      ],
+      "dateien": [
+        "src/modules/orders/ui/OrderCardView.tsx",
+        "src/modules/orders/ui/orders.module.css",
+        "src/modules/orders/ui/HandyPositionsmeldung.tsx",
+        "src/app/orders/OrderCardAppAdapter.tsx",
+        "src/ui/kr/design-final/Auftragskopf.tsx",
+        "docs/design-referenzen/auftragskarte-2026-12-06/README.md",
+        "docs/design-referenzen/auftragskarte-2026-12-06/antwort.webp",
+        "docs/design-referenzen/auftragskarte-2026-12-06/korrektur.webp",
+        "docs/design-referenzen/auftragskarte-2026-12-06/platte.webp",
+        "docs/design-referenzen/auftragskarte-2026-12-06/verlauf.webp"
+      ],
+      "nachtraege": [
+        "2026-12-08 Owner-Ja O-2a (nur technische Anbindung, keine Optikänderung, dieselbe Datenquelle): Foto an der Position ruft den vorhandenen Positions-Kameraweg HandyTeilegalerie/Positionskamera (Stand 924f343a + Variante B Miniatur, BAULOG 2373) und den vorhandenen Speicherweg (Originalbindung an Position, d6044f26) – nichts nachbauen; Karte zeigt beim Öffnen zuerst Kerndaten, Werkzeuge/Rechte nachgeladen (A-46). Erlaubt nur dafür in OrderCardView.tsx und OrderCardAppAdapter.tsx; TEST-Nachweis: Foto nach Neuladen an genau der gewählten Position. Nach dem Commit basis_je_datei setzen und Erlaubnis löschen. Hinweis: Eine ausdrücklich freigegebene Eingang-Kamera-Fassung existiert im Register nicht (Owner 08.12 informiert)."
+      ],
+      "aenderung_freigegeben": [
+        "src/modules/orders/ui/OrderCardView.tsx",
+        "src/app/orders/OrderCardAppAdapter.tsx"
+      ]
+    }
+  ]
+}

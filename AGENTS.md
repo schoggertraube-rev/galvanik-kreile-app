@@ -1,5 +1,35 @@
 # Kreile-WerkstattCockpit – verbindlich für Codex (ab 11.11.2026, zwei Schreiber ab 24.11.2026)
 
+<!-- G20-FREIGABEN -->
+## FREIGEGEBEN = ENDSTAND (Gesetz G20, Owner 06.12.2026) — geht allem in dieser Datei vor
+- Maßgeblich ist `scripts/quality/freigaben.json`. Jeder Eintrag ist ein von der Owner ausdrücklich freigegebener Stand (Umfang, Commit, Referenz je Gerät, geschützte Dateien). Übersicht: `node scripts/quality/freigabe-schutz.mjs --liste`.
+- **Alles, was dort steht, ist Endstand.** Kein Bauauftrag, kein Refactoring, kein gemeinsamer Stil- oder Token-Wechsel verändert es nebenbei — auch nicht indirekt über gemeinsame Bausteine.
+- **Alles, was dort nicht steht, darf nach Auftrag angepasst werden.**
+- Erscheint eine Änderung an einem freigegebenen Stand sinnvoll: nicht ändern, sondern der Owner einen Vorschlag zeigen — Grund, Vorher/Nachher, Auswirkung auf Handy, Tablet und Desktop. Umsetzen nur nach ihrem ausdrücklichen Ja. Bei Nein bleibt der Stand unverändert und die übrige Arbeit läuft weiter.
+- Vor jedem Arbeitsschritt: `node scripts/quality/freigabe-schutz.mjs --bericht`. Der Commit-Hook weist Änderungen an geschützten Dateien ab; Zurücksetzen auf den freigegebenen Stand ist erlaubt. Nie umgehen: kein `--no-verify`, keine Änderung an `freigaben.json` oder an der Hook-Zeile — beides pflegt nur der PL.
+<!-- G20-FREIGABEN -->
+
+<!-- G21-KEINE-OPTIK -->
+## KEINE OPTIK-VORLAGE (Gesetz G21, Owner 06.12.2026) — geht allem in dieser Datei vor
+- Bezug nur auf **Wege, Prozesse, Anforderungen (`_review/ANFORDERUNGSKATALOG.md`), Module, Lastenheft und Bauplan** — ohne Optik.
+- **Keine** Visualisierung, kein Sollbild, keine `quelle.html`, keine PNG-Vorlage, kein Bildvergleich (v10_B, E1, V20-Optik, design_final und alle anderen) ist Maßstab oder Grund für einen Rückbau. Die alte Visualisierung ist aus dem Projekt entfernt. Jede ältere Vorgabe in BAULOG, BAUREGELN, WARTESCHLANGE, Katalog oder Übergaben, die Optik vorschreibt, gilt nicht mehr.
+- Neue Optik: als Entwurf in der echten TEST-App zeigen (derselbe Auftrag, derselbe Zustand, klarer nächster Schritt, Rückweg), aus den vorhandenen App-Bausteinen. Umsetzen erst nach ausdrücklichem Owner-Ja; danach ist sie freigegeben und gesperrt (G20).
+- Bedienwissen aus dem Handychat (was sofort auffällt, nächste Aktion, Rückweg) ist eine Weg-Anforderung, keine Optik-Vorlage. Handy, Tablet und Desktop nutzen dieselben Daten, Rechte und Buchungen — keine zweite Logik.
+- Aktuelle Arbeitsliste: `_review/BAU.md` im Hauptordner `02_app`.
+<!-- G21-KEINE-OPTIK -->
+
+<!-- G22-STANDARDS -->
+## EIN STANDARD JE WEG (Gesetz G22, Owner 06.12.2026)
+- Standard ist **nur**, was in `_review/STANDARDS.md` (Hauptordner `02_app`) unter „freigegeben“ steht — derzeit F-01 Login und F-02 Auftragskarte. **Der übrige Bestand ist kein Standard und kein Vorbild** (Owner 06.12.): nie kopieren, nie als Muster nehmen, nie eine weitere Variante daneben bauen.
+- Fehlt für einen Weg (Kamera, Scannen, Eingang, Suche, KV/Auftrag anlegen, Listen/Karten, Buchen, Rückweg, Dialog, Zustände, Datum/Betrag) der Standard: **einen Entwurf am TEST-Stand zeigen** (schnell, einfach, schön, intuitiv) und erst nach dem Ja der Owner bauen. Dann ersetzt er alle Bestandsvarianten in einem Zug und wird eingetragen.
+- `node scripts/quality/standard-pruefung.mjs` läuft im Commit-Hook und sperrt neue zusätzliche Eigenbauten.
+<!-- G22-STANDARDS -->
+
+<!-- G23-EINE-ANSICHT -->
+## Gesetz G23 · Eine Ansicht je Gegenstand (Owner 08.12.2026)
+Nie eine zweite Ansicht, Komponente, Route oder einen Schalter „alt/neu“ bauen. Die neue Fassung ersetzt die alte in derselben Datei/Route, Aufrufer werden im selben Commit umgehängt, die alte Datei verschwindet. Keine Namen mit Neu/Alt/V2/Entwurf/Kopie/Variante. Der Commit-Hook (`scripts/quality/doppel-pruefung.mjs`) sperrt Verstöße. Vorschläge zur Optik laufen als lokale Vorschau auf derselben Route, nicht als Parallelansicht.
+<!-- /G23-EINE-ANSICHT -->
+
 Arbeitsort ist dieses Repository. Diese Datei geht der globalen AGENTS.md vor.
 
 **Zwei Schreiber (BAUREGELN R20e), beide lokal:** der Haupt-Codex im Ordner `02_app` (Zweige `codex/…`) und Kreile Bau 2 im Ordner `02_app_b` (Git-Worktree desselben Repos, vom PL angelegt, Zweige `codex-b/…`). Jeder ändert nur, was `besitz.json` ihm erlaubt; der CI-Check `besitz` ist Pflicht. Kreile Bau 2 ändert Pfade außerhalb seiner Liste `codex-b` und der Liste `register` nur mit einer Zeile `GEMEINSAM <Pfad oder Muster> <Grund>` im PR-Text, `nur_haupt` nie. Der Haupt-Codex ändert Pfade der Liste `codex-b` nur mit derselben Zeile. Ein dritter Schreiber ist verboten.
