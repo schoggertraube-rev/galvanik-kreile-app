@@ -7,6 +7,7 @@ import {
   leseLagerInventurVergleich,
   leseLagerInventurwerte,
   leseLagerInventurZaehlliste,
+  leseOffeneLagerInventuren,
   schliesseLagerInventurAb,
   setzeLagerInventurGrund,
   speichereLagerInventurZaehlung,
@@ -17,6 +18,11 @@ import {
 export async function starteLagerInventurAction(input: Parameters<typeof starteLagerInventur>[0]) {
   return observeAction("starteLagerInventurAction", subjectForAction("starteLagerInventurAction", input),
     () => starteLagerInventur(input), readLoggingSettings);
+}
+
+export async function leseOffeneLagerInventurenAction() {
+  return observeAction("leseOffeneLagerInventurenAction", subjectForAction("leseOffeneLagerInventurenAction", undefined),
+    leseOffeneLagerInventuren, readLoggingSettings);
 }
 
 export async function leseLagerInventurZaehllisteAction(sessionId: string, ortId?: string) {

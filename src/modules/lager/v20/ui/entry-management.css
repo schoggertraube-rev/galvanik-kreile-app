@@ -1,0 +1,32 @@
+#lager-modul .v15-manage-entry {
+  margin-top:14px;
+  border-top:1px solid var(--ml-line);
+  padding-top:4px;
+}
+#lager-modul .v15-manage-entry>summary {
+  min-height:44px;align-content:center;cursor:pointer;
+  color:var(--ml-muted);font-size:14px;font-weight:540;
+}
+#lager-modul .v15-manage-entry>div {display:grid;gap:4px}
+#lager-modul .v15-remove-choice {
+  width:100%;min-height:48px;display:grid;justify-content:start;
+  gap:1px;padding:7px 12px;text-align:left;border-radius:12px;
+  background:var(--ml-soft);color:var(--ml-ink);box-shadow:none;
+}
+#lager-modul .v15-remove-choice strong {font-size:14px;font-weight:570}
+#lager-modul .v15-remove-choice small,
+#lager-modul .v15-remove-target span {font-size:13px;color:var(--ml-muted);overflow-wrap:anywhere}
+#lager-modul .v15-remove-target {display:grid;gap:3px;line-height:1.35;overflow-wrap:anywhere}
+#lager-modul .v15-remove-target strong {font-size:18px;font-weight:620}
+#lager-modul .v15-remove-reason {margin:10px 0 0;color:var(--ml-ink);line-height:1.45}
+#lager-modul .t-modalfoot:has(.v15-remove-cancel) {display:flex;flex-wrap:wrap;gap:8px}
+#lager-modul .t-modalfoot:has(.v15-remove-cancel) .t-button {flex:1 1 120px;min-height:48px}
+#lager-modul .t-modalfoot .v15-remove-final {
+  border:1px solid #e3bfc3;color:#832d35;background:#fff8f9;box-shadow:none;
+}
+#lager-modul .v15-place-tools {display:inline-flex;gap:5px}
+#lager-modul .v15-count-remove {
+  display:block;width:100%;margin-top:8px;text-align:left;padding:8px 12px;min-height:44px;
+  background:transparent;color:var(--ml-muted);border:1px solid var(--ml-line);box-shadow:none;
+}
+#lager-modul .v15-remove-notice {padding:8px 12px;border-radius:10px;background:var(--t-successbg);color:var(--t-success)}

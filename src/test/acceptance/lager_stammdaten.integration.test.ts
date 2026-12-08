@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 const mandant = vi.hoisted(() => "TEST-ablauf-" + globalThis.crypto.randomUUID());
@@ -19,6 +21,10 @@ import {
 import {
   speichereLagerStammdatenAction as speichereLagerStammdaten,
   bestaetigeLagerEtikettZuordnungAction as bestaetigeLagerEtikettZuordnung,
+  bucheLagerAction,
+  leseLagerBestandslisteAction,
+  leseLagerBewegungenAction,
+  leseLagerOrtsbestandAction,
 } from "@/app/actions/lager.actions";
 import { withPrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { completeTask } from "@/modules/tasks/server-public";
@@ -34,6 +40,44 @@ type OriginalSchalter = { id: string; name: string; description: string | null; 
   roles_allowed: string[] | null; created_at: string; updated_at: string };
 let originalSchalter: OriginalSchalter[] = [];
 
+test("Bestandsliste und Buchungen lesen denselben Artikel am gewählten Lagerort", async ({ onTestFinished }) => {
+  await setzeLagerSchalter(true, true);
+  onTestFinished(() => setzeLagerSchalter(true, false));
+  const buero = await createFixture(["lager.stamm"], "buero");
+  const leser = await createFixture([], "readonly");
+  const artikelId = "TEST-" + randomUUID();
+  const fachzeit = new Date(Date.now() - 5000).toISOString();
+  await sql`INSERT INTO public.inventory_items(id, tenant_id, name, basiseinheit)
+    VALUES (${artikelId}, ${mandant}, 'TEST Zählbestand', 'kg')`;
+  const orte = await sql<{ id: string }[]>`
+    INSERT INTO public.stock_locations (tenant_id, stockwerk, bereich)
+    VALUES (${mandant}, 'TEST EG', 'TEST Zählort A'), (${mandant}, 'TEST EG', 'TEST Zählort B') RETURNING id::text
+  `;
+  for (const [index, ort] of orte.entries()) {
+    expect(await withSession(buero, () => bucheLagerAction({
+      befehlId: randomUUID(), inventoryItemId: artikelId, ortId: ort.id, revision: 1, einheit: "kg", fachzeit,
+      mengenqualitaet: "exakt", movementType: "stock_in", geschaeftsgrund: "wareneingang", quantity: String(index + 2),
+    }))).toMatchObject({ ok: true });
+  }
+  const amOrt = await withSession(leser, () => leseLagerOrtsbestandAction({ ortId: orte[0].id }));
+  assert.ok(amOrt.ok, amOrt.ok ? undefined : amOrt.error);
+  expect(amOrt.data).toHaveLength(1);
+  expect(Number(amOrt.data[0].menge)).toBe(2);
+  expect(await withSession(leser, () => leseLagerBewegungenAction({ artikelId, ortId: orte[0].id }))).toMatchObject({
+    ok: true, data: [{ inventoryItemId: artikelId, quantity: 2 }],
+  });
+  const liste = await withSession(leser, () => leseLagerBestandslisteAction());
+  assert.ok(liste.ok);
+  expect(liste.data.orte.map(ort => ort.id)).toEqual(expect.arrayContaining(orte.map(ort => ort.id)));
+  const artikel = liste.data.artikel.find(zeile => zeile.artikelId === artikelId);
+  expect(Number(artikel?.menge)).toBe(5);
+  await setzeLagerSchalter(true, false);
+  expect(await withSession(leser, () => leseLagerBestandslisteAction())).toMatchObject({ ok: false, error: "FORBIDDEN" });
+  expect(await withSession(leser, () => leseLagerOrtsbestandAction({ artikelId }))).toMatchObject({
+    ok: false, error: "FORBIDDEN",
+  });
+});
+
 async function setzeLagerSchalter(inventur: boolean, lager: boolean) {
   await sql`UPDATE public.feature_flags SET enabled = CASE id WHEN ${schalter[0]} THEN ${inventur}::boolean ELSE ${lager}::boolean END
     WHERE id IN (${schalter[0]}, ${schalter[1]})`;
@@ -44,8 +88,10 @@ beforeAll(async () => {
     FROM public.feature_flags flag WHERE id IN (${schalter[0]}, ${schalter[1]}) ORDER BY id`;
   originalSchalter = rows.map(row => row.original);
   assert.equal(originalSchalter.length, 2);
-  mkdirSync(".git/kreile-r24-flag-originals", { recursive: true });
-  writeFileSync(".git/kreile-r24-flag-originals/lager-p1-" + randomUUID() + ".json", JSON.stringify(originalSchalter));
+  const gitDir = execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+  const protokollOrdner = join(gitDir, "kreile-r24-flag-originals");
+  mkdirSync(protokollOrdner, { recursive: true });
+  writeFileSync(join(protokollOrdner, "lager-p1-" + randomUUID() + ".json"), JSON.stringify(originalSchalter));
   await setzeLagerSchalter(true, false);
 });
 

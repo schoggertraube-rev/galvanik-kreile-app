@@ -1,0 +1,63 @@
+/* Shared controls within the ledger, count analysis and commercial screens. */
+#lager-modul :is(.d10-tabs,.v9-segments) {
+  display:inline-flex;gap:2px;padding:3px;
+  border-radius:12px;align-items:stretch;
+}
+#lager-modul :is(.d10-tabs,.v9-segments) .t-button {
+  min-height:44px;border:0;border-radius:8px;font-weight:520;font-size:14px;
+}
+#lager-modul :is(.v9-ledger,.v9-comparison,.v5-inbox) {
+  border:1px solid #dde5f0;border-radius:15px;
+}
+#lager-modul :is(.v9-ledgerrow small,.v9-historyhead>span) {font-size:13px}
+#lager-modul .v9-eventicon {border-radius:10px}
+#lager-modul :is(.v9-ledgerqty,.v9-cell,.v9-delta,.v9-detailnumbers,.w11-countstat,.w11-compare,.c12-valuehero,.c13-steps) {font-variant-numeric:tabular-nums}
+#lager-modul .d10-dashboard .d10-heading h2,
+#lager-modul .v9-reporthead h2 {letter-spacing:-.045em;font-weight:590}
+#lager-modul :is(.d10-dashboard .v9-eyebrow,.v9-reporthead .v9-eyebrow,.w11-eyebrow) {font-size:12px;font-weight:570;letter-spacing:.045em;
+}
+#lager-modul .w11-count {border-radius:16px;
+}
+#lager-modul .w11-stamp {border-radius:11px}
+#lager-modul .w11 .w11-countstat {border-radius:10px;
+}
+#lager-modul .w11 .w11-card {border-radius:17px}
+#lager-modul .w11-cardhead h3 {font-weight:570}
+#lager-modul :is(.w11-difference-list,.w11-supply-list) {gap:0}
+#lager-modul .w11 :is(.w11-diffrow,.w11-supplyrow) {
+  border:0;border-radius:0;
+  background:transparent;
+}
+#lager-modul .w11 .w11-subtle {border-radius:9px}
+#lager-modul .v9-metric {border-radius:12px;border:1px solid #dde5f0}
+#lager-modul :is(.w11-cardfoot,.d10-foot,.v9-reportactions) .t-primary,
+#lager-modul .t-dialog:has(:is(.v5-settingfields,.c12-settings,.v5-importdoc,.c12-draft,.c13-steps)) .t-primary {border-radius:10px;
+}
+#lager-modul :is(.v5-fileicon,.v5-assignment,.v9-qrnote) {border-radius:10px
+}
+#lager-modul :is(.v5-inbox,.v5-inboxtop,.c12-route,.v15-empty-order) .t-button:not(.t-primary) {
+  min-height:44px;border-radius:9px;
+}
+#lager-modul .t-dialog:has([data-act="purchase-detail"]) .c13-location {border:0;border-radius:0;
+}
+#lager-modul .c12-valuehero {border-radius:14px;
+}
+#lager-modul .c12-valuehero>span {font-size:13px}
+#lager-modul .c12-valuehero>strong {font-weight:560}
+#lager-modul .c12-accounting {border-radius:11px}
+#lager-modul .c12-accounting span {font-size:13px}
+#lager-modul .c13-steps>span {border:1px solid #dde5f0;border-radius:8px}
+#lager-modul :is(.v5-settingfields,.v7-quicksettings,.c12-settings) .t-field {font-size:14px;
+}
+#lager-modul :is(.v5-settingfields,.v7-quicksettings,.c12-settings) :is(input:not([type=checkbox]),select),
+#lager-modul .t-dialog:has(#v5-stops) #v5-stops {border-radius:9px;
+}
+#lager-modul :is(.v5-settingfields,.v7-quicksettings,.c12-settings) :is(input,select):focus-visible {outline:2px solid #3569ef;outline-offset:2px;
+}
+#lager-modul .v5-settingslinks .t-button {border-radius:10px;
+}
+@container (max-width:600px) {
+  #lager-modul .v9-ledgerrow {row-gap:4px}
+  #lager-modul .v9-ledgerwho {font-size:12px}
+  #lager-modul .v9-ledgerwho small {font-size:12px}
+}

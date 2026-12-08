@@ -1,0 +1,235 @@
+#lager-modul .c14-count-entry select {
+    flex: 0 0 auto;
+    min-height: 44px;
+    width: auto;
+    max-width: 42%;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+}
+#lager-modul .c14-count-entry input:focus-visible,
+#lager-modul .c14-count-entry select:focus-visible {
+    outline: 2px solid #3569f4;
+    outline-offset: 1px;
+    border-radius: 8px;
+}
+#lager-modul .c14-count-actions {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+#lager-modul .c14-count-actions .t-button {
+    min-height: 46px;
+    padding-inline: 4px;
+    grid-column: span 3;
+    touch-action: manipulation;
+    font-variant-numeric: tabular-nums;
+}
+#lager-modul .c14-count-actions [data-act="native-count-add"] {
+    grid-column: span 2;
+    min-height: 55px;
+    background: var(--ml-bluefill);
+    color: var(--ml-blue);
+    font-weight: 700;
+}
+#lager-modul .c14-count-actions.discrete [data-act="native-count-add"] {
+    grid-column: 1 / -1;
+    font-size: 1.3rem;
+}
+#lager-modul .c14-count-actions [data-act="native-count-add"]:active {
+    background: var(--t-action);
+    color: var(--t-onaction);
+}
+#lager-modul .c14-count-options {
+    margin-top: 10px;
+}
+#lager-modul .c14-count-options summary {
+    width: fit-content;
+    max-width: 100%;
+    padding: 12px 2px;
+    color: #52637f;
+    cursor: pointer;
+}
+#lager-modul .c12-count .c12-item > div {
+    min-width: 0;
+}
+#lager-modul .t-dialog.inventur-handy {
+    inset: auto 5px max(5px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 18px);
+    margin: 0;
+    border: 1px solid #ffffffdf;
+    border-radius: 25px;
+    background: linear-gradient(152deg, #fbfefff5, #e3eff2ef 55%, #d1e2e7f5);
+    box-shadow: 0 15px 45px #253e5152, inset 0 1px 2px #fff;
+    color: #132f3d;
+}
+#lager-modul .inventur-handy .t-modalhead {
+    min-height: 26px;
+    padding: 0 5px;
+    border: 0;
+    background: transparent;
+    justify-content: flex-end;
+}
+#lager-modul .inventur-handy .t-modalhead h2 {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+#lager-modul .inventur-handy .t-modalbody {
+    gap: 10px;
+    padding: 0 15px 7px;
+    touch-action: pan-y;
+}
+#lager-modul .inventur-handy .inventur-griff {
+    position: absolute;
+    inset: 2px calc(50% - 41px) auto;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+}
+#lager-modul .inventur-handy .inventur-griff::before {
+    content: "";
+    inline-size: 41px;
+    block-size: 4px;
+    border-radius: 10px;
+    background: #5b7b8b99;
+}
+#lager-modul .inventur-handy .inventur-kontext,
+#lager-modul .inventur-handy .inventur-mengenkopf,
+#lager-modul .inventur-handy .inventur-soll,
+#lager-modul .inventur-handy .inventur-schnell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+#lager-modul .inventur-handy .inventur-kontext {
+    font-size: .75rem;
+    font-weight: 700;
+    color: #345463;
+}
+#lager-modul .inventur-handy .inventur-kontext span:last-child {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    text-align: end;
+}
+#lager-modul .inventur-handy .inventur-artikel {
+    display: grid;
+    grid-template-columns: 78px minmax(0,1fr);
+    align-items: center;
+    gap: 14px;
+    padding-block: 5px;
+}
+#lager-modul .inventur-handy .inventur-artikel .ml-art {
+    inline-size: 78px;
+    block-size: 78px;
+    border-radius: 15px;
+}
+#lager-modul .inventur-handy .inventur-artikel h3 {
+    margin: 0;
+    font: 700 clamp(1.35rem, 6vw, 1.85rem)/1.08 Georgia, serif;
+    overflow-wrap: anywhere;
+}
+#lager-modul .inventur-handy .inventur-artikel small {
+    display: block;
+    color: #3a5967;
+    font-size: .82rem;
+}
+#lager-modul .inventur-handy .inventur-soll {
+    padding-bottom: 8px;
+    border-bottom: 1px solid #9db8c387;
+}
+#lager-modul .inventur-handy .inventur-soll span,
+#lager-modul .inventur-handy .inventur-soll strong {
+    display: block;
+}
+#lager-modul .inventur-handy .inventur-soll strong {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+#lager-modul .inventur-handy .inventur-buchungen,
+#lager-modul .inventur-handy .inventur-schnell button {
+    min-height: 44px;
+    color: #244e5b;
+}
+#lager-modul .inventur-handy #inventur-buchungen ul {
+    display: grid;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+#lager-modul .inventur-handy #inventur-buchungen li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+#lager-modul .inventur-handy .inventur-mengenkopf > span {
+    padding: 3px 10px;
+    border: 1px solid #9fb6bf;
+    border-radius: 20px;
+    background: #ffffff95;
+    font-size: .83rem;
+    font-weight: 700;
+}
+#lager-modul .inventur-handy .inventur-regler {
+    display: grid;
+    grid-template-columns: 54px minmax(0,1fr) 54px;
+    gap: 4px;
+    align-items: center;
+    min-height: 61px;
+    padding: 4px;
+    border: 1px solid #f9fdff;
+    border-radius: 17px;
+    background: #dfebf090;
+    box-shadow: inset 0 1px 4px #38526026;
+}
+#lager-modul .inventur-handy .inventur-regler input {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: clamp(1.65rem, 7vw, 2.3rem);
+    font-weight: 750;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+#lager-modul .inventur-handy .inventur-regler button {
+    min-height: 51px;
+    border-radius: 13px;
+    font-size: 1.45rem;
+    touch-action: manipulation;
+}
+#lager-modul .inventur-handy .inventur-regler button.t-primary,
+#lager-modul .inventur-handy .t-modalfoot button:not(:disabled) {
+    background: linear-gradient(145deg, #267768, #0e504b);
+    color: #fff;
+}
+#lager-modul .inventur-handy .t-modalfoot {
+    padding: 5px 15px 10px;
+    background: transparent;
+}
+#lager-modul .inventur-handy .t-modalfoot button {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    min-height: 51px;
+    height: auto;
+    padding: 6px 12px;
+    white-space: normal;
+}
+#lager-modul .inventur-handy .t-modalfoot button small {
+    font-size: .75rem;
+    line-height: 1.25;
+}

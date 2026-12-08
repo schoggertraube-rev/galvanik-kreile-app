@@ -1,0 +1,84 @@
+/* The whole page recedes behind the active task; the controls stay crisp. */
+#lager-modul .t-dialog::backdrop {
+  background: rgb(37 53 83 / 32%);
+  -webkit-backdrop-filter: blur(9px) saturate(.77);
+  backdrop-filter: blur(9px) saturate(.77);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  #lager-modul .t-dialog::backdrop {background:rgb(37 53 83 / 45%)}
+}
+
+#lager-modul .t-dialog[open] > .t-modalfoot:empty {display:none}
+#lager-modul .t-dialog[open] .t-modalbody > .t-modalerror:empty {display:none}
+#lager-modul .t-dialog[open] .t-primary:not(:disabled) {
+  color:#fff;
+  background:linear-gradient(115deg,#305fda,#5452ce);
+}
+#lager-modul .t-dialog[open] .t-primary:not(:disabled) :is(strong,span,small) {
+  color:inherit;opacity:1
+}
+#lager-modul .t-dialog[open] :is(summary,a):focus-visible {
+  outline:2px solid #3569ef;outline-offset:2px
+}
+
+/* Even an overflowing phone form leaves a finger-sized area of backdrop. */
+@media (max-width:600px) and (min-height:501px) {
+  #lager-modul .t-dialog[open] {
+    --sheet-top:max(44px,env(safe-area-inset-top));
+    --sheet-bottom:max(7px,env(safe-area-inset-bottom));
+    inset-block:var(--sheet-top) var(--sheet-bottom);
+    max-height:calc(100dvh - var(--sheet-top) - var(--sheet-bottom));
+  }
+}
+#lager-modul:is(.v15-handheld,[data-device=phone],[data-device=tablet])
+  .t-dialog[open]:has(> .v15-dialog-dock):has(.v15-functions,.v15-inventory-options,.c14-placegrid) {
+  /* Match the menu dock at the bottom while leaving the top available to dismiss. */
+  inset-block:auto 0;
+  max-height:calc(100dvh - max(44px,env(safe-area-inset-top)));
+}
+
+/* Long desktop and tablet lists scroll within the dialog, so close and save
+   stay in place. Short forms keep their natural height. */
+@media (min-width:601px) and (min-height:501px) {
+  #lager-modul .t-dialog[open] {
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead,
+  #lager-modul .t-dialog[open] > .t-modalfoot,
+  #lager-modul .t-dialog[open] > .v15-dialog-dock {
+    position:static;flex:none;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead {
+    gap:10px;padding:10px 18px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead > button {
+    min-width:44px;min-height:44px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalbody {
+    flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:none;scroll-padding-block:10px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalfoot {
+    gap:6px;padding:10px 18px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalfoot > .t-button {
+    min-height:46px;padding:9px 12px;font-size:16px;line-height:1.25;
+  }
+  #lager-modul .t-dialog[open] > .t-modalfoot > .t-full ~ .t-full {
+    flex:1 1 9.25rem;
+  }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  #lager-modul .t-dialog[open] {animation:lager-sheet-in 155ms cubic-bezier(.2,.75,.3,1)}
+  #lager-modul .t-dialog[open]::backdrop {animation:lager-backdrop-in 130ms ease-out}
+  @keyframes lager-sheet-in {
+    from {opacity:.88;translate:0 4px}
+    to {opacity:1;translate:0 0}
+  }
+  @keyframes lager-backdrop-in {from {opacity:.6} to {opacity:1}}
+}
+@media (prefers-reduced-transparency:reduce) {
+  #lager-modul .t-dialog[open] {background:#f8faff;backdrop-filter:none}
+  #lager-modul .t-dialog::backdrop {background:rgb(37 53 83 / 48%);-webkit-backdrop-filter:none;backdrop-filter:none}
+}

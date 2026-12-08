@@ -113,14 +113,16 @@ export async function getLagerOrte() {
 
 export { bucheLagerEinzeln, bucheLagerGegenbuchung } from "./server-buchung";
 export type { LagerBuchungsbeleg, LagerBestandsaufgabe } from "./server-buchung";
-export { leseLagerArtikelAltvertrag, leseLagerBewegungenAltvertrag, leseLagerBefehlsstand } from "./server-bestand";
+export { leseLagerArtikelAltvertrag, leseLagerBewegungenAltvertrag, leseLagerBefehlsstand,
+  leseLagerBestandsliste, leseLagerOrtsbestand } from "./server-bestand";
 export type { LagerBewegungssuche } from "./server-bestand";
 export { bucheAuftragsverbrauch, leseLagerAuftragsmaterialInTransaction,
   leseLagerW1Vorschlaege, leseLagerW1VorschlaegeInTransaction, entscheideLagerW1Vorschlag } from "./server-w1";
 export { speichereLagerBadanalyseInTransaction, leseLagerBadprozessbestandInTransaction } from "./server-badanalyse";
 export { leseAuftragsmaterial, leseLagerMaterialpositionenInTransaction } from "./server-material";
 export { hinterlegeLagerPreis, type LagerPreisAufgabe } from "./server-preis";
-export { starteLagerInventur, leseLagerInventurZaehlliste, speichereLagerInventurZaehlung, setzeLagerInventurGrund } from "./server-inventur";
+export { starteLagerInventur, leseOffeneLagerInventuren, leseLagerInventurZaehlliste,
+  speichereLagerInventurZaehlung, setzeLagerInventurGrund } from "./server-inventur";
 export { leseLagerInventurwerte } from "./server-inventurwerte";
 export { schliesseLagerInventurAb, starteLagerInventurNachtrag, leseLagerInventurOriginal } from "./server-inventurabschluss";
 export { leseLagerInventurVergleich } from "./server-inventurvergleich";

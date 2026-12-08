@@ -12,6 +12,8 @@ import {
   getLagerOrte,
   leseLagerBefehlsstand,
   leseLagerBewegungenAltvertrag,
+  leseLagerBestandsliste,
+  leseLagerOrtsbestand,
   speichereLagerStammdaten,
   type LagerBewegungssuche,
   type LagerPreisAufgabe,
@@ -40,6 +42,16 @@ export async function speichereLagerStammdatenAction(input: unknown) {
 export async function bestaetigeLagerEtikettZuordnungAction(input: unknown) {
   return observeAction("bestaetigeLagerEtikettZuordnungAction", subjectForAction("bestaetigeLagerEtikettZuordnungAction", input),
     () => bestaetigeLagerEtikettZuordnung(input, taskPorts), readLoggingSettings);
+}
+
+export async function leseLagerBestandslisteAction() {
+  return observeAction("leseLagerBestandslisteAction", subjectForAction("leseLagerBestandslisteAction", undefined),
+    leseLagerBestandsliste, readLoggingSettings);
+}
+
+export async function leseLagerOrtsbestandAction(suche: unknown) {
+  return observeAction("leseLagerOrtsbestandAction", subjectForAction("leseLagerOrtsbestandAction", suche),
+    () => leseLagerOrtsbestand(suche), readLoggingSettings);
 }
 
 export async function bucheLagerAction(input: unknown) {

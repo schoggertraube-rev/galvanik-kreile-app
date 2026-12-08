@@ -1,0 +1,58 @@
+/* Responsive proportions for the V15 workspace. The V14 theme supplies the surfaces. */
+#lager-modul {
+  min-height:100vh; min-height:100dvh;
+  padding:0 clamp(16px,3.2vw,54px) 22px; border-radius:0;
+}
+
+
+
+
+
+#lager-modul .t-viewport:not(.t-tablet):not(.t-phone) {max-width:1520px}
+#lager-modul .t-shell { border-radius:22px;
+}
+#lager-modul .t-main {padding:18px clamp(16px,2.3vw,32px) 12px}
+#lager-modul .v5-head {
+  min-height:54px; gap:8px; margin:0 0 22px; padding:0 0 12px; border-bottom:1px solid transparent;
+}
+#lager-modul .v5-head h1 {
+  margin:0; font-size:clamp(28px,4cqi,42px); line-height:1.12; letter-spacing:-.055em; font-weight:610;
+}
+#lager-modul .v5-head>.v5-icon,#lager-modul .v5-head>.v9-person {
+  min-width:44px; min-height:44px;
+  border-radius:12px;
+}
+#lager-modul .v5-head>.v9-person {border-radius:24px}
+#lager-modul .v9-avatar {font-weight:600}
+#lager-modul .v5-head>.v5-mode {font-weight:530}
+#lager-modul .t-footer {margin:14px 0 0;padding:0;gap:6px}
+#lager-modul .t-footer:has(>span:only-child:empty),
+#lager-modul .t-main:has(.d10-dashboard) .v5-head>.v5-mode {display:none}
+#lager-modul .t-footer>.t-button {
+  min-height:44px;border:0;border-radius:8px;font-size:14px;font-weight:520;
+}
+#lager-modul .t-footer>.t-button svg {width:18px;height:18px;stroke-width:1.65}
+#lager-modul .t-dialog { border-radius:22px;
+}
+#lager-modul .t-modalhead h2 {font-weight:610;letter-spacing:-.04em}
+#lager-modul .t-modalhead>.t-button {border-radius:11px}
+#lager-modul .t-primary,#lager-modul .v6-actions>.t-primary,#lager-modul .t-modalfoot .t-primary {border-radius:13px
+}
+#lager-modul button:focus-visible,#lager-modul input:focus-visible,#lager-modul select:focus-visible {
+  outline:2px solid #3569ef;outline-offset:2px
+}
+@container (max-width:600px) {
+  #lager-modul .t-main {padding:16px clamp(12px,4cqi,22px) 10px}
+  #lager-modul .v5-head {margin:0 0 19px;gap:5px;padding-bottom:12px}
+  #lager-modul .v5-head h1 {font-size:30px}
+}
+@media (max-width:600px) {
+  #lager-modul {padding:0}
+  #lager-modul .t-shell {min-height:100dvh;border:0;border-radius:0}
+}
+@media (min-width:1101px) {
+  #lager-modul .t-viewport:is(.t-phone,.t-tablet) .t-shell {min-height:calc(100dvh - 64px);border-radius:18px 18px 0 0}
+}
+@media (max-height:500px) {
+  #lager-modul .v5-head {margin-bottom:10px;padding-bottom:6px}
+}

@@ -1,0 +1,148 @@
+/* The floor drawing follows the building configured for this inventory. */
+#lager-modul .inv-entry {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+#lager-modul .inv-entry-actions {
+  display: grid;
+  gap: 12px;
+}
+#lager-modul .inv-entry .inv-entry-main {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 147px;
+  padding: 20px clamp(17px, 5cqi, 32px);
+  border: 1px solid #ffffff69;
+  border-radius: 20px;
+  background: linear-gradient(125deg,#2d62da 0%,#405bd8 52%,#5d58d5 100%);
+  box-shadow: inset 0 1px 0 #ffffff75,inset 0 -1px 0 #244bc926,0 8px 20px #4674e52b;
+  color: #fff;
+  text-align: left;
+}
+#lager-modul .inv-entry-main::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 42%;
+  z-index: -1;
+  background: repeating-linear-gradient(154deg, transparent 0 19px, #e3ecff0b 19px 20px);
+  pointer-events: none;
+}
+#lager-modul .inv-entry-copy {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  min-width: 0;
+  gap: 4px;
+}
+#lager-modul .inv-entry-main .inv-entry-main-icon {
+  color: #e3eaff;
+  display: inline-flex;
+  margin-bottom: 7px;
+}
+#lager-modul .inv-entry-main-icon svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.65;
+}
+#lager-modul .inv-entry-main .inv-entry-copy strong {
+  color: #fff;
+  font-size: clamp(23px, 5.1cqi, 31px);
+  font-weight: 590;
+  line-height: 1.12;
+  letter-spacing: -.043em;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+#lager-modul .inv-entry-main .inv-entry-meta {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 450;
+  color: #eef2ff;
+}
+#lager-modul .inv-entry-main > svg.inv-entry-diagram {
+  pointer-events: none;
+  flex: 0 1 39%;
+  width: 39%;
+  min-width: 0;
+  max-width: 190px;
+  height: 116px;
+  overflow: visible;
+  filter: drop-shadow(0 8px 7px #172e792f);
+}
+#lager-modul .inv-entry-diagram g > path:first-child {
+  fill:#4054af;stroke:#b9c9ff
+}
+#lager-modul .inv-entry-diagram g > path:nth-child(2) {
+  fill:#6579cf;stroke:#cdd7ff
+}
+#lager-modul .inv-entry-diagram g:last-child > path:nth-child(2) {
+  fill:#c4d1ff;stroke:#f5f7ff
+}
+#lager-modul .inv-entry-diagram g:last-child > path:nth-child(3) {
+  stroke:#475cad
+}
+#lager-modul .inv-entry-list {
+  display: grid;
+  align-content: stretch;
+  grid-template-columns: minmax(0,1fr);
+  padding: 0 15px;
+  border: 1px solid #ffffffdd;
+  border-radius: 17px;
+  background: #ffffff97;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 10px -8px #42699a25;
+}
+#lager-modul .inv-entry-list .inv-entry-row {
+  width: 100%;
+  min-height: 58px;
+  min-width: 0;
+  padding: 8px 0;
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  align-items: center;
+  color: #1f304b;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-align: left;
+}
+#lager-modul .inv-entry-row + .inv-entry-row {border-top: 1px solid #dae3ef}
+#lager-modul .inv-entry-row .inv-entry-row-icon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 31px;
+  border-radius: 9px;
+  background: #e8edfc;
+  color: #405b94;
+}
+#lager-modul .inv-entry-row svg {width:18px; height:18px; stroke-width:1.65}
+#lager-modul .inv-entry-row strong {font-size:16px; font-weight:580; line-height:1.3; letter-spacing:-.025em}
+#lager-modul .inv-entry-row .inv-entry-detail {margin-inline-start:auto; font-size:13px; color:#526581; font-weight:475; line-height:1.25}
+#lager-modul .inv-entry :is(.inv-entry-main, .inv-entry-row):focus-visible {outline:3px solid #365ed3; outline-offset:2px}
+@media (hover:hover) {
+  #lager-modul .inv-entry-list .inv-entry-row:hover {background:#eef2fc}
+  #lager-modul .inv-entry .inv-entry-main:hover {filter:brightness(1.055)}
+}
+@container (min-width: 690px) {
+  #lager-modul .inv-entry-actions {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); align-items:stretch; gap:16px}
+  #lager-modul .inv-entry .inv-entry-main {min-height:170px}
+  #lager-modul .inv-entry-list {grid-auto-rows:1fr; padding-inline:20px}
+}
+@container (max-width: 290px) {
+  #lager-modul .inv-entry .inv-entry-main {gap:5px; padding-inline:14px; min-height:133px}
+  #lager-modul .inv-entry-main > svg.inv-entry-diagram {height:93px; flex-basis:32%; width:32%}
+  #lager-modul .inv-entry-list {padding-inline:11px}
+  #lager-modul .inv-entry-list .inv-entry-row {gap:8px}
+}

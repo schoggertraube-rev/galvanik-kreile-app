@@ -29,6 +29,12 @@
     "src/app/actions/lager.actions.ts#leseLagerBestandAction": [
       "src/test/acceptance/lager_invarianten.integration.test.ts"
     ],
+    "src/app/actions/lager.actions.ts#leseLagerBestandslisteAction": [
+      "src/test/acceptance/lager_stammdaten.integration.test.ts"
+    ],
+    "src/app/actions/lager.actions.ts#leseLagerOrtsbestandAction": [
+      "src/test/acceptance/lager_stammdaten.integration.test.ts"
+    ],
     "src/app/actions/lager.actions.ts#leseLagerBewegungenAction": [
       "src/test/acceptance/lager_invarianten.integration.test.ts"
     ],
@@ -545,6 +551,9 @@
       "src/test/acceptance/lager_stammdaten.integration.test.ts"
     ],
     "src/app/actions/lager-inventur.actions.ts#starteLagerInventurAction": [
+      "src/test/acceptance/inventur_abschluss.integration.test.ts"
+    ],
+    "src/app/actions/lager-inventur.actions.ts#leseOffeneLagerInventurenAction": [
       "src/test/acceptance/inventur_abschluss.integration.test.ts"
     ],
     "src/app/actions/lager-inventur.actions.ts#leseLagerInventurZaehllisteAction": [

@@ -1286,7 +1286,9 @@
         "bucheAuftragsverbrauchAction",
         "leseLagerBestandAction",
         "leseLagerBewegungenAction",
-        "leseLagerBefehlsstandAction"
+        "leseLagerBefehlsstandAction",
+        "leseLagerBestandslisteAction",
+        "leseLagerOrtsbestandAction"
       ],
       "classification": "PENDING_CONTRACT",
       "open_reason": "Approved Lager P1 command composition through existing module and TaskWriter. Local native integration is in progress; no independent full-step acceptance claimed.",
@@ -1331,6 +1333,7 @@
       "entry_point": "src/app/actions/lager-inventur.actions.ts",
       "exported_functions": [
         "starteLagerInventurAction",
+        "leseOffeneLagerInventurenAction",
         "leseLagerInventurZaehllisteAction",
         "speichereLagerInventurZaehlungAction",
         "leseLagerInventurwerteAction",

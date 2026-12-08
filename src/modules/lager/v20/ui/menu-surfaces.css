@@ -1,0 +1,229 @@
+/* One navigation strip for material groups, with a quieter secondary family selector. */
+#lager-modul .t-categories {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 13px;
+}
+#lager-modul .t-categories .t-button {
+  min-height: 44px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 530;
+  line-height: 1.25;
+}
+#lager-modul .t-categories .t-button > span {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+#lager-modul .t-categories .t-button.selected,
+#lager-modul .t-categories .v8-active-pill {
+  border-radius: 9px;
+}
+#lager-modul .t-categories .t-button[aria-pressed="true"],
+#lager-modul .v5-familytabs .t-button.selected { font-weight: 620 }
+#lager-modul .v5-familytabs,
+#lager-modul .v9-segments,
+#lager-modul .c12-modes {
+  border-radius: 12px;
+  padding: 3px;
+  gap: 2px;
+}
+#lager-modul .v5-familytabs .t-button,
+#lager-modul .v9-segments .t-button,
+#lager-modul .c12-modes button {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+/* Individual places have the proportions of directory rows; in a room the same row
+   also identifies shelves and storage positions. The icon plus the label stays one target. */
+#lager-modul .c14-placegrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 7px;
+}
+#lager-modul .c14-countplace > .c14-placegrid {
+  grid-template-columns: repeat(auto-fill,minmax(min(100%, 16.25rem),1fr));
+  gap: 8px;
+}
+#lager-modul .c14-placegrid .c14-place {
+  display: grid;
+  grid-template: "icon name next" auto "icon count next" auto / 34px minmax(0, 1fr) 16px;
+  justify-content: stretch;
+  align-content: center;
+  align-items: center;
+  gap: 3px 12px;
+  min-height: 68px;
+  padding: 10px 14px;
+  border: 1px solid #dde5f0;
+  border-radius: 12px;
+  text-align: left;
+}
+#lager-modul .c14-placegrid .c14-placeicon {
+  grid-area: icon;
+  width: 34px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+#lager-modul .c14-placegrid .c14-placeicon svg { width: 19px; height: 19px }
+#lager-modul .c14-placegrid .c14-place strong {
+  grid-area: name;
+  justify-self: start;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.23;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+#lager-modul .c14-placegrid .c14-place > span:not(.c14-placeicon) {
+  grid-area: count;
+  justify-self: start;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+#lager-modul .c14-placegrid .c14-place > svg {
+  position: static;
+  grid-area: next;
+  width: 15px;
+  height: 15px;
+}
+#lager-modul .c14-placegrid .c14-add,
+#lager-modul .t-countgrid > .c14-add {
+  display: grid;
+  grid-template: auto / auto;
+  align-content: center;
+  justify-content: center;
+  place-items: center;
+  min-height: 64px;
+  padding: 10px;
+  border: 1px dashed #a9b9d3;
+  border-radius: 12px;
+}
+#lager-modul .c14-placegrid .c14-add .c14-placeicon,
+#lager-modul .t-countgrid > .c14-add .c14-placeicon {
+  grid-area: auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #dde5f0;
+  border-radius: 50%;
+}
+#lager-modul .c14-add .c14-placeicon svg { width: 17px; height: 17px }
+#lager-modul .c14-placetitle {
+  align-items: center;
+  font-size: 14px;
+}
+#lager-modul .c14-placetitle strong { font-weight: 570 }
+#lager-modul .v15-place-pin {
+  border-radius: 12px;
+}
+#lager-modul .v15-place-path .v15-current-place {
+  margin: 0;
+  font-weight: 600;
+}
+#lager-modul .v15-local-progress strong { font-weight: 600 }
+#lager-modul .t-countprogress { height: 6px; gap: 3px }
+#lager-modul .t-countprogress span { border-radius: 2px }
+
+/* The article image, quantity and status remain the three stable reading points. */
+#lager-modul .t-countgrid { gap: 8px }
+#lager-modul .t-countcard {
+  min-height: 96px;
+  grid-template-columns: 56px minmax(0,1fr) auto;
+  align-content: center;
+  gap: 5px 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+}
+#lager-modul .t-countcard .ml-art { width: 54px; height: 56px }
+#lager-modul .t-countcard .ml-object { scale: .38 }
+#lager-modul .t-countcard .t-countidentity { min-width: 0; gap: 3px }
+#lager-modul .t-countcard .t-countidentity strong,
+#lager-modul .c12-item strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.022em;
+}
+#lager-modul .t-countcard .t-countidentity small,
+#lager-modul .t-countcard .t-countnumber small,
+#lager-modul .c12-item span {
+  font-size: 13px;
+}
+#lager-modul .t-countcard .t-countnumber {
+  font-size: 26px;
+  font-weight: 540;
+  line-height: 1;
+}
+#lager-modul .t-countcard .t-countnumber small { margin-top: 4px; letter-spacing: 0 }
+#lager-modul .t-countcard .t-countstatus {
+  font-size: 13px;
+  font-weight: 530;
+}
+#lager-modul .t-countcard .t-countstatus svg { width: 15px; height: 15px }
+#lager-modul .c14-countbottom .t-primary,
+#lager-modul .c12-count .t-modalfoot .t-primary,
+#lager-modul .v6-actions > .t-primary {
+  border-radius: 12px;
+  font-weight: 570;
+}
+#lager-modul .c12-count .c12-quantity {
+  border-radius: 13px;
+}
+#lager-modul .c12-count .c12-quantity input {
+  font-weight: 550;
+  letter-spacing: -.05em;
+}
+#lager-modul .c12-count .c14-count-actions .t-button { border-radius: 10px; font-size: 15px }
+#lager-modul .c12-count .c14-count-actions [data-act="native-count-add"],
+#lager-modul .v6-actions .t-subactions .v7-quick {
+  border: 1px solid #dde5f0;
+  border-radius: 10px;
+  font-weight: 610;
+}
+#lager-modul .c12-count .c14-count-actions.discrete [data-act="native-count-add"] { font-size: 19px }
+#lager-modul .c14-count-options summary { font-size: 14px }
+#lager-modul .c12-wheel { border-radius: 12px }
+#lager-modul .c12-wheel button.selected { font-weight: 620 }
+#lager-modul .v6-actions .t-subactions [data-act="amount"],
+#lager-modul .c12-tools .t-button,
+#lager-modul .v5-settingslinks .t-button {
+  border-radius: 10px;
+}
+#lager-modul .t-dialog .v5-groupgrid,
+#lager-modul .t-dialog .t-resolvegrid:has([data-act="v14-use-article"]) { gap: 6px }
+#lager-modul .t-dialog .v5-groupgrid .t-button,
+#lager-modul .t-dialog .t-resolvegrid [data-act="v14-use-article"] {
+  min-height: 54px;
+  border-radius: 10px;
+}
+#lager-modul .t-dialog .t-resolvegrid [data-act="v14-use-article"] strong { font-weight: 610 }
+@container (max-width: 650px) {
+  #lager-modul .t-categories { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 12px }
+  #lager-modul .t-categories .t-button { padding: 6px 3px }
+  #lager-modul .v5-familytabs .t-button { padding: 7px 10px }
+  #lager-modul .v15-placehead ~ .c14-countplace { margin-block: 8px 10px }
+  #lager-modul .v15-placehead ~ .c14-countplace .c14-add {
+    min-height: 48px; height: 48px; padding-block: 4px;
+  }
+  #lager-modul .v15-placehead ~ .c14-countbottom { padding-block: 6px }
+  #lager-modul .v15-placehead ~ .c14-countbottom button { min-height: 52px }
+  #lager-modul .w11-differences .w11-clear {
+    min-height: 0; display: grid; grid-template-columns: 26px minmax(0,1fr);
+    align-items: center; justify-content: start; gap: 3px 9px;
+    padding: 10px 4px; text-align: start;
+  }
+  #lager-modul .w11-differences .w11-clear svg {
+    grid-row: 1 / span 2; width: 26px; height: 26px;
+  }
+  #lager-modul .w11-differences .w11-clear span { grid-column: 2 }
+}
+@container (min-width: 740px) and (max-width: 1099px) {
+  #lager-modul .t-variants { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)) }
+}

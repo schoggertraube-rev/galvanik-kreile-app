@@ -24,6 +24,7 @@ export type InventurZaehllisteZeile = Readonly<{
   stockwerk: string;
   bereich: string;
   menge: string | null;
+  soll: string | null;
   einheit: LagerUnit | null;
   mengenqualitaet: "exakt" | "geschaetzt" | null;
   gebindeId: string | null;
@@ -129,16 +130,51 @@ export function starteLagerInventur(input: Readonly<{ sessionId: string; stichta
   });
 }
 
+type InventurSitzungskopf = {
+  id: string;
+  stichtag: string;
+  erstelltAm: string;
+  ortIds: string[] | null;
+  status: "offen" | "abschliessend";
+};
+
+export function leseOffeneLagerInventuren() {
+  return imInventurPort<InventurSitzungskopf[]>(async (tx, _akteur, auth) => {
+    const zeilen = await tx.execute<InventurSitzungskopf>(sql`
+      SELECT id::text, stichtag::text, erstellt_am::text AS "erstelltAm", bereich_orte::text[] AS "ortIds", status
+      FROM public.inventory_sessions
+      WHERE tenant_id = ${auth.tenantId} AND status IN ('offen','abschliessend')
+      ORDER BY stichtag DESC, erstellt_am DESC, id
+    `);
+    return { ok: true, data: [...zeilen] };
+  });
+}
+
 export function leseLagerInventurZaehlliste(sessionId: string, ortId?: string) {
-  return imInventurPort<InventurZaehllisteZeile[]>(async (tx) => {
+  return imInventurPort<InventurZaehllisteZeile[]>(async (tx, _akteur, auth) => {
     if (!istUuid(sessionId) || ortId !== undefined && !istUuid(ortId)) return ungueltig();
     const zeilen = await tx.execute<InventurZaehllisteZeile>(sql`
-      SELECT id::text, artikel_id AS "artikelId", kurznummer, artikel_name AS "artikelName", ort_id::text AS "ortId",
-        stockwerk, bereich, counted_qty::text AS menge, einheit, mengenqualitaet,
+      WITH sollbestand AS (
+        SELECT bestand.artikel_id, bestand.ort_id,
+          CASE WHEN NOT bool_or(bestand.menge IS NULL) THEN sum(bestand.menge) END AS sollmenge
+        FROM public.inventory_sessions sitzung
+        CROSS JOIN LATERAL private.material_stock_at(
+          (sitzung.stichtag + time '23:59:59') AT TIME ZONE 'Europe/Berlin'
+        ) bestand
+        WHERE sitzung.tenant_id = ${auth.tenantId} AND sitzung.id = ${sessionId}::uuid
+          AND bestand.eigentum = 'eigen'
+          AND (${ortId ?? null}::uuid IS NULL OR bestand.ort_id = ${ortId ?? null}::uuid)
+        GROUP BY bestand.artikel_id, bestand.ort_id
+      )
+      SELECT zeile.id::text, zeile.artikel_id AS "artikelId", kurznummer, artikel_name AS "artikelName",
+        zeile.ort_id::text AS "ortId", stockwerk, bereich, counted_qty::text AS menge,
+        soll.sollmenge::text AS soll, einheit, mengenqualitaet,
         gebinde_id::text AS "gebindeId", gebinde_anzahl::text AS anzahl, rest_menge::text AS rest,
         counted_by::text AS "countedBy", counted_at::text AS "countedAt", version,
-        private.lager_inventur_bewegungsrevision(artikel_id,ort_id,statement_timestamp()) AS "bewegungRevision"
-      FROM private.lager_inventur_zaehlzeilen(${sessionId}::uuid,${ortId ?? null}::uuid)
+        private.lager_inventur_bewegungsrevision(zeile.artikel_id,zeile.ort_id,statement_timestamp()) AS "bewegungRevision"
+      FROM private.lager_inventur_zaehlzeilen(${sessionId}::uuid,${ortId ?? null}::uuid) zeile
+      LEFT JOIN sollbestand soll ON soll.artikel_id = zeile.artikel_id AND soll.ort_id = zeile.ort_id
+      ORDER BY stockwerk, bereich, kurznummer NULLS LAST, artikel_name, zeile.artikel_id
     `);
     return { ok: true, data: [...zeilen] };
   });

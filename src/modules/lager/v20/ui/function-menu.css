@@ -1,0 +1,144 @@
+#lager-modul .t-dialog:has(:is(.v15-functions,.v15-inventory-options)) {
+  background:linear-gradient(145deg,#fffffffa,#f2f6fffa);
+  border:1px solid #fff;
+  border-radius:22px;
+  box-shadow:0 24px 72px #263d6630,0 4px 16px #38517812,inset 0 1px #fff;
+}
+#lager-modul .t-dialog:has(:is(.v15-functions,.v15-inventory-options)) .t-modalhead {
+  gap:10px;
+  border-bottom:1px solid #dfe6f3;
+  background:#f8faffde;
+}
+#lager-modul .t-dialog:has(:is(.v15-functions,.v15-inventory-options)) .t-modalhead h2 {
+  color:#182135;
+  font-size:clamp(20px,2.1vw,25px);
+  font-weight:610;
+  letter-spacing:-.04em;
+  line-height:1.15;
+}
+#lager-modul .t-dialog:has(:is(.v15-functions,.v15-inventory-options)) .t-modalhead button {
+  color:#405577;
+  border:1px solid #dde5f0;
+  background:#edf1f8;
+  border-radius:50%;
+  box-shadow:none;
+}
+#lager-modul .t-dialog:has(.v15-functions) .t-modalbody {container-type:inline-size}
+#lager-modul .v15-functions {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:15px;
+  align-items:start;
+}
+#lager-modul .v15-menu-section {
+  display:grid;
+  min-width:0;
+  gap:5px;
+}
+#lager-modul .v15-menu-section h3 {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:0;
+  padding-inline:2px;
+  color:#4c6080;
+  font:inherit;
+  font-size:.8125rem;
+  font-weight:650;
+  line-height:1.35;
+  letter-spacing:.012em;
+}
+#lager-modul .v15-menu-section h3::after {
+  content:"";
+  flex:1;
+  border-top:1px solid #d8e2f2;
+}
+#lager-modul .v15-menu-section .v5-menu,
+#lager-modul .v5-menu.v15-inventory-options {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:0;
+  padding:0 11px;
+  border:1px solid #dde5f0;
+  border-radius:13px;
+  background:#ffffffa6;
+  box-shadow:0 1px 2px #395a850b,inset 0 1px #fff;
+}
+#lager-modul .t-dialog .v15-menu-section .v5-menu .t-button,
+#lager-modul .t-dialog .v5-menu.v15-inventory-options .t-button {
+  display:grid;
+  grid-template-columns:21px minmax(0,1fr);
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  min-height:47px;
+  width:100%;
+  padding:7px 3px;
+  color:#223552;
+  background:transparent;
+  border:none;
+  border-radius:0;
+  box-shadow:none;
+  text-align:left;
+  white-space:normal;
+  line-height:1.25;
+  -webkit-tap-highlight-color:transparent;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button + .t-button {
+  border-top:1px solid #e2e8f2;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button > span {
+  display:grid;
+  min-width:0;
+  gap:2px;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button strong {
+  color:#1e2e47;
+  font-size:.9375rem;
+  line-height:1.2;
+  font-weight:560;
+  letter-spacing:-.014em;
+  overflow-wrap:break-word;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button small {
+  color:#50617b;
+  font-size:.8125rem;
+  font-weight:450;
+  line-height:1.23;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button > svg {
+  width:19px;
+  height:19px;
+  min-width:19px;
+  color:#405b90;
+  stroke-width:1.65;
+  justify-self:center;
+}
+@media (hover:hover) {
+  #lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button:hover {
+    background:#edf2ff;
+  }
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button:active {
+  background:#e0e9ff;
+}
+#lager-modul .t-dialog :is(.v15-menu-section .v5-menu,.v5-menu.v15-inventory-options) .t-button:focus-visible {
+  outline:2px solid #345dd5;
+  outline-offset:-2px;
+}
+#lager-modul .v15-empty-order {display:grid;gap:10px;justify-items:start}
+
+@media (min-width:700px) {
+  #lager-modul:not([data-device=phone]) .t-dialog:has(.v15-functions) {
+    width:min(57rem,calc(100vw - 40px));
+  }
+}
+@container (min-width:44rem) {
+  #lager-modul .v15-functions {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+}
+@media (max-height:500px) and (min-width:680px) {
+  #lager-modul.v15-handheld .t-dialog:has(.v15-functions) {
+    width:min(57rem,calc(100vw - 24px));
+    max-width:calc(100vw - 24px);
+  }
+}

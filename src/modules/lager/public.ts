@@ -23,3 +23,8 @@ export function pruefeLagerBelegSeiten(wert: unknown): LagerBelegSeiten | null |
 
   return Object.freeze({ von, bis });
 }
+export { LagerModule } from "./v20/ui/LagerModule";
+export { liesLagerV20Stand } from "./v20/ansichtsstand";
+export { lagerMaterialBefehle } from "./v20/materialBefehle";
+export { lagerInventurZaehlbefehl } from "./v20/inventurBefehl";
+export type { Command, CommandResult, LagerPort, Runtime } from "./v20/port";

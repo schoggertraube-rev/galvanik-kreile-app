@@ -145,17 +145,25 @@ export async function leseLagerEntwuerfeFuerHeute(tx: PrivilegedTenantTransactio
   return [...rows];
 }
 
-export async function leseLagerOrte(tx: PrivilegedTenantTransaction, mandant: string) {
-  const rows = await tx.execute<{ id: string; stockwerk: string; bereich: string; parentId: string | null }>(sql`
-    SELECT id::text, stockwerk, bereich, parent_id::text AS "parentId"
+export async function leseLagerOrtsstruktur(tx: PrivilegedTenantTransaction, mandant: string) {
+  const rows = await tx.execute<{
+    id: string; stockwerk: string; bereich: string | null; parentId: string | null;
+    orttyp: "lager" | "werkstatt" | "bad_prozess";
+  }>(sql`
+    SELECT id::text, stockwerk, bereich, parent_id::text AS "parentId", orttyp
     FROM public.stock_locations
     WHERE tenant_id = ${mandant}
       AND tenant_id = nullif(btrim(current_setting('app.tenant_id', true)), '')
       AND aktiv
-      AND bereich IS NOT NULL
     ORDER BY stockwerk, bereich, id
   `);
-  return [...rows];
+  const orte = rows.flatMap(({ bereich, ...ort }) => bereich === null ? [] : [{ ...ort, bereich }]);
+  return { stockwerke: [...new Set(rows.map(ort => ort.stockwerk))], orte };
+}
+
+export async function leseLagerOrte(tx: PrivilegedTenantTransaction, mandant: string) {
+  const { orte } = await leseLagerOrtsstruktur(tx, mandant);
+  return orte.map(({ id, stockwerk, bereich, parentId }) => ({ id, stockwerk, bereich, parentId }));
 }
 
 export async function readLagerBestandsqualifikationInTransaction(

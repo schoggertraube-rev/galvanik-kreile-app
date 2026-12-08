@@ -1,0 +1,40 @@
+/* Current location is the title of the counting task. Numbers refer to this location. */
+#lager-modul .v15-placehead {align-items:center;margin:0;padding:6px 0 10px}
+#lager-modul .v15-where {
+  display:flex;align-items:center;gap:12px;max-width:100%;min-width:0
+}
+#lager-modul .v15-place-pin {
+  flex:0 0 43px;width:43px;height:43px;display:grid;place-items:center;
+  border-radius:14px;border:1px solid #fff;background:linear-gradient(145deg,#ffffffdb,#dfe9fae8);
+  box-shadow:inset 0 1px 0 #fff,0 3px 10px #54729910;color:#3455a4
+}
+#lager-modul .v15-place-pin svg {width:23px;height:23px}
+#lager-modul .v15-where-text {min-width:0;flex:1 1 auto}
+#lager-modul .v15-place-path {display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;row-gap:0;min-width:0}
+#lager-modul .v15-place-path>svg {width:14px;height:14px;flex:none;color:#75859d}
+#lager-modul .v15-place-path>.t-button,#lager-modul .v15-place-path>span {
+  min-width:0;max-width:100%;min-height:44px;display:inline-flex;align-items:center;
+  padding:2px 3px;border:0;border-radius:7px;background:transparent;box-shadow:none;
+  color:#4a607d;font-size:15px;font-weight:650;line-height:1.2;white-space:normal;overflow-wrap:anywhere
+}
+#lager-modul .v15-place-path>.t-button:hover {background:#ffffffad}
+#lager-modul .v15-place-path .v15-current-place {
+  max-width:100%;margin:0;padding-block:2px;font:inherit;font-weight:730;font-size:clamp(23px,3.7vw,31px);
+  letter-spacing:-.045em;line-height:1.12;color:var(--ml-ink);overflow-wrap:anywhere
+}
+#lager-modul .v15-local-progress {color:#52657f;line-height:1.3;font-size:14px}
+#lager-modul .v15-place-path>.t-button {min-width:44px;justify-content:center}
+#lager-modul .v15-local-progress strong {font-weight:650;color:var(--ml-ink);font-variant-numeric:tabular-nums}
+#lager-modul .v15-placehead + .t-countprogress {margin-block:0 14px}
+#lager-modul .v15-current-articles .t-countidentity small:empty {display:none}
+#lager-modul .v15-count-start {display:block}
+#lager-modul .v15-count-start .v15-resume-place {margin:0 0 14px}
+#lager-modul .v15-count-start .c14-startactions>.t-button {min-width:0}
+#lager-modul .v15-count-start .c14-startactions>.t-primary {align-items:center}
+@media (max-width:600px) {
+  #lager-modul .v15-count-start .c14-startactions>.t-primary {display:flex;flex-flow:row;align-items:center;min-height:56px}
+  #lager-modul .v15-count-start .c14-startactions>.t-button:not(.t-primary) {min-height:88px}
+  #lager-modul .v15-placehead {gap:0}
+  #lager-modul .v15-where {gap:9px}
+  #lager-modul .v15-place-pin {width:38px;height:38px;flex-basis:38px;border-radius:13px}
+}

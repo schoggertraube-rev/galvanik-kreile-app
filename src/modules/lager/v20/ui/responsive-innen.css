@@ -1,0 +1,97 @@
+/* One scroll region keeps the selected action and the navigation outside long forms. */
+@media (max-width: 600px), (max-width: 1000px) and (max-height: 500px) {
+  #lager-modul .t-dialog[open] {
+    --dialog-width: min(40rem, calc(100vw - max(14px, env(safe-area-inset-left) + env(safe-area-inset-right))));
+    width: var(--dialog-width);
+    max-width: var(--dialog-width);
+    max-height: calc(100dvh - max(14px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    margin: auto;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead {
+    flex: none;
+    min-height: 0;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: clamp(17px, 4.8vw, 21px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  #lager-modul .t-dialog[open] > .t-modalhead > button { flex: 0 0 44px }
+  #lager-modul .t-dialog[open] > .t-modalbody {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 12px 13px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scroll-padding-block: 10px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalbody > :first-child { margin-top: 0 }
+  #lager-modul .t-dialog[open] > .t-modalbody > :last-child { margin-bottom: 0 }
+  #lager-modul .t-dialog[open] > .t-modalbody > .t-modalerror:empty { display:none }
+  #lager-modul .t-dialog[open] > .t-modalfoot {
+    position: static;
+    flex: none;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  #lager-modul .t-dialog[open] > .t-modalfoot > .t-button {
+    min-height: 46px;
+    padding: 9px 10px;
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  #lager-modul .t-dialog[open] > .t-modalfoot:has(> .t-button + .t-button) > .t-full {
+    flex: 1 1 8rem;
+  }
+  #lager-modul .t-dialog[open] .v5-settingslinks { grid-template-columns: repeat(2,minmax(0,1fr));gap:8px }
+  #lager-modul .t-dialog[open] .v5-settingslinks .t-button { min-width:0;white-space:normal;overflow-wrap:anywhere }
+  #lager-modul .t-dialog[open] .t-resolvegrid:has([data-act="v14-use-article"]) {
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr));
+    gap: 7px;
+  }
+  #lager-modul .t-dialog[open] [data-act="v14-use-article"] {
+    align-items: flex-start;
+    min-width: 0;
+    min-height: 56px;
+    gap: 3px;
+    padding: 8px 12px;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #lager-modul .t-dialog[open] [data-act="v14-use-article"] strong { font-size:16px;line-height:1.25 }
+  #lager-modul .t-dialog[open] [data-act="v14-use-article"] span { font-size:13px;line-height:1.25 }
+  #lager-modul .v9-segments button {min-height:44px}
+  #lager-modul .t-dialog[open] :is(button,select,summary) { min-height:44px }
+  #lager-modul .t-dialog[open] summary { align-content:center }
+  #lager-modul .t-dialog[open] .t-field input:not([type=range]):not([type=checkbox]):not([type=radio]),
+  #lager-modul .t-dialog[open] .t-field select { font-size:max(16px, 1em) }
+  #lager-modul .t-dialog[open] .v6-scanframe { min-height:clamp(80px,15dvh,140px);gap:6px;margin-bottom:10px }
+  #lager-modul .t-dialog[open] .v6-scanframe > svg { width:40px;height:40px }
+  #lager-modul .t-dialog[open] .v6-scanframe strong { font-size:17px }
+  #lager-modul .t-dialog[open] .t-check { min-height:44px;align-content:center }
+  #lager-modul .t-button.t-primary :is(small,strong,span) { color:inherit;opacity:1 }
+  #lager-modul .c14-startactions > .t-button:not(.t-primary) small,
+  #lager-modul .t-dialog[open] .c14-place > span:last-of-type {
+    color: #465674;
+    opacity: 1;
+    font-size: 13px;
+  }
+}
+@media (max-width: 1000px) and (max-height: 500px) {
+  #lager-modul .t-dialog[open] > .t-modalhead { padding-block: 4px }
+  #lager-modul .t-dialog[open] > .t-modalbody { padding-block:8px }
+  #lager-modul .t-dialog[open] > .t-modalfoot { padding-block:4px }
+  #lager-modul .t-dialog[open] > .t-modalfoot > .t-button { min-height:44px }
+  #lager-modul .t-dialog[open] .c12-wheel {height:132px;grid-template-rows:repeat(3,44px)}
+}
+#lager-modul .v9-segments button[data-act="history-filter"] {min-height:44px;min-width:44px}

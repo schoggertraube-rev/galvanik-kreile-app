@@ -14,6 +14,7 @@ import {
   leseLagerInventurVergleichAction,
   leseLagerInventurwerteAction,
   leseLagerInventurZaehllisteAction,
+  leseOffeneLagerInventurenAction,
   schliesseLagerInventurAbAction,
   setzeLagerInventurGrundAction,
   speichereLagerInventurZaehlungAction,
@@ -38,8 +39,9 @@ beforeAll(async () => {
   `];
   if (schalter.length !== 2) throw Error("TEST_INVENTUR_SCHALTER_FEHLEN");
   await sql`UPDATE public.feature_flags SET enabled = true WHERE id IN ('p3_lager_inventur','p4_lager')`;
-  await sql`INSERT INTO public.company_settings (id, tenant_id, company_name, bilanzbewertung_methode, automatische_inventur_aktiv)
-    VALUES (${firma}::text, ${mandant}, 'TEST Inventur', 'letzter_ek', false)`;
+  await sql`INSERT INTO public.company_settings
+    (id, tenant_id, company_name, bilanzbewertung_methode, automatische_inventur_aktiv, material_aufschlag_prozent, lager_regelversion)
+    VALUES (${firma}::text, ${mandant}, 'TEST Inventur', 'letzter_ek', false, 0, 'TEST-1')`;
 });
 
 afterAll(async () => {
@@ -74,6 +76,7 @@ test("Eine fremde Inventursitzung bleibt verborgen und kann über keinen Inventu
     .toEqual({ ok: true, data: [] });
   expect(await withSession(admin, () => leseLagerInventurOriginalAction(sessionId, "csv")))
     .toMatchObject({ ok: false, error: "NOT_FOUND" });
+  expect(await withSession(admin, () => leseOffeneLagerInventurenAction())).toEqual({ ok: true, data: [] });
 
   const neueSitzung = randomUUID();
   const zaehlBefehl = randomUUID();
@@ -151,10 +154,13 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
 
   const liste = await withSession(werkstatt, () => leseLagerInventurZaehllisteAction(sessionId, ort.id));
   if (!liste.ok) throw Error("TEST_ZAEHLLISTE_FEHLT");
+  expect(await withSession(werkstatt, () => leseOffeneLagerInventurenAction())).toMatchObject({
+    ok: true, data: [{ id: sessionId, stichtag: datum.stichtag, status: "offen" }],
+  });
   expect(liste.data).toHaveLength(1);
   expect(Object.keys(liste.data[0]).sort()).toEqual([
     "id", "artikelId", "kurznummer", "artikelName", "ortId", "stockwerk", "bereich",
-    "menge", "einheit", "mengenqualitaet", "gebindeId", "anzahl", "rest",
+    "menge", "soll", "einheit", "mengenqualitaet", "gebindeId", "anzahl", "rest",
     "countedBy", "countedAt", "version", "bewegungRevision",
   ].sort());
   const zaehlung = {
@@ -275,7 +281,7 @@ test("Zählung ohne Soll, Grund, idempotenter Abschluss, Original und Startwiede
     .toEqual([{ status: "offen", abschluss_befehl_id: null }]);
 
   const geschlossen = await withSession(meister, () => schliesseLagerInventurAbAction(abschluss));
-  if (!geschlossen.ok) throw Error("TEST_INVENTURABSCHLUSS_FEHLT");
+  if (!geschlossen.ok) throw Error("TEST_INVENTURABSCHLUSS_FEHLT: " + geschlossen.error);
   expect(await withSession(meister, () => schliesseLagerInventurAbAction(abschluss))).toEqual(geschlossen);
   expect(await withSession(werkstatt, () => setzeLagerInventurGrundAction({ ...grund, befehlId: randomUUID() })))
     .toEqual({ ok: false, error: "CONFLICT", message: LAGER_INVENTUR_COPY.abgeschlossen });
@@ -416,6 +422,8 @@ test("I4: Eine gezählte Null korrigiert den Bestand, eine leere Zählzeile läs
   const nullzeile = liste.data.find(zeile => zeile.artikelId === gezaehlt);
   const leerzeile = liste.data.find(zeile => zeile.artikelId === ungezaehlt);
   if (!nullzeile || !leerzeile) throw Error("TEST_ZAEHLZEILE_FEHLT");
+  expect(Number(nullzeile.soll)).toBe(5);
+  expect(Number(leerzeile.soll)).toBe(5);
   expect(leerzeile.menge).toBeNull();
   expect(await withSession(werkstatt, () => speichereLagerInventurZaehlungAction({
     befehlId: randomUUID(), sessionId, artikelId: gezaehlt, ortId: ort.id,

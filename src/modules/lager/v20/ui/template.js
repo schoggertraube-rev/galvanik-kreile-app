@@ -1,0 +1,1 @@
+export const template="<div id=\"lager-modul\" lang=\"de\">\n <div class=\"t-viewport\"><div class=\"t-app\"></div></div>\n <dialog class=\"t-dialog\" aria-labelledby=\"t-dialog-title\"></dialog>\n</div>";
