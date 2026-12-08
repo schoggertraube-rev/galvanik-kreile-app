@@ -43,7 +43,7 @@ export type EvidenceReadRecord = {
 };
 
 export type EvidenceReadResult<T> =
-  | { code: "OK"; data: T; intakePhotoParts?: readonly string[] | null; intakePhotoFiles?: readonly {id:string;orderId:string;itemId:string;mime:string}[] }
+  | { code: "OK"; data: T; intakePhotoParts?: readonly string[] | null; intakePhotoFiles?: readonly {id:string;orderId:string;itemId:string;mime:string;intakeItemId?:string}[] }
   | { code: "FORBIDDEN"; message: string }
   | { code: "VALIDATION_ERROR"; message: string }
   | { code: "UNAVAILABLE"; message: string };
@@ -291,7 +291,7 @@ export async function readOrderEvidenceBatch(authorization:Pick<AuthorizationSna
     const linked=intake?.filter(file=>file.orderId===id);
     const parts=linked ? [...new Set(linked.filter(file=>file.uebergabe).map(file=>file.itemId))] : null;
     const files=authorization.permissions.includes("perm_op_photos") ? linked?.filter(file=>["image/jpeg","image/png","image/webp"].includes(file.mime))
-      .map(({id,orderId,itemId,mime})=>({id,orderId,itemId,mime})) : undefined;
+      .map(({id,orderId,itemId,mime,intakeItemId})=>({id,orderId,itemId,mime,intakeItemId})) : undefined;
     result.set(id,{code:'OK',data:rows.filter(row=>row.order_target===id).map(row=>mapRecord(row,authorization,{targetType:'ORDER',targetId:id})),
      ...(parts===null||parts.length?{intakePhotoParts:parts}:{}),...(files?.length?{intakePhotoFiles:files}:{})});
    }

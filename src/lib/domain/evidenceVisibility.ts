@@ -50,7 +50,7 @@ export function orderPartPhotos(
   orderId: string,
   parts: readonly { id: string; name: string }[],
   records: readonly import("@/lib/server/evidenceRead").EvidenceReadRecord[],
-  intakeFiles:readonly {id:string;orderId:string;itemId:string;mime:string}[] = [],
+  intakeFiles:readonly {id:string;orderId:string;itemId:string;mime:string;intakeItemId?:string}[] = [],
 ): Array<import("@/lib/types/operationalOrder").OrderPartPhoto & { itemId: string }> {
   if (!auth.permissions.includes("perm_op_photos")) return [];
   const images = records.filter(record =>
@@ -61,7 +61,7 @@ export function orderPartPhotos(
     ...images.filter(record=>record.targets.some(target=>target.targetType==="ORDER_ITEM" && target.targetId===part.id))
       .map(record=>({itemId:part.id,receiptId:record.sourceId,part:part.name,station:record.source==="ORDER_STATION_ATTACHMENT"})),
     ...intakeFiles.filter(file=>file.orderId===orderId && file.itemId===part.id && ["image/jpeg","image/png","image/webp"].includes(file.mime))
-      .map(file=>({itemId:part.id,receiptId:file.id,part:part.name,station:false,intakeOrderId:orderId})),
+      .map(file=>({itemId:part.id,receiptId:file.id,part:part.name,station:false,intakeOrderId:orderId,...(file.intakeItemId ? {intakeItemId:file.intakeItemId} : {})})),
   ]);
 }
 

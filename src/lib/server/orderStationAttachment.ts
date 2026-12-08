@@ -910,9 +910,9 @@ export async function readHandoffIntakeOriginalsInTransaction(tx:PrivilegedTenan
   const weitereTeilebilder=sql`(file.phase IN ('eingang','fertig') AND ${intakeFileContextEvidence}->>'auftragId'=source.vorgang_id::text
     AND ${intakeFileContextEvidence}->>'fotoArt'='teile' AND ${intakeFileContextEvidence}->>'phase'=file.phase
     AND NOT (${intakeFileContextEvidence} ? 'uebergabeVersion'))`;
-  const rows=await tx.execute<{id:string;name:string;mime:string;bytes:string;at:string;itemId:string;orderId:string;uebergabe?:boolean}>(sql`
+  const rows=await tx.execute<{id:string;name:string;mime:string;bytes:string;at:string;itemId:string;orderId:string;uebergabe?:boolean;intakeItemId?:string}>(sql`
    SELECT file.id::text,file.dateiname AS name,file.mime,file.bytes::text,source.erstellt_am::text AS at,
-    ${intakeFileContextEvidence}->>'teilId' AS "itemId",source.vorgang_id AS "orderId" ${galerie?sql`, ${uebergabe} AS uebergabe`:sql``}
+    ${intakeFileContextEvidence}->>'teilId' AS "itemId",source.vorgang_id AS "orderId" ${galerie?sql`, ${uebergabe} AS uebergabe, source.id::text AS "intakeItemId"`:sql``}
    FROM public.intake_file file JOIN public.intake_item source ON source.tenant_id=file.tenant_id AND source.id=file.item_id
    WHERE file.tenant_id=${auth.tenantId} AND source.vorgang_art='auftrag'
     AND source.vorgang_id IN (${sql.join(orderIds.map(id=>sql`${id}`),sql`, `)})

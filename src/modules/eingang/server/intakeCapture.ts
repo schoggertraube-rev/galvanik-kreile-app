@@ -14,7 +14,7 @@ import {authorizationReadContext,type AuthorizedReadContext} from '@/lib/server/
 import { withPrivilegedTenantTransaction, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { recognizeIntakeText } from "@/lib/server/intakeTextRecognition";
 import { readLiveOrderCard } from "@/lib/server/orderCardRead";
-import { recognizeNoteConcerns, type IntakeCapture, type IntakeCaptureResult, type IntakeContext, type IntakeNoteInput } from "../captureContract";
+import { recognizeNoteConcerns, type OriginalErkennungsbeleg, type IntakeCapture, type IntakeCaptureResult, type IntakeContext, type IntakeNoteInput } from "../captureContract";
 import { captureRecognition } from "../captureRecognition";
 import {isIntakeOriginalTakeover} from '../captureContract';
 import type {IntakeOriginalTakeover} from '../captureContract';
@@ -53,12 +53,14 @@ export async function intakeCaptureSnapshot(auth: AuthorizationSnapshot|Authoriz
     if (ctx?.customerId && row.kunde_id !== ctx.customerId || ctx?.orderId && row.vorgang_id !== ctx.orderId) return failure("FORBIDDEN", "Eingang gehört nicht zu diesem Kontext.");
     if(row.importFailure&&!pendingOriginalImport&&!invoiceOnly)return failure("UNAVAILABLE",MAIL_IMPORT_COPY.detail(row.importFailure));
     const contentAllowed=!invoiceOnly&&(row.kanal!=='mail'||readAuth.canReadArea('mails'));
-    const files = await tx.execute<{ id: string; name: string; mime: string; bytes: string; readable: boolean; status: string; secured: boolean; errorCode:string|null; captureOrigin:"warenfoto"|"dokument"; recognizedText: string | null }>(sql`
+    const files = await tx.execute<{ id: string; name: string; mime: string; bytes: string; readable: boolean; status: string; secured: boolean; beleg:OriginalErkennungsbeleg|null; captureOrigin:"warenfoto"|"dokument"; recognizedText: string | null }>(sql`
       SELECT file.id::text,file.dateiname AS name,file.mime,file.bytes::text,file.lesbar AS readable,file.erkennung_status AS status,file.aufnahme_herkunft AS "captureOrigin",
         CASE WHEN ${contentAllowed} THEN file.erkannter_text END AS "recognizedText",
         EXISTS(SELECT 1 FROM public.intake_event original WHERE original.tenant_id=file.tenant_id AND original.item_id=file.item_id AND original.art='original_gespeichert' AND original.nachher->>'fileId'=file.id::text) AS secured,
-        (SELECT event.nachher->>'code' FROM public.intake_event event WHERE event.tenant_id=file.tenant_id AND event.item_id=file.item_id
-          AND event.art='erkannt' AND event.nachher->>'fileId'=file.id::text ORDER BY event.zeit DESC,event.id DESC LIMIT 1) AS "errorCode"
+        (SELECT jsonb_build_object('code', event.nachher->>'code', 'art', event.nachher->>'kind', 'modelle',
+          CASE WHEN jsonb_typeof(event.nachher->'modelle')='array' THEN event.nachher->'modelle' ELSE '[]'::jsonb END)
+         FROM public.intake_event event WHERE event.tenant_id=file.tenant_id AND event.item_id=file.item_id
+          AND event.art='erkannt' AND event.nachher->>'fileId'=file.id::text ORDER BY event.zeit DESC,event.id DESC LIMIT 1) AS beleg
       FROM public.intake_file file WHERE file.tenant_id=${auth.tenantId} AND (file.item_id=${itemId}::uuid OR (
         EXISTS(SELECT 1 FROM public.intake_event created
           WHERE created.tenant_id=${auth.tenantId} AND created.item_id=${itemId}::uuid AND created.art='angelegt'
@@ -82,8 +84,10 @@ export async function intakeCaptureSnapshot(auth: AuthorizationSnapshot|Authoriz
     const capture: IntakeCapture = { id: row.id, version: row.version, text: contentAllowed?(row.fortsetzung_von?row.text??sourceText[0]?.text??null:row.text):null, customerId: row.kunde_id,
       continuation:{sourceId:row.fortsetzung_von,childIds:continuations.map(value=>value.id),textSourceId:contentAllowed?sourceText[0]?.source_id??null:null},
       orderId: invoiceOnly?null:row.vorgang_id, assignment: row.zuordnung, usage: row.einsatz, concerns: invoiceOnly?row.anliegen.filter(value=>value==='rechnung'):contentAllowed?row.anliegen:[],dismissedConcerns:contentAllowed?row.anliegen_abgewaehlt:[],openConcerns:contentAllowed?row.anliegen_offen:[],
-      files: files.map(({ id, name, mime, bytes, readable, status, secured, errorCode, captureOrigin, recognizedText }) =>
-        ({ id, name, mime, bytes: Number(bytes), readable, status, secured, errorCode, captureOrigin, recognizedText })),
+      files: files.map(({ id, name, mime, bytes, readable, status, secured, beleg, captureOrigin, recognizedText }) =>
+        ({ id, name, mime, bytes: Number(bytes), readable, status, secured, errorCode: beleg?.code ?? null, captureOrigin, recognizedText,
+          ...(contentAllowed && ctx?.orderId && captureOrigin === "warenfoto" && readAuth.permissions.includes("perm_op_photos") && beleg?.code
+            ? { erkennungsbeleg: beleg } : {}) })),
       suggestions:contentAllowed||invoiceOnly?displaySuggestions:[] };
     const listText = capture.text;
     const mailOriginalContainsListText = listText !== null && files.some(file =>

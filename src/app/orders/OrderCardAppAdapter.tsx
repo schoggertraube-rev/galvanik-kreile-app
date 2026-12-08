@@ -67,7 +67,7 @@ import {getOrderStationReceiptAction} from "@/app/warendurchlauf/actions";
 import {createOrderIntakeAction} from "@/app/actions/eingang.actions";
 import {leseVorgangsakteAction} from "@/app/actions/logging.actions";
 import {useGalvanikHandoffAttachmentPorts} from "@/app/warendurchlauf/galvanik/GalvanikHandoffAttachmentAppAdapter";
-import { DomainAttachmentPanel, uploadContextOriginal } from "@/components/attachments/DomainAttachmentPanel";
+import { DomainAttachmentPanel, leseOriginalBestaetigung, uploadContextOriginal } from "@/components/attachments/DomainAttachmentPanel";
 import { CommunicationPanel } from "@/components/communication/CommunicationPanel";
 import {ComplaintPanel} from '@/modules/orders/public';
 import {getComplaints} from '@/app/actions/complaints.actions';
@@ -1810,6 +1810,13 @@ export function OrderCardAppAdapter({
   const galleryIndex = gallery.findIndex(photo => photo.receiptId === viewedReceipt);
   const selectedPhoto = gallery[galleryIndex];
   const openedPhoto = useOrderPartPhotoState(selectedPhoto);
+  function rememberOrderPosition(itemId: string) {
+    const url = new URL(window.location.href);
+    if (url.pathname !== `/orders/${orderId}`) return;
+    url.searchParams.set("pos", itemId);
+    url.searchParams.delete("werkzeug");
+    window.history.replaceState(window.history.state, "", url);
+  }
   const templateTools:OrderTemplateToolsModel|null=snapshot?(()=>{
     const lines=snapshot.card.items.flatMap(item=>item.extraWork);
     const amounts=lines.map(line=>line.amountCents);
@@ -1867,6 +1874,8 @@ export function OrderCardAppAdapter({
         ? <Image src={heroSrc} alt={photo.part} width={360} height={240} unoptimized referrerPolicy="no-referrer" />
         : <PartImage photo={photo}/>}
       onViewPhoto={id=>{setFailedImage(null);setViewedReceipt(id);}}
+      leseFotoBeleg={async (intakeItemId, fileId, intakeOrderId) =>
+        intakeOrderId === orderId ? leseOriginalBestaetigung(intakeItemId, fileId, { orderId }) : null}
       initialPhotosOpen={initialFocus==='photos'}
       onSavePartPhoto={snapshot && !showingDevice && offlineScope && hasPermission("perm_op_photos") && hasArea("auftraege") ? async (itemId,file,versuch) => {
         const card=snapshot.card;
@@ -1893,12 +1902,8 @@ export function OrderCardAppAdapter({
         return { ok: true };
       } : undefined}
       initialItemId={initialItemId}
-      onSelectItem={fallbackHref === "/warendurchlauf" ? id => {
-        const url = new URL(window.location.href);
-        url.searchParams.set("pos", id);
-        url.searchParams.delete("werkzeug");
-        window.history.replaceState(window.history.state, "", url);
-      } : undefined}
+      onSelectItem={fallbackHref === "/warendurchlauf" ? rememberOrderPosition : undefined}
+      onSelectPhotoPosition={rememberOrderPosition}
       initialSurfaceAssignmentOpen={initialFocus==='surface'}
       photoPanel={state.kind==='data'?<div id={`order-documents-${state.card.id}`}><DomainAttachmentPanel targetType="ORDER" targetId={state.card.id} serverBusy={showingDevice}/></div>:null}
       pickupPanel={snapshot?.card.id===orderId && snapshot.card.freeze && snapshot.card.station==='fertig' &&

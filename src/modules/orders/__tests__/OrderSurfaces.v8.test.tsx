@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor,within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor,within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OrderCardView,InvoiceSourceCorrectionDialog, type OrderCardActionPorts, type OrderCardModel } from "../public";
 import {KrApp} from "@/ui/kr";
@@ -573,6 +573,35 @@ describe("Orders V1.1 one-surface truth", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "fertig" }));
     expect(onToggleItemFinished).toHaveBeenCalledWith("item-1", true);
+  });
+
+  it("öffnet den Fotoweg für die gewählte Position auf der breiten Auftragskarte", async () => {
+    const onOpenPhoto = vi.fn();
+    const onSelectPhotoPosition = vi.fn();
+    const onSavePartPhoto = vi.fn();
+    const second = { ...card.items[0], id: "item-2", position: 2, name: "TEST Ring" };
+    render(<OrderCardView
+      actions={{ ...actions, photo: { visible: true, enabled: true, reason: null }, onOpenPhoto }}
+      state={{ kind: "data", card: { ...card, station: "galvanik", items: [...card.items, second] } }}
+      onSelectPhotoPosition={onSelectPhotoPosition}
+      onSavePartPhoto={onSavePartPhoto}
+      onClose={vi.fn()}
+      onOpenCustomer={vi.fn()}
+    />);
+
+    const positions = screen.getByRole("tab", { name: "Positionen" });
+    fireEvent.click(positions);
+    const positionPhotos = screen.getAllByRole("button", { name: /^Foto$/ });
+    expect(positionPhotos).toHaveLength(2);
+    await act(async () => { fireEvent.click(positionPhotos[1]!); });
+
+    const camera = screen.getByRole("dialog", { name: card.orderNumber + " · Pos. 2" });
+    expect(within(camera).getByRole("button", { name: "Foto aufnehmen" })).toBeVisible();
+    expect(onSelectPhotoPosition).toHaveBeenCalledExactlyOnceWith(second.id);
+    expect(onOpenPhoto).not.toHaveBeenCalled();
+    const cameraBody = camera.querySelector<HTMLElement>("[data-overlay-body]")!;
+    fireEvent.click(within(cameraBody).getByRole("button", { name: /^Zurück$/ }));
+    expect(positions).toHaveAttribute("aria-selected", "true");
   });
 
   it("adds a free-text part with its own surface when no catalog service is selected", () => {

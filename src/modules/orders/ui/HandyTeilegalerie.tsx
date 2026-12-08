@@ -1,103 +1,149 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ORDER_CARD_TEMPLATE_COPY as COPY } from "@/ui/ordersCopy";
 import { FeststandBlatt, HandySymbol } from "@/ui/kr/design-final/FeststandHandy";
+import { Positionskamera, type Positionsaufnahme } from "@/ui/kr/Positionskamera";
 import { GlasDialog } from "@/ui/kr/design-final/GlasDialog";
 import type { OrderCardModel } from "../server/types";
 
 type Bild = NonNullable<OrderCardModel["partPhotos"]>[number];
+type OriginalErkennungsbeleg = NonNullable<Positionsaufnahme["beleg"]>;
 type Versuch = {id:string; itemId:string};
 type Auftrag = {file:File; versuch:Versuch; meldung?:string};
-export type TeilefotoSpeichern = (file:File, versuch:Versuch) => Promise<{code:string; message?:string}>;
+export type TeilefotoSpeichern = (file:File, versuch:Versuch) => Promise<{code:string; message?:string; erkennungsbeleg?:OriginalErkennungsbeleg}>;
+export type TeilefotoBelegLesen = (intakeItemId: string, fileId: string, orderId: string) => Promise<{ erkennungsbeleg?: OriginalErkennungsbeleg } | null>;
 const T = COPY.handy;
 
-function Teilekamera({schliessen, einreihen, beschaeftigt, status}:{
-  schliessen:()=>void; einreihen:(files:File[])=>void; beschaeftigt:boolean; status:ReactNode;
-}) {
-  const video = useRef<HTMLVideoElement>(null);
-  const auswahl = useRef<HTMLInputElement>(null), nativ = useRef<HTMLInputElement>(null);
-  const [kamera,setKamera] = useState<"start"|"bereit"|"fehlt">("start");
-  useEffect(() => {
-    let aktiv=true, stream:MediaStream|undefined;
-    async function starten() {
-      try {
-        stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
-        if(!aktiv || !video.current) {stream.getTracks().forEach(track=>track.stop());return;}
-        video.current.srcObject=stream;
-        await video.current.play();
-        if(aktiv)setKamera("bereit");
-      } catch {if(aktiv)setKamera("fehlt");}
-    }
-    void starten();
-    return ()=>{aktiv=false;stream?.getTracks().forEach(track=>track.stop());};
-  },[]);
-  const aufnahme = () => {
-    const quelle=video.current;
-    if(kamera!=="bereit" || !quelle?.videoWidth) {nativ.current?.click();return;}
-    const bild=document.createElement("canvas");
-    bild.width=quelle.videoWidth;bild.height=quelle.videoHeight;
-    const ctx=bild.getContext("2d");
-    if(!ctx){setKamera("fehlt");return;}
-    ctx.drawImage(quelle,0,0);
-    bild.toBlob(blob=>{if(blob)einreihen([new File([blob],"Foto-"+Date.now()+".jpg",{type:"image/jpeg"})]);else setKamera("fehlt");},"image/jpeg",.9);
-  };
-  return <GlasDialog offen titel={T.kamera} ansicht="blatt" schliessenText={T.fotosAnsehen} oeffner={null} onSchliessen={schliessen}
-    fuss={<div className="teilekameraDock">
-      <button type="button" onClick={()=>auswahl.current?.click()}>{T.speicher}</button>
-      <button type="button" className="teileAusloeser" aria-label={T.aufnehmen} disabled={kamera==="start"} onClick={aufnahme}><span/></button>
-      <button type="button" onClick={schliessen}>{T.fotosAnsehen}</button>
-    </div>}>
-    <div className="teilekameraBild" data-kamera={kamera}><video ref={video} muted playsInline autoPlay aria-label={T.kamera}/>
-      {kamera!=="bereit" && <p role="status">{kamera==="start"?T.kameraLaden:T.kameraFehlt}</p>}
-      {kamera==="fehlt"&&<button type="button" onClick={()=>nativ.current?.click()}>{T.nativeKamera}</button>}</div>
-    <input type="file" hidden ref={nativ} accept="image/*" capture="environment" onChange={e=>{einreihen(Array.from(e.target.files??[]));e.target.value="";}}/>
-    <input type="file" hidden ref={auswahl} multiple accept="image/jpeg,image/png,image/webp" onChange={e=>{einreihen(Array.from(e.target.files??[]));e.target.value="";}}/>
-    <div aria-live="polite">{beschaeftigt&&T.fotoSpeichern}{status}</div>
-  </GlasDialog>;
+async function oeffneRueckkamera(): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("Kamera nicht verfügbar", "NotFoundError");
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false,
+  });
 }
 
-export function HandyTeilegalerie({titel,bilder,renderBild,speichern,schliessen,feststand}:{
+async function fotografiere(quelle: HTMLVideoElement | null): Promise<File> {
+  if (!quelle || quelle.readyState < 2 || !quelle.videoWidth || !quelle.videoHeight) {
+    throw new Error("Kamera ist noch nicht bereit · bitte kurz warten.");
+  }
+  const bild = document.createElement("canvas");
+  bild.width = quelle.videoWidth;
+  bild.height = quelle.videoHeight;
+  const kontext = bild.getContext("2d");
+  if (!kontext) throw new Error("Foto konnte nicht aufgenommen werden. Code: INTAKE_CAMERA_CANVAS_UNAVAILABLE.");
+  kontext.drawImage(quelle, 0, 0);
+  const blob = await new Promise<Blob | null>(resolve => bild.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) throw new Error("Foto konnte nicht gesichert werden. Code: INTAKE_CAMERA_BLOB_UNAVAILABLE.");
+  const jetzt = new Date();
+  return new File([blob], "Foto-" + jetzt.toISOString().replace(/[:.]/g, "-") + ".jpg", {
+    type: blob.type, lastModified: jetzt.getTime(),
+  });
+}
+
+export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,schliessen,feststand,nurKamera=false}:{
   titel:string; bilder:Bild[]; renderBild?:(bild:Bild)=>ReactNode; speichern?:TeilefotoSpeichern;
-  schliessen:()=>void; feststand:boolean;
+  leseBeleg?: TeilefotoBelegLesen;
+  schliessen:()=>void; feststand:boolean; nurKamera?:boolean;
 }) {
   const [kamera,setKamera]=useState(false),[index,setIndex]=useState(0);
-  const [offen,setOffen]=useState(0),[gesichert,setGesichert]=useState(0);
-  const [fehler,setFehler]=useState<Auftrag[]>([]),[formatfehler,setFormatfehler]=useState(false);
-  const kette=useRef(Promise.resolve()),band=useRef<HTMLDivElement>(null);
-  const aktuell=Math.min(index,Math.max(0,bilder.length-1));
-  function buchen(eintrag:Auftrag) {
-    if(!speichern)return;
-    setOffen(n=>n+1);
-    kette.current=kette.current.then(async()=>{
+  const [offen, setOffen] = useState(0);
+  const [bestaetigteIds, setBestaetigteIds] = useState<Set<string>>(() => new Set());
+  const [fehler, setFehler] = useState<Auftrag[]>([]);
+  const [formatfehler, setFormatfehler] = useState(false);
+  const [letzte, setLetzte] = useState<{
+    id: string; url: string; stand: Positionsaufnahme["stand"]; beleg?: OriginalErkennungsbeleg;
+  }>();
+  const [lesung, setLesung] = useState<{
+    id: string; stand: "laedt" | "bereit" | "fehler"; beleg?: OriginalErkennungsbeleg;
+  }>();
+  const lokaleUrl = useRef<string | null>(null);
+  const kette = useRef(Promise.resolve());
+  const band = useRef<HTMLDivElement>(null);
+  useEffect(() => () => { if (lokaleUrl.current) URL.revokeObjectURL(lokaleUrl.current); }, []);
+  const aktuell = Math.min(index, Math.max(0, bilder.length - 1));
+  // bilder kommt aus genau einer Position. Ein nachgeladener Serverbeleg zählt nur einmal.
+  const gesichert = new Set([...bilder.map(bild => bild.receiptId), ...bestaetigteIds]);
+  const serverbild = letzte ? bilder.find(bild => bild.receiptId === letzte.id) : bilder.find(bild => bild.intakeItemId);
+  const id = letzte?.id ?? serverbild?.receiptId;
+  const beleg = letzte?.beleg ?? (lesung?.id === id ? lesung?.beleg : undefined);
+  const bild = letzte ? <Image src={letzte.url} alt={T.letzteAufnahme} width={1080} height={810} unoptimized/>
+    : serverbild && renderBild?.(serverbild);
+
+  async function belegLesen() {
+    if (beleg || !leseBeleg || !serverbild?.intakeOrderId || !serverbild.intakeItemId) return;
+    const { receiptId, intakeItemId, intakeOrderId } = serverbild;
+    setLesung({id: receiptId, stand: "laedt"});
+    try {
+      const quittung = await leseBeleg(intakeItemId, receiptId, intakeOrderId);
+      setLesung({id: receiptId, stand: quittung ? "bereit" : "fehler", beleg: quittung?.erkennungsbeleg});
+    } catch {
+      setLesung({id: receiptId, stand: "fehler"});
+    }
+  }
+  const aufnahme: Positionsaufnahme | undefined = id && bild ? {
+    bild, anzahl: gesichert.size, stand: gesichert.has(id) ? "gespeichert" : letzte?.stand ?? "speichert",
+    beleg, lesung: lesung?.id === id ? lesung.stand : undefined, ansehen: belegLesen,
+  } : undefined;
+
+  function buchen(eintrag: Auftrag) {
+    if (!speichern) return;
+    const dateiId = eintrag.versuch.id;
+    const aktualisiere = (stand: Positionsaufnahme["stand"], beleg?: OriginalErkennungsbeleg) =>
+      setLetzte(alt => alt?.id === dateiId ? {...alt, stand, beleg} : alt);
+    aktualisiere("speichert");
+    setOffen(n => n + 1);
+    kette.current = kette.current.then(async () => {
       try {
-        const erg=await speichern(eintrag.file,eintrag.versuch);
-        if(erg.code!=="OK")throw Error(erg.message??T.fotoFehler);
-        setGesichert(n=>n+1);
-      } catch(err) {
-        setFehler(alt=>[...alt,{...eintrag,meldung:err instanceof Error?err.message:T.fotoFehler}]);
-      } finally {setOffen(n=>n-1);}
+        const ergebnis = await speichern(eintrag.file, eintrag.versuch);
+        if (ergebnis.code === "OK") {
+          setBestaetigteIds(alt => new Set(alt).add(dateiId));
+          aktualisiere("gespeichert", ergebnis.erkennungsbeleg);
+        } else {
+          aktualisiere(ergebnis.code === "PENDING" ? "vorgemerkt" : "fehler");
+          setFehler(alt => [...alt, {...eintrag, meldung: ergebnis.message ?? T.fotoFehler}]);
+        }
+      } catch (ursache) {
+        aktualisiere("fehler");
+        setFehler(alt => [...alt, {...eintrag, meldung: ursache instanceof Error ? ursache.message : T.fotoFehler}]);
+      } finally {
+        setOffen(n => n - 1);
+      }
     });
   }
-  function einreihen(files:File[]) {
-    const erlaubt=(f:File)=>["image/jpeg","image/png","image/webp"].includes(f.type)&&f.size>0&&f.size<=12*1024*1024;
-    setFormatfehler(files.some(f=>!erlaubt(f)));
-    for(const file of files.filter(erlaubt))buchen({file,versuch:{id:crypto.randomUUID(),itemId:crypto.randomUUID()}});
+
+  function einreihen(dateien: File[]) {
+    const erlaubt = dateien.filter(file => ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      && file.size > 0 && file.size <= 12 * 1024 * 1024);
+    setFormatfehler(erlaubt.length !== dateien.length);
+    const auftraege = erlaubt.map(file => ({file, versuch: {id: crypto.randomUUID(), itemId: crypto.randomUUID()}}));
+    const neu = auftraege.at(-1);
+    if (!neu) return;
+    const url = URL.createObjectURL(neu.file);
+    if (lokaleUrl.current) URL.revokeObjectURL(lokaleUrl.current);
+    lokaleUrl.current = url;
+    setLetzte({id: neu.versuch.id, url, stand: "speichert"});
+    auftraege.forEach(buchen);
   }
   function waehlen(i:number) {
     const ziel=band.current?.children[i] as HTMLElement|undefined;
     if(ziel && band.current){band.current.scrollLeft=i*band.current.clientWidth;setIndex(i);}
   }
-  const status=<>{gesichert>0&&<p role="status">{T.gesichert(gesichert)}</p>}{formatfehler&&<p role="alert">{T.fotoFormat}</p>}
-    {fehler.map(e=><div role="alert" key={e.versuch.id}><p>{e.file.name} · {e.meldung}</p>
+  const status=<>{formatfehler&&<p role="alert">{T.fotoFormat}</p>}
+    {fehler.filter(e=>!gesichert.has(e.versuch.id)).map(e=><div role="alert" key={e.versuch.id}><p>{e.file.name} · {e.meldung}</p>
       <button type="button" onClick={()=>{setFehler(f=>f.filter(x=>x.versuch.id!==e.versuch.id));buchen(e);}}>{T.erneutSichern}</button></div>)}</>;
+  const sucher = (nurKamera || kamera) && <Positionskamera titel={titel} schliessen={nurKamera ? schliessen : () => setKamera(false)}
+    oeffneRueckkamera={oeffneRueckkamera} fotografiere={fotografiere}
+    einreihen={einreihen} beschaeftigt={offen > 0} status={status} aufnahme={aufnahme}/>;
+  if (nurKamera) return sucher;
   const fotografie=<>{bilder.length>0?<><div ref={band} className="teilegalerieBand" aria-label={T.fotos}
     onScroll={e=>{const b=e.currentTarget;if(b.clientWidth)setIndex(Math.round(b.scrollLeft/b.clientWidth));}}>
     {bilder.map((bild,i)=><figure key={bild.receiptId} aria-label={T.fotoAnzahl(i+1,bilder.length)}>{Math.abs(i-aktuell)<=1&&renderBild?.(bild)}</figure>)}</div>
     <div className="teilegalerieWahl"><button type="button" disabled={aktuell===0} aria-label={T.bildZurueck} onClick={()=>waehlen(aktuell-1)}><HandySymbol name="ChevronLeft"/></button>
     <span>{T.fotoAnzahl(aktuell+1,bilder.length)}</span><button type="button" disabled={aktuell+1>=bilder.length} aria-label={T.bildWeiter} onClick={()=>waehlen(aktuell+1)}><HandySymbol name="ChevronRight"/></button></div></>:<p className="meta">{T.leereGalerie}</p>}
     {!kamera&&<div aria-live="polite">{offen>0&&T.fotoSpeichern}{status}</div>}
-    {kamera&&<Teilekamera schliessen={()=>setKamera(false)} einreihen={einreihen} beschaeftigt={offen>0} status={status}/>}</>;
+    {sucher}</>;
   const fuss=speichern&&<button type="button" className="glass teilegalerieHinzufuegen" onClick={()=>setKamera(true)}><HandySymbol name="Camera"/>{COPY.addPartPhoto}</button>;
   return feststand?<FeststandBlatt name="gallery" titel={titel} untertitel={bilder.length?T.fotoAnzahl(aktuell+1,bilder.length):T.fotos} schliessen={schliessen} busy={offen>0} fuss={fuss}>{fotografie}</FeststandBlatt>:
     <GlasDialog offen titel={titel} ansicht="blatt" schliessenText={T.zurueck} oeffner={null} onSchliessen={schliessen} schliesstGesperrt={offen>0} fuss={fuss}>{fotografie}</GlasDialog>;

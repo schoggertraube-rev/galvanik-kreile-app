@@ -1,0 +1,71 @@
+/* Kamera C, freigegebene Bildfolge / Eingang 05. Der Hintergrund ist der Live-Stream. */
+:global(dialog[data-spec-id="kamera-c-position"][open]) {
+  inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: 100dvh;
+  margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: #172823;
+}
+:global(dialog[open][data-spec-id="kamera-c-position"][data-r53-form="blatt"]) > :global([aria-hidden="true"]),
+:global(dialog[data-spec-id="kamera-c-position"]) > header { display: none; }
+:global(dialog[data-spec-id="kamera-c-position"]) > :global([data-overlay-body]) {
+  height: 100%; max-height: none; padding: 0; overflow: hidden;
+}
+.sucher { position: relative; isolation: isolate; width: 100%; height: 100%; color: white; font-family: system-ui, sans-serif; }
+.sucher video { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sucher button { cursor: pointer; color: inherit; font: inherit; }
+.sucher button:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+.kopf { position: absolute; inset: max(8px, env(safe-area-inset-top)) 12px auto; display: flex; align-items: center; justify-content: space-between; }
+.kopf span, .modus, .fach, .hinweis, .bildzaehler, .zumSucher {
+  border: 1px solid #effffb66; background: linear-gradient(155deg,#42594ebd,#172f25ce);
+  box-shadow: inset 0 1px #ffffff3d, 0 2px 9px #10231e3d; backdrop-filter: blur(14px);
+}
+.kopf span { border-radius: 999px; padding: 6px 13px; font-size: 14px; font-weight: 650; }
+.kopf button { width: 44px; height: 44px; border: 0; background: transparent; font-size: 32px; text-shadow: 0 1px 4px #162920; }
+.modus { position: absolute; top: max(58px,14%); left: 50%; transform: translateX(-50%); display: flex; width: min(65%,240px); border-radius: 999px; }
+.modus button { flex: 1; min-height: 44px; border-radius: inherit; border: 0; background: transparent; font-size: 14px; font-weight: 600; }
+.modus button[aria-pressed="true"] { background: linear-gradient(150deg,#739482db,#3f6958eb); box-shadow: inset 0 1px #ffffff8a; }
+.sucher .ausloeser {
+  position: absolute; left: 50%; bottom: max(12%,84px); transform: translateX(-50%);
+  width: 72px; height: 72px; border: 3px solid #fff; border-radius: 50%;
+  background: #fff; box-shadow: inset 0 0 0 3px #41504a, 0 2px 5px #1a292980;
+}
+.ausloeser:active { scale: .96; }
+.ausloeser:disabled { opacity: .55; }
+.fach { position: absolute; inset: auto 8px 0; padding-bottom: env(safe-area-inset-bottom); border-radius: 22px 22px 0 0; text-align: center; }
+.fach button { min-height: 44px; border: 0; background: transparent; font-weight: 650; }
+.griff { width: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; touch-action: none; }
+.griff i { display: block; width: 34px; height: 4px; border-radius: 9px; background: #eef6f2; }
+.hinweis, .meldung { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88%; text-align: center; border-radius: 12px; }
+.hinweis { top: 42%; padding: 8px 12px; }
+.hinweis button { display: block; margin: 4px auto; background: transparent; border: 0; }
+.meldung { bottom: max(28%,170px); }
+.meldung [role="alert"] { background: #20342cf0; border-radius: 8px; padding: 5px 12px; }
+.meldung p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .ausloeser:active { scale: 1; } }
+.eingaben { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 6px 12px 12px; }
+.eingaben textarea { grid-column: 1 / -1; min-height: 42px; resize: none; border: 1px solid #ffffff60; border-radius: 12px; padding: 8px; }
+.sucher button:disabled, .eingaben textarea:disabled { opacity: .5; cursor: default; }
+
+.live { position: absolute; inset: 0; overflow: hidden; }
+.live[hidden] { display: none; }
+.fach {
+  --griffhoehe: 44px;
+  transform: translateY(var(--fach-weg, calc(100% - var(--griffhoehe) - env(safe-area-inset-bottom))));
+}
+.fach[data-offen="true"] { transform: translateY(var(--fach-weg, 0)); }
+.fachHintergrund { position: absolute; inset: 0; width: 100%; border: 0; background: transparent; }
+.griff { height: var(--griffhoehe); }
+.bildzaehler, .zumSucher { display: inline-flex; align-items: center; gap: 9px; border-radius: 12px; }
+.bildzaehler { min-height: 48px; padding: 3px 12px 3px 4px; }
+.miniatur { position: relative; width: 39px; height: 39px; overflow: hidden; border-radius: 8px; }
+.miniatur img, .originalBild img { display: block; width: 100%; height: 100%; }
+.miniatur img { object-fit: cover; }
+.miniatur svg { position: absolute; right: 2px; top: 2px; filter: drop-shadow(0 0 2px #10231e); }
+.kontrolle { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0,1fr) auto; background: #28332f; }
+.originalBild { min-height: 0; }
+.originalBild img { object-fit: contain; }
+.bildFuss { display: grid; gap: 6px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(145deg,#394b42,#26352e); box-shadow: inset 0 1px #e4f2e533; }
+.bildStatus { display: flex; flex-wrap: wrap; column-gap: 18px; justify-content: space-between; margin: 0; padding: 0 4px; }
+.bildStatus dt { font-size: 12px; color: #d3dfd8; }
+.bildStatus dd { display: flex; align-items: center; gap: 4px; margin: 2px 0; font-size: 14px; }
+.quittiert { color: #b1dfc0; }
+.klaerung { color: #f4c484; }
+.zumSucher { justify-self: start; min-height: 44px; padding: 0 12px; }

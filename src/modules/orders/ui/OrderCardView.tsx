@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import styles from "./orders.module.css";
 import { HandyPositionsmeldung } from "./HandyPositionsmeldung";
 import { FeststandHandy, HandyZurueck } from "@/ui/kr/design-final/FeststandHandy";
-import { HandyTeilegalerie, type TeilefotoSpeichern } from "./HandyTeilegalerie";
+import { HandyTeilegalerie, type TeilefotoBelegLesen, type TeilefotoSpeichern } from "./HandyTeilegalerie";
 import { Auftragskopf, Auftragsreiter } from "@/ui/kr/design-final";
 import { OrderTemplateTools, type OrderExtraWorkApproval, type OrderExtraWorkSave, type OrderRecordRead, type OrderTemplateTool, type OrderTemplateToolsModel, type OrderWorkTimeBook } from "./OrderTemplateTools";
 import {
@@ -173,11 +173,13 @@ export function OrderCardView({
   attachmentPanel,
   documentsPanel,
   photoPanel, heroPhoto, renderPartPhoto, onViewPhoto, onSavePartPhoto, reportScrap, materialPanel, materialBookingPanel, onOpenMaterial, onPreviewPaper,
+  leseFotoBeleg,
   initialPhotosOpen=false,
   initialReport=false,
   initialGoodsOut=false,
   initialItemId,
   onSelectItem,
+  onSelectPhotoPosition,
   initialSurfaceAssignmentOpen=false,
   pickupPanel,
   complaintsPanel,
@@ -205,6 +207,7 @@ export function OrderCardView({
   renderPartPhoto?: (photo: NonNullable<OrderCardModel["partPhotos"]>[number]) => ReactNode;
   onViewPhoto?: (receiptId: string) => void;
   onSavePartPhoto?: (itemId:string,...args:Parameters<TeilefotoSpeichern>)=>ReturnType<TeilefotoSpeichern>;
+  leseFotoBeleg?: TeilefotoBelegLesen;
   reportScrap?: ReportScrap;
   materialPanel?: ReactNode;
   materialBookingPanel?: (receiptId?: string) => ReactNode;
@@ -214,6 +217,7 @@ export function OrderCardView({
   initialGoodsOut?:boolean;
   initialItemId?:string;
   onSelectItem?: (itemId: string) => void;
+  onSelectPhotoPosition?: (itemId: string) => void;
   initialSurfaceAssignmentOpen?:boolean;
   pickupPanel?: ReactNode;
   complaintsPanel?: ReactNode;
@@ -238,11 +242,12 @@ export function OrderCardView({
   const initialItemRef=useRef<HTMLDivElement>(null);
   const [selectedItemId, setSelectedItemId] = useState(initialItemId);
   const [korrekturTeilId, setKorrekturTeilId] = useState<string | null>(null);
-  const [bildwunsch, setBildwunsch] = useState<{ orderId: string; version: number; itemId: string; aufnahme?:true } | null>(null);
+  const [bildwunsch, setBildwunsch] = useState<{ orderId: string; version: number; itemId: string } | null>(null);
   const bildbereich = useRef<HTMLDivElement>(null);
   useEffect(()=>{initialItemRef.current?.focus();},[initialItemId, state.kind]);
   const [photosOpen,setPhotosOpen]=useState(initialPhotosOpen);
   const [galerieTeil,setGalerieTeil]=useState<string|null>(null);
+  const [kameraTeil, setKameraTeil] = useState<string | null>(null);
   const [paperOpen,setPaperOpen]=useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"" | "bar" | "ueberweisung" | "karte">("");
   const [dueOpen, setDueOpen] = useState(false);
@@ -284,6 +289,12 @@ export function OrderCardView({
   function selectItem(id: string) {
     setSelectedItemId(id);
     onSelectItem?.(id);
+  }
+  function openPartPhotos(itemId: string, mode: "camera" | "gallery") {
+    selectItem(itemId);
+    if (!onSelectItem) onSelectPhotoPosition?.(itemId);
+    if (mode === "camera") setKameraTeil(itemId);
+    else setGalerieTeil(itemId);
   }
   const serverBusy=standVom!==undefined;
   const commandBusy=serverBusy||undefined;
@@ -505,7 +516,7 @@ export function OrderCardView({
           setBildwunsch({ orderId: card.id, version: card.version, itemId: item.id });
           bildbereich.current?.scrollIntoView?.({ block: "nearest" });
         } : undefined}
-        onFoto={() => !wide && (onSavePartPhoto || renderPartPhoto) ? setGalerieTeil(item.id) : actions.photo?.enabled && actions.onOpenPhoto ? actions.onOpenPhoto() : unavailable(actions.photo?.reason)} aktionen={<>
+        onFoto={() => onSavePartPhoto && actions.photo?.enabled ? openPartPhotos(item.id, "camera") : unavailable(actions.photo?.reason)} aktionen={<>
         {actions.itemStatus && (actions.itemStatus.visible || item.finished)
           && (!wide || !mengenmeldungenErreichbar(item) && !card.teilmeldungsstaende?.some(stand => stand.itemId === item.id)) && <Button
           art={item.finished ? "erledigen" : "sekundaer"} icon="check" text={device === "handy" ? (item.finished ? "Wieder öffnen" : "Fertig melden") : "fertig"}
@@ -556,10 +567,11 @@ export function OrderCardView({
   </>;
   const photoList = card.partPhotos ?? [];
   const selectedPhoto = photoList.find(photo => photo.itemId === selectedItem?.id);
+  const kameraPosition = card.items.find(item => item.id === kameraTeil);
   const galeriePosition=card.items.find(item=>item.id===(galerieTeil??(initialPhotosOpen && photosOpen && !wide?selectedItem?.id:undefined)));
-  const galerie = !wide && galeriePosition && <HandyTeilegalerie key={card.id+"/"+galeriePosition.id} feststand={handyWerkstatt}
+  const galerie = galeriePosition && <HandyTeilegalerie key={card.id+"/"+galeriePosition.id} feststand={handyWerkstatt}
     titel={galeriePosition.name} bilder={photoList.filter(photo=>photo.itemId===galeriePosition.id)}
-    renderBild={renderPartPhoto} speichern={onSavePartPhoto?(file,versuch)=>onSavePartPhoto(galeriePosition.id,file,versuch):undefined}
+    renderBild={renderPartPhoto} leseBeleg={leseFotoBeleg} speichern={onSavePartPhoto?(file,versuch)=>onSavePartPhoto(galeriePosition.id,file,versuch):undefined}
     schliessen={()=>{setGalerieTeil(null);setPhotosOpen(false);}}/>;
   const galleryButtons = photoList.filter((photo, index) => photoList.findIndex(other => other.receiptId === photo.receiptId) === index)
     .map(photo => <button key={photo.receiptId} type="button" className={styles.thumb} aria-label={ORDER_CARD_TEMPLATE_COPY.showImage(photo.part)}
@@ -611,9 +623,9 @@ export function OrderCardView({
         <div className={styles.partIdentity}>
           {photo ? <button className={styles.partPicture} type="button" aria-label={ORDER_CARD_TEMPLATE_COPY.showImage(item.name)}
             onClick={()=>onViewPhoto?.(photo.receiptId)}>{renderPartPhoto?.(photo)}<span><Icon name="open"/></span></button>
-            : typeof attachmentPanel==="function" && actions.evidence.enabled && actions.photo?.enabled && !serverBusy
+            : onSavePartPhoto && actions.evidence.enabled && actions.photo?.enabled && !serverBusy
               ? <button className={styles.noPhoto} type="button" aria-label={ORDER_CARD_TEMPLATE_COPY.addPhoto(item.name)}
-                onClick={()=>{setBildwunsch({orderId:card.id,version:card.version,itemId:item.id,aufnahme:true});setActiveTab("positions");}}>
+                onClick={() => openPartPhotos(item.id, "camera")}>
                 <Icon name="camera"/><span>{ORDER_CARD_TEMPLATE_COPY.addPartPhoto}</span></button>
               : <span className={styles.missingPicture}><Icon name="camera"/><span>{ORDER_CARD_TEMPLATE_COPY.noPartPhoto}</span></span>}
           <div><strong>{item.name}</strong><p>{[item.unit ? item.quantity+" "+(normaliseOrderPositionUnit(item.unit) ? orderPositionUnitLabel(normaliseOrderPositionUnit(item.unit)!) : item.unit) : item.quantity+" · Einheit fehlt",item.surface,item.material].filter(Boolean).join(" · ")}</p></div>
@@ -692,13 +704,25 @@ export function OrderCardView({
           terminArt={termin?.dueLabel || ORDER_TERM_COPY.deliveryDate}
           dringend={Boolean(terminKurz || termin?.risk === "red" || termin?.risk === "blocked")}
           photo={selectedPhoto && renderPartPhoto?.(selectedPhoto)}
-          onOpenPhoto={selectedItem?()=>setGalerieTeil(selectedItem.id):undefined} galerie={galerie}
+          onOpenPhoto={selectedItem ? () => openPartPhotos(selectedItem.id,
+            !selectedPhoto && onSavePartPhoto && actions.photo?.enabled ? "camera" : "gallery") : undefined} galerie={galerie}
           readRecord={readRecord} feedback={<>{offlineStand}{feedback}</>} tools={tools}/>
           : <Karte kopf={head} kette={<>{chain}{tabs}</>} haupt={main} rail={rail} fuss={footer} />}
         {!handyWerkstatt && galerie}
         {photosOpen&&photoPanel&&!galerie?<Dialog titel="Fotos & Dokumente" icon="camera" groesse="breit" onSchliessen={()=>setPhotosOpen(false)} vorSchliessen={()=>!document.querySelector('[data-r53-photo-layer] [data-domain-uploading="true"]')}><div data-r53-photo-layer>{photoPanel}</div></Dialog>:null}
       </>
     </Seitenblatt>
+    {kameraPosition && onSavePartPhoto && !serverBusy && <HandyTeilegalerie
+      key={card.id + "/" + kameraPosition.id}
+      nurKamera
+      titel={card.orderNumber + " · Pos. " + kameraPosition.position}
+      bilder={photoList.filter(photo => photo.itemId === kameraPosition.id)}
+      renderBild={renderPartPhoto}
+      leseBeleg={leseFotoBeleg}
+      speichern={(file, versuch) => onSavePartPhoto(kameraPosition.id, file, versuch)}
+      schliessen={() => setKameraTeil(null)}
+      feststand={false}
+    />}
     {handyWerkstatt && korrigiereTeil && korrekturTeilId && korrekturBelege?.length ? (
       <TeilmeldeKorrektur key={korrekturTeilId} meldungen={korrekturBelege} onClose={() => setKorrekturTeilId(null)}
         onSave={korrektur => korrigiereTeil(korrekturTeilId, korrektur)}/>

@@ -30,6 +30,14 @@ export async function uploadDomainAttachment(targetType:'CUSTOMER'|'ORDER',targe
   return uploadContextOriginal(targetType==='ORDER'?{auftragId:targetId}:{kundeId:targetId},file,scope);
 }
 
+/** Reads the receipt for this file in its original context. Merely viewing it never starts recognition. */
+export async function leseOriginalBestaetigung(itemId: string, fileId: string, kontext: {orderId?: string; customerId?: string}) {
+  const result = await getIntakeCaptureAction(itemId, kontext);
+  if (result.code !== "OK") return null;
+  const datei = result.capture.files.find(file => file.id === fileId && file.secured === true);
+  return datei ? {code: "OK" as const, id: datei.id, erkennungsbeleg: datei.erkennungsbeleg} : null;
+}
+
 /** The cards and the workshop use the same original queue and read-back. */
 export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,scope:string|null,versuch?:{itemId:string;id:string}) {
   if(!scope)return {code:'FORBIDDEN' as const,message:INTAKE_FILE_CONTEXT_COPY.contextForbidden};
@@ -40,9 +48,7 @@ export async function uploadContextOriginal(kontext:IntakeFileContext,file:File,
   if(!navigator.onLine)return {...pending,queuedForReconnect:true as const};
   try{
     await syncOriginals(scope,()=>scope,{followUp:true});
-    const source=await getIntakeCaptureAction(itemId,kontext.auftragId?{orderId:kontext.auftragId}:{customerId:kontext.kundeId});
-    return source.code==='OK'&&source.capture.files.some(original=>original.id===id&&original.secured)
-      ?{code:'OK' as const,id}:pending;
+    return await leseOriginalBestaetigung(itemId, id, kontext.auftragId ? {orderId:kontext.auftragId} : {customerId:kontext.kundeId}) ?? pending;
   }catch{return pending;}
 }
 

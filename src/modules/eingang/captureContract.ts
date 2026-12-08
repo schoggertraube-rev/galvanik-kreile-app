@@ -31,6 +31,7 @@ export function isIntakeOriginalTakeover(value:unknown):value is IntakeOriginalT
  return Object.keys(row).sort().join(',')==='deviceId,originalRecord,sha256,sourceId'&&typeof row.originalRecord==='string'&&row.originalRecord.length>0&&row.originalRecord.length<=250000&&typeof row.sourceId==='string'&&row.sourceId.length>0&&row.sourceId.length<=512&&typeof row.deviceId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.deviceId)&&typeof row.sha256==='string'&&/^[0-9a-f]{64}$/.test(row.sha256);
 }
 export type IntakeConcern = import("@/lib/domain/noteConcerns").NoteConcern;
+export type OriginalErkennungsbeleg = { code: string; art: string | null; modelle: string[] };
 export type IntakeCapture = {
  takeovers?:Array<IntakeOriginalTakeover&{actorId:string;actorName:string;deviceCapturedAt:string|null;sourceCommandId:string|null}>;
  actorTrace?:CaseActorTrace;
@@ -42,7 +43,7 @@ export type IntakeCapture = {
   recognition?: { kind: CaptureKind; text: string; source?: "hand" };
   packageContext?: {status:"OK";customers:Array<{customerId:string;customerName:string;lastAt:string;source:"order"|"quote"}>;candidates:Array<{kind:"quote"|"order";id:string;number:string;state:"accepted"|"pending"|"waiting"|"rework";customerId:string;customerName?:string;edition?:number;goodsHere?:boolean;location?:string|null}>;ambiguous:boolean;moreCandidates:boolean}|{status:"UNAVAILABLE";message:string};
   expectedOrders?: Array<{ id: string; number: string; customerId: string; customerName: string | null; title: string | null; since: string | null; reason?:"rework"|"waiting" }>;
-  files: Array<{ id: string; name: string; mime: string; bytes: number; readable: boolean; status: string; secured?: boolean; errorCode?: string | null; captureOrigin?: "warenfoto" | "dokument"; recognizedText?: string | null }>;
+  files: Array<{ id: string; name: string; mime: string; bytes: number; readable: boolean; status: string; secured?: boolean; errorCode?: string | null; erkennungsbeleg?: OriginalErkennungsbeleg; captureOrigin?: "warenfoto" | "dokument"; recognizedText?: string | null }>;
   suggestions?: Array<{ id:string; fileId:string|null; orderId:string|null; field:string; value:unknown; confidence:string; rule:string|null; reason:string|null; source:unknown; status:string; verifiedBy?:string|null; verifiedAt?:string|null }>;
 };
 export type IntakeCaptureResult = { code: "OK"; capture: IntakeCapture }

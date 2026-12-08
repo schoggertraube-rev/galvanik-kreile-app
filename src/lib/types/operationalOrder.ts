@@ -1,5 +1,5 @@
 /** orderId bezeichnet einen bestätigten Eingangsfotobeleg am Auftrag. */
-export type OrderPartPhoto = { receiptId: string; part: string; station: boolean; intakeOrderId?:string };
+export type OrderPartPhoto = { receiptId: string; part: string; station: boolean; intakeOrderId?:string; intakeItemId?:string };
 
 export type OperationalOrderItem = {
   id: string;

@@ -18,6 +18,7 @@ export interface GlasDialogProps {
   beschaeftigt?: boolean;
   onSchliessen: () => boolean | void;
   onGeschlossen?: () => void;
+  zurueckZumFeststandBlatt?: boolean;
   fokus?: RefObject<HTMLElement | null>;
   /** Den ausgelösten Knopf als event.currentTarget übergeben. WebKit fokussiert Touch-Knöpfe nicht automatisch. */
   oeffner: HTMLElement | null;
@@ -100,7 +101,7 @@ export function useBlattZurueck(
 export function GlasDialog({
   offen, titel, beschreibung, ansicht = 'fenster', groesse = 'normal', schliessenText, schliessenSymbol,
   schliessenStil = 'knopf', schliesstGesperrt, beschaeftigt, onSchliessen,
-  onGeschlossen, fokus, oeffner, kopfAktionen, kopfSymbol, kopfVerborgen, nebenKopf, dataSpecId, schliessenSpecId, fuss, children,
+  onGeschlossen, zurueckZumFeststandBlatt = false, fokus, oeffner, kopfAktionen, kopfSymbol, kopfVerborgen, nebenKopf, dataSpecId, schliessenSpecId, fuss, children,
 }: GlasDialogProps) {
   const element = useRef<HTMLDialogElement>(null);
   const startFokus = useRef<HTMLElement | null>(null);
@@ -112,7 +113,7 @@ export function GlasDialog({
   const nurDockSchliessen = ansicht === 'dock' && kopfVerborgen;
   const ganzerKopfVerborgen = kopfVerborgen && !nurDockSchliessen;
 
-  useBlattZurueck(offen && (ansicht === 'blatt' || ansicht === 'dock'), element, schliessen);
+  useBlattZurueck(offen && (ansicht === 'blatt' || ansicht === 'dock'), element, schliessen, zurueckZumFeststandBlatt);
 
   useLayoutEffect(() => {
     aktuell.current = { onGeschlossen, fokus, oeffner };
