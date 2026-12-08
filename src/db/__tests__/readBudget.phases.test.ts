@@ -1,7 +1,7 @@
 // @vitest-environment node
-// Controlled counters test only the E0 diagnostic contract, not app performance.
+// Controlled checks for diagnostics and transaction admission.
 import {afterEach,expect,it,vi} from 'vitest';
-import {logPageReadPhase,withPageReadPhase} from '../readBudget';
+import {logPageReadPhase,PageReadTimeout,withAuthorizationReadBudget,withPageReadBudget,withPageReadPhase,withPageReadQueryLimits} from '../readBudget';
 afterEach(()=>vi.restoreAllMocks());
 it.each(['auth.candidates','auth.tx','auth.bcrypt','auth.last_seen','today.model.read','today.model.compose','today.refresh','rsc.bytes'])('records E0 phase %s exactly once without serializing its result',async phase=>{
  const output=vi.spyOn(console,'info').mockImplementation(()=>{});
@@ -32,4 +32,29 @@ it('marks an unreadable diagnostic object without adding a second business error
  await expect(withPageReadPhase('auth.candidates',()=>{throw failure;})).rejects.toBe(failure);
  expect(logged).not.toHaveBeenCalled();expect(output).toHaveBeenCalledOnce();
  expect(JSON.parse(String(output.mock.calls[0][1]))).toMatchObject({phase:'auth.candidates',counts:{failed:1,error_metadata_failed:1},codes:[],names:[],reasons:[]});
+});
+
+it('removes expired rights reads before they reach the native pool',async()=>{
+ vi.useFakeTimers();
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const connection={unsafe:()=>Promise.resolve([])};
+ const native={begin:vi.fn((read:(transaction:typeof connection)=>Promise<unknown>)=>read(connection))};
+ const client=withPageReadQueryLimits(native,1);
+ const holder=withPageReadBudget(()=>client.begin(()=>held),3000);
+ try{
+  await vi.advanceTimersByTimeAsync(0);
+  const error=expect(withAuthorizationReadBudget(()=>client.begin(async()=>1))).rejects.toBeInstanceOf(PageReadTimeout);
+  await vi.advanceTimersByTimeAsync(1000);
+  await error;
+  expect(native.begin).toHaveBeenCalledTimes(1);
+  release();
+  await holder;
+  await expect(withAuthorizationReadBudget(()=>client.begin(async()=>2))).resolves.toBe(2);
+  expect(native.begin).toHaveBeenCalledTimes(2);
+ }finally{
+  release();
+  await holder.catch(()=>{});
+  vi.useRealTimers();
+ }
 });

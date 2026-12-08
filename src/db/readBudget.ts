@@ -218,10 +218,54 @@ function boundedQuery<T extends QueryLike>(query:T):T{
   return wrapped;
 }
 
+/** Expired reads must leave the waiting line before entering the native pool. */
+function limitTransactionStarts(capacity: number) {
+  let inUse = 0;
+  const waiting = new Set<() => void>();
+  function release() {
+    inUse--;
+    for (const admit of waiting) {
+      if (inUse >= capacity) break;
+      admit();
+    }
+  }
+
+  return (budget: ReadBudget): Promise<() => void> => {
+    if (inUse < capacity) {
+      inUse++;
+      return Promise.resolve(release);
+    }
+    return new Promise((resolve, reject) => {
+      const remove = () => {
+        waiting.delete(admit);
+        budget.cancel.delete(expire);
+        clearTimeout(timer);
+      };
+      const expire = () => {
+        remove();
+        reject(new PageReadTimeout());
+      };
+      const admit = () => {
+        remove();
+        if (budget.aborted.value || Date.now() >= budget.deadline) {
+          reject(new PageReadTimeout());
+          return;
+        }
+        inUse++;
+        resolve(release);
+      };
+      const timer = setTimeout(expire, budget.deadline - Date.now());
+      waiting.add(admit);
+      budget.cancel.add(expire);
+    });
+  };
+}
+
 /** Decorate the existing postgres-js client, including transaction/savepoint
  * clients. A timeout cancels the real queued/active query; it is not just a UI race.
  * No query text, parameter or credential enters this metadata-only scope. */
-export function withPageReadQueryLimits<T extends object>(client:T):T{
+export function withPageReadQueryLimits<T extends object>(client: T, transactionCapacity?: number): T {
+  const acquireSlot = transactionCapacity === undefined ? undefined : limitTransactionStarts(transactionCapacity);
   return new Proxy(client,{
     apply(target,thisArg,args){
       const result=Reflect.apply(target as (...args:unknown[])=>unknown,thisArg,args);
@@ -234,12 +278,17 @@ export function withPageReadQueryLimits<T extends object>(client:T):T{
         const callbackIndex=args.findLastIndex(arg=>typeof arg==='function');
         if(callbackIndex<0)return Reflect.apply(value,target,args);
         const callback=args[callbackIndex] as (sql:object)=>unknown;
-        const run=()=>{
+        const run=async()=>{
         const acquiringAt=Date.now();
         const budget=budgets.getStore();
         const acquiringPhase=queryPhases.getStore();
         if(!budget)return Reflect.apply(value,target,args);
-        if(budget.aborted.value||Date.now()>=budget.deadline)return Promise.reject(new PageReadTimeout());
+        if(budget.aborted.value||Date.now()>=budget.deadline)throw new PageReadTimeout();
+        const release = key === 'begin' && acquireSlot ? await acquireSlot(budget) : undefined;
+        if(budget.aborted.value||Date.now()>=budget.deadline){
+          release?.();
+          throw new PageReadTimeout();
+        }
         return new Promise((resolve,reject)=>{
           // Bound pool acquisition, but once acquired let the native driver
           // finish cancellation/rollback before releasing this transaction.
@@ -285,7 +334,18 @@ export function withPageReadQueryLimits<T extends object>(client:T):T{
             const timeoutSetAt=key==='begin'?Date.now():budget.timeoutSetAt;
             return budgets.run({...budget,prepareStatement,timeoutSetAt},()=>callback(withPageReadQueryLimits(sql)));
           };
-          Promise.resolve(Reflect.apply(value,target,args)).then(result=>{clearTimeout(timer);resolve(result);},error=>{clearTimeout(timer);reject(error&&typeof error==='object'&&'code'in error&&error.code==='57014'?new PageReadTimeout():error);});
+          // A timed-out caller may still have a native transaction in cleanup.
+          const finish = () => {
+            clearTimeout(timer);
+            release?.();
+          };
+          Promise.resolve().then(() => Reflect.apply(value,target,args)).then(result => {
+            finish();
+            resolve(result);
+          }, error => {
+            finish();
+            reject(error && typeof error === 'object' && 'code' in error && error.code === '57014' ? new PageReadTimeout() : error);
+          });
         });
         };
         const ready=budgets.getStore()?.sourcesReady;

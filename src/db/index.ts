@@ -49,9 +49,10 @@ function authorizationDatabase():typeof primaryDb{
  if(authorizationDb)return authorizationDb;
  // Same configured database/provider, a maximum of two read connections.
  // No role, grant, credential, table or writer is introduced.
- const native=globalForDb.authorizationReadConn??postgres(connectionString,{prepare:false,max:DEFAULT_PAGE_READ_SETTINGS.authorizationPoolSize,connect_timeout:Math.ceil(AUTHORIZATION_READ_TIMEOUT_MS/1000),idle_timeout:DEFAULT_PAGE_READ_SETTINGS.authorizationIdleTimeoutSeconds,debug:observeNativePageReadQuery});
+ const capacity = DEFAULT_PAGE_READ_SETTINGS.authorizationPoolSize;
+ const native=globalForDb.authorizationReadConn??postgres(connectionString,{prepare:false,max:capacity,connect_timeout:Math.ceil(AUTHORIZATION_READ_TIMEOUT_MS/1000),idle_timeout:DEFAULT_PAGE_READ_SETTINGS.authorizationIdleTimeoutSeconds,debug:observeNativePageReadQuery});
  if(process.env.NODE_ENV!=='production')globalForDb.authorizationReadConn=native;
- authorizationDb=drizzle(readOnlyQueries(withPageReadQueryLimits(native)),{schema});
+ authorizationDb=drizzle(readOnlyQueries(withPageReadQueryLimits(native, capacity)),{schema});
  return authorizationDb;
 }
 export const db:typeof primaryDb=new Proxy(primaryDb,{get(target,key){
