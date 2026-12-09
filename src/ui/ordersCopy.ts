@@ -12,6 +12,11 @@ export const ORDER_TEMPLATE_COPY={
  emptySuggestion:'Keine weiteren Planungsvorschläge aus dem aktuellen Auftragsstand.',
 } as const;
 export const ORDER_CARD_TEMPLATE_COPY={
+  handyMenue: {
+    unterlagen: "Unterlagen", auftragsdokumente: "Auftragsdokumente", kunde: "Kunde", auftrag: "Auftrag",
+    ansehen: (nummer: string, fassung?: number) => "KV ansehen · " + nummer + (fassung ? " · Angenommene Fassung " + fassung : ""),
+    abschliessen: "Auftrag abschließen",
+  },
  handy: {
    karte: "Auftragskarte", positionen: "Positionen", uebernehmen: "Übernehmen", fotoHinzufuegen: "+ Foto",
    positionsnummer: (nummer: number, anzahl: number) => `Position ${nummer} von ${anzahl}`,

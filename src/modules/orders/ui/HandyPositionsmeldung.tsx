@@ -5,6 +5,7 @@ import { normaliseOrderPositionUnit, orderPositionUnitLabel } from "@/lib/orderP
 import { ORDER_CARD_TEMPLATE_COPY as COPY } from "@/ui/ordersCopy";
 import { FeststandBlatt, FeststandHandy, HandyBlattgriff, HandySymbol, HandyZurueck } from "@/ui/kr/design-final/FeststandHandy";
 import type { OrderItemTeilmeldung } from "@/lib/orderPositionContract";
+import styles from "./orders.module.css";
 import { Verlauf } from "@/ui/kr";
 import type { OrderCardItem, OrderCardModel } from "../server/types";
 import type { OrderRecordModel, OrderRecordRead } from "./OrderTemplateTools";
@@ -103,7 +104,7 @@ export function HandyPositionsmeldung({ card, item, onSelect, onClose, onFinish,
     {galerie}
     <HandyBlattgriff schliessen={onClose}/><header className="nav"><HandyZurueck onClick={onClose}/><div className="navcopy"><h1>{card.orderNumber}</h1><span className="meta">{COPY.handy.auftragsstatus}</span></div></header>
       <div className="body cardbody" data-order-id={card.id} data-item-id={item?.id}>
-        {item && <><div className="identity"><button className="photosmall" type="button" aria-label={photo?COPY.showImage(item.name):COPY.noPartPhoto} onClick={onOpenPhoto} disabled={!onOpenPhoto}>
+        {item && <><div className="identity"><button className={"photosmall " + styles.handyFotoflaeche} data-mit-foto={Boolean(photo)} type="button" aria-label={photo?COPY.showImage(item.name):onOpenPhoto?COPY.handy.fotoHinzufuegen:COPY.noPartPhoto} onClick={onOpenPhoto} disabled={!onOpenPhoto}>
           {photo?<>{photo}<small><HandySymbol name="Maximize2"/></small></>:<><HandySymbol name="Camera"/><small>{onOpenPhoto?COPY.handy.fotoHinzufuegen:COPY.noPartPhoto}</small></>}</button>
           <div><div className="partname" role="heading" aria-level={2}>{item.name}</div><p className="subline">{card.customerName} · {zahl.format(item.quantity)} {stueck}</p>
           {card.items.length>1&&<button className="position" type="button" aria-label={COPY.handy.position} onClick={()=>setBereich("positionen")}>{COPY.handy.positionsnummer(item.position,card.items.length)} <HandySymbol name="ChevronDown"/></button>}</div></div>

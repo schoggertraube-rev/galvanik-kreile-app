@@ -9,10 +9,12 @@ import { GlasDialog } from "@/ui/kr/design-final";
 import { ORDER_CARD_TEMPLATE_COPY as COPY, ORDER_CONTENT_COPY } from "@/ui/ordersCopy";
 import { WORK_TIME_COPY } from "@/ui/werkstattCopy";
 import styles from "./OrderTemplateTools.module.css";
+import auftragsstile from "./orders.module.css";
 
 export type OrderTemplateToolsModel = {
   identity: { customerName: string; orderNumber: string; title: string };
   imageCount: number;
+  azZustand?: "orange" | "gruen";
   workTime: null | {
     todayMinutes: number;
     totalMinutes: number;
@@ -31,7 +33,7 @@ export type OrderTemplateToolsModel = {
     items: Array<{id:string;name:string;lines:Array<{lineId:string;receiptId?:string;catalogPositionId:string;minutes:number;lineVersion:number;amountCents:number|null}>}>;
     catalog: Array<{id:string;name:string;standardMinutes:number}>;
   };
-  quote: null | { id: string; number: string; totalNetCents: number };
+  quote: null | { id: string; number: string; edition?: number; totalNetCents: number };
 };
 
 export type OrderRecordModel = {
@@ -263,7 +265,7 @@ export function OrderTemplateTools({
     }}>
     <button type="button" data-werkzeug="melden" aria-pressed={open === null} disabled={workBusy || extraBusy} onClick={() => { setOpen(null); handy.melden(); }}><HandySymbol name="CheckCheck"/>{COPY.handy.melden}</button>
     <button type="button" data-werkzeug="mehrarbeit" aria-pressed={open === "extra-work"} disabled={workBusy || extraBusy} onClick={open === "extra-work" ? undefined : openExtraWork}><HandySymbol name="Timer"/>{COPY.extraWork}</button>
-    <button type="button" data-werkzeug="az" aria-pressed={open === "work-time"} disabled={workBusy || extraBusy} onClick={open === "work-time" ? undefined : openWorkTime}><HandySymbol name="Clock3"/>{COPY.handy.az}</button>
+    <button type="button" data-werkzeug="az" className={auftragsstile.handyAz} data-az-zustand={model?.azZustand} aria-pressed={open === "work-time"} disabled={workBusy || extraBusy} onClick={open === "work-time" ? undefined : openWorkTime}><HandySymbol name="Clock3"/>{COPY.handy.az}</button>
   </nav><button className="iconbutton" type="button" aria-label={COPY.moreTitle} disabled={workBusy || extraBusy} onClick={() => { setOpen(null); handy.mehr(); }}><HandySymbol name="Ellipsis"/></button>
   </div>;
   const aktivitaetsGeste=useRef<{id:string;x:number;start:number;verschoben:boolean}|null>(null);

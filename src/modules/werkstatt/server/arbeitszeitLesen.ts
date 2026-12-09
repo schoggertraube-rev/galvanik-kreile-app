@@ -124,3 +124,33 @@ export async function leseArbeitszeitZumAuftrag(
     ...(fehlendeKostensaetze.length ? { fehlendeKostensaetze } : {}),
   };
 }
+
+export type AzErinnerung = { zustand: "orange" | "gruen"; bis: string | null; letzteEigene: string | null };
+
+export async function azErinnerungZumAuftrag(
+  auth: AuthorizationSnapshot, auftragIds: readonly string[],
+): Promise<Map<string, AzErinnerung>> {
+  if (!darfArbeitszeitLesen(auth) || !auftragIds.length) return new Map();
+  const ids = [...new Set(auftragIds)];
+  const rows = await withPrivilegedTenantTransaction(auth, tx => tx.execute<{
+    auftragId: string; letzte: Date | string; gruen: boolean;
+  }>(sql`
+    SELECT auftrag_id AS "auftragId", max(start_zeit) AS letzte,
+      max(start_zeit) >= statement_timestamp() - interval '24 hours' AS gruen
+    FROM public.arbeitszeit_buchung
+    WHERE tenant_id = ${auth.tenantId} AND employee_id = ${auth.userId}::uuid
+      AND auftrag_id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})
+      AND start_zeit <= statement_timestamp()
+    GROUP BY auftrag_id
+  `));
+  const nachAuftrag = new Map(rows.map(row => [row.auftragId, row]));
+  return new Map(ids.map(id => {
+    const row = nachAuftrag.get(id);
+    const letzte = row ? new Date(row.letzte) : null;
+    return [id, {
+      zustand: row?.gruen ? "gruen" : "orange",
+      letzteEigene: letzte?.toISOString() ?? null,
+      bis: letzte && row?.gruen ? new Date(letzte.getTime() + 86_400_000).toISOString() : null,
+    }];
+  }));
+}

@@ -1869,6 +1869,7 @@ export function OrderCardAppAdapter({
     return {
       identity:{customerName:snapshot.card.customerName,orderNumber:snapshot.card.orderNumber,title:snapshot.card.title},
       imageCount:state.kind==='data'?new Set(state.card.partPhotos?.map(photo=>photo.receiptId)).size:0,
+      azZustand: snapshot.workshop?.azErinnerung?.zustand,
       workTime:snapshot.workshop?.arbeitszeit&&snapshot.workshop.zeitwahl?{
         todayMinutes:snapshot.workshop.arbeitszeit.auftrag.heuteMinuten,totalMinutes:snapshot.workshop.arbeitszeit.auftrag.gesamtMinuten,plannedMinutes,
         stepMinutes:snapshot.workshop.zeitwahl.rasterMinuten,quickMinutes:snapshot.workshop.zeitwahl.schnellwahlMinuten,
@@ -1881,7 +1882,7 @@ export function OrderCardAppAdapter({
         items:snapshot.card.items.map(item=>({id:item.id,name:item.name,lines:item.extraWork.map(line=>({lineId:line.lineId,receiptId:snapshot.extraWorkReceipts?.find(receipt=>receipt.id===line.lineId&&receipt.version===line.lineVersion)?.receiptId,catalogPositionId:line.catalogPositionId,minutes:line.minutes,lineVersion:line.lineVersion,amountCents:line.amountCents}))})),
         catalog:snapshot.master?.catalog.filter(position=>position.active).map(position=>({id:position.id,name:position.name,standardMinutes:position.standardMinutes}))??[],
       },
-      quote:quote?{id:quote.quoteId,number:quote.quoteNumber,totalNetCents:quote.totalNetCents}:null,
+      quote:quote?{id:quote.quoteId,number:quote.quoteNumber,edition:quote.edition,totalNetCents:quote.totalNetCents}:null,
     };
   })():null;
   return <>

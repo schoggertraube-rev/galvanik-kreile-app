@@ -539,10 +539,10 @@ export function OrderCardView({
   );
   const administration = <>
     <KartenBlock label="Notizen" rechts={<Button art="leise" icon={card.note ? "edit" : "plus"} text="Notiz" aria-busy={commandBusy} disabled={!contentEnabled} onClick={() => contentEnabled ? setNoteOpen(true) : unavailable(actions.content?.reason)} />}><Notiz text={card.note ?? "Keine Auftragsnotiz hinterlegt."} bezug={<Chip text="Auftrag" ton="info" />} autor={card.assignedTo ?? "Nicht zugewiesen"} /></KartenBlock>
-    <KartenBlock label="Fotos & Dokumente">
+    {!handyWerkstatt && <KartenBlock label="Fotos & Dokumente">
       {card.evidence.length ? <div className="kr-docs">{card.evidence.map((entry) => <span className="kr-doc" key={entry.key}>{evidenceLabel(entry)}</span>)}</div> : serverBusy ? null : <Zustand art="leer" text="Noch keine Dokumente oder Fotos vorhanden." />}
       {!photosOpen?photoPanel:null}{documentsPanel}
-    </KartenBlock>
+    </KartenBlock>}
     {actions.agreement?.visible ? <KartenBlock label="Zahlungsabsprache">
       {card.agreement ? <div data-spec-id="auftrag.absprache-zeile" className="kr-stapel">
         <strong>Zahlungsabsprache · {card.agreement.label} · {card.agreement.orderId === card.id ? "gilt für diesen Auftrag" : "gilt für ganzen Kunden"}</strong>
@@ -764,15 +764,44 @@ export function OrderCardView({
     {noteOpen && !serverBusy ? <Dialog titel="Auftragsnotiz bearbeiten" icon="edit" groesse="schmal" onSchliessen={() => setNoteOpen(false)}><form className="kr-stapel" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const value = String(form.get("note") ?? "").trim(); void actions.onSaveContent?.({ note: value || null, items: contentItems }); setNoteOpen(false); }}><Feld label="Notiz"><Textfeld name="note" defaultValue={card.note ?? ""} maxLength={2000} /></Feld><Button art="primaer" icon="check" text="Notiz speichern" type="submit" /></form></Dialog> : null}
     {activeItemEditor && !serverBusy ? <OrderItemDialog card={card} itemId={activeItemEditor} onClose={closeItemEditor} onSave={(items) => { void actions.onSaveContent?.({ note: card.note, items }); closeItemEditor(); }} /> : null}
     {moreOpen && !wide ? <Dialog titel={ORDER_CARD_TEMPLATE_COPY.moreTitle} icon="more" groesse="schmal" onSchliessen={() => setMoreOpen(false)}><div className="kr-stapel">
-      {handyWerkstatt && <Button text={ORDER_CARD_TEMPLATE_COPY.customer} onClick={() => { setMoreOpen(false); onOpenCustomer(card.customerId); }}/>}
-      {handyWerkstatt && templateTools?.quote && <Button text={ORDER_CARD_TEMPLATE_COPY.quote} onClick={() => {
-        setMoreOpen(false);
-        window.dispatchEvent(new CustomEvent("kreile:oeffne", { cancelable: true, detail: { ziel: "kv", arg: templateTools.quote!.id } }));
-      }}/>}
-      {(handyWerkstatt ? quickActions.filter(aktion => aktion.key !== "more") : weitereAktionen).map(aktion => <Button key={aktion.key} icon={aktion.icon} text={aktion.text}
-        data-spec-id={aktion.dataSpecId} disabled={aktion.busy} aria-busy={aktion.busy}
-        onClick={() => { setMoreOpen(false); aktion.onClick(); }} />)}
-      {supplementaryActions}{handyWerkstatt && <>{verwaltung}{administration}</>}</div></Dialog> : null}
+      {handyWerkstatt ? <div className={styles.handyMehr}>
+        <section>
+          <h3>{ORDER_CARD_TEMPLATE_COPY.handyMenue.unterlagen}</h3>
+          {templateTools?.quote && <Button art="primaer" text={ORDER_CARD_TEMPLATE_COPY.handyMenue.ansehen(templateTools.quote.number, templateTools.quote.edition)}
+            onClick={() => {
+              setMoreOpen(false);
+              window.dispatchEvent(new CustomEvent("kreile:oeffne", { cancelable: true, detail: { ziel: "kv", arg: templateTools.quote!.id } }));
+            }} />}
+          <details>
+            <summary>{ORDER_CARD_TEMPLATE_COPY.handyMenue.auftragsdokumente}</summary>
+            {card.evidence.length > 0 && <div className="kr-docs">{card.evidence.map(entry => <span className="kr-doc" key={entry.key}>{evidenceLabel(entry)}</span>)}</div>}
+            {photoPanel}{documentsPanel}
+          </details>
+        </section>
+        <section>
+          <h3>{ORDER_CARD_TEMPLATE_COPY.handyMenue.kunde}</h3>
+          <Button text={ORDER_CARD_TEMPLATE_COPY.customer} onClick={() => { setMoreOpen(false); onOpenCustomer(card.customerId); }}/>
+          {actions.contact?.enabled && actions.onCallCustomer && <Button text="Anrufen" onClick={actions.onCallCustomer}/>}
+        </section>
+        <section>
+          <h3>{ORDER_CARD_TEMPLATE_COPY.handyMenue.auftrag}</h3>
+          {quickActions.filter(action => !["more", "photo", "call", "invoice-pdf"].includes(action.key)
+            && (action.key !== "status-mail" || Boolean(actions.onOpenStatusMail))).map(action => <Button key={action.key}
+              icon={action.icon} text={action.key === "freeze" ? ORDER_CARD_TEMPLATE_COPY.handyMenue.abschliessen : action.text}
+              disabled={action.busy} aria-busy={action.busy} onClick={() => { setMoreOpen(false); action.onClick(); }}/>)}
+          {actions.onPrintDeliveryNote && <Button text={DELIVERY_NOTE_PRINT_LABEL} onClick={() => { setMoreOpen(false); void actions.onPrintDeliveryNote?.(); }}/>}
+          {actions.label.visible && actions.label.enabled && <Button text="Laufzettel drucken" onClick={() => { setMoreOpen(false); void actions.onPrintLabel(); }}/>}
+          {actions.onDuplicate && <Button text="Duplizieren" onClick={() => { setMoreOpen(false); void actions.onDuplicate?.(); }}/>}
+          {actions.onRecordComplaint && <Button text="Reklamation" onClick={() => { setMoreOpen(false); actions.onRecordComplaint?.(); }}/>}
+          {verwaltung}
+        </section>
+        {administration}
+      </div> : <>
+        {weitereAktionen.map(action => <Button key={action.key} icon={action.icon} text={action.text}
+          data-spec-id={action.dataSpecId} disabled={action.busy} aria-busy={action.busy}
+          onClick={() => { setMoreOpen(false); action.onClick(); }}/>)}
+        {supplementaryActions}
+      </>}</div></Dialog> : null}
   </>;
 }
 

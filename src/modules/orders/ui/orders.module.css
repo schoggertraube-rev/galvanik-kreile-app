@@ -841,3 +841,30 @@
   .finishItem { gap:7px; }
 }
 @media(pointer:coarse){.positionOutcomes button,.scrapForm button {min-height:44px;min-width:44px;}}
+
+body :global(:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody) .handyFotoflaeche.handyFotoflaeche {
+  height: auto;
+  aspect-ratio: 358 / 245;
+}
+body :global(:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .cardbody) .handyFotoflaeche[data-mit-foto="false"] {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  background: var(--glass, #e3ede8);
+}
+.handyFotoflaeche[data-mit-foto="false"] small {
+  position: static;
+  background: transparent;
+  color: #234439;
+}
+.handyMehr, .handyMehr section { display: grid; gap: 8px; }
+.handyMehr h3 { margin: 8px 0 0; }
+:global(:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen) .handyAz[data-az-zustand="orange"] {
+  background: linear-gradient(155deg, #ffdeb1, #efb76a);
+  color: #4c2906;
+}
+:global(:is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen) .handyAz[data-az-zustand="gruen"] {
+  background: linear-gradient(155deg, #d5f4df, #82c6a5);
+  color: #143d2a;
+}

@@ -826,19 +826,20 @@ export async function getOrderWorkshopToolsAction(input: { orderId: string; item
     return { code: "VALIDATION_ERROR" as const, message: "Auftrag oder Positionen sind ungültig." };
   }
   try {
-    const [{ leseArbeitszeitZumAuftrag }, { readWerkstattMehrarbeitInTransaction, readWerkstattZeitstationInTransaction }, { withPrivilegedTenantTransaction }] = await Promise.all([
+    const [{ azErinnerungZumAuftrag, leseArbeitszeitZumAuftrag }, { readWerkstattMehrarbeitInTransaction, readWerkstattZeitstationInTransaction }, { withPrivilegedTenantTransaction }] = await Promise.all([
       import("@/modules/werkstatt/server-public"),
       import("@/modules/fundament/server-public"),
       import("@/lib/server/privilegedDb"),
     ]);
-    const [arbeitszeit, werkstatt] = await Promise.all([
+    const [arbeitszeit, az, werkstatt] = await Promise.all([
       leseArbeitszeitZumAuftrag(authorization.data, input.orderId, input.itemIds),
+      azErinnerungZumAuftrag(authorization.data, [input.orderId]),
       withPrivilegedTenantTransaction(authorization.data, async tx => ({
         grenzen: await readWerkstattMehrarbeitInTransaction(tx, authorization.data.tenantId),
         zeitwahl: await readWerkstattZeitstationInTransaction(tx, authorization.data.tenantId, input.station),
       })),
     ]);
-    return { code: "OK" as const, data: { arbeitszeit, ...werkstatt } };
+    return { code: "OK" as const, data: { arbeitszeit, azErinnerung: az.get(input.orderId) ?? null, ...werkstatt } };
   } catch {
     return { code: "UNAVAILABLE" as const, message: "Werkstattdaten sind derzeit nicht verfügbar." };
   }
