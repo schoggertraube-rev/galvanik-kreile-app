@@ -1,6 +1,4 @@
 import { getCustomersDb } from "@/lib/server/customersListRead";
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 export async function GET() {
   const result = await getCustomersDb();
   const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };

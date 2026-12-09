@@ -209,7 +209,7 @@ it('supplier operational visibility uses the same customer boundary in list, sea
  expect(await withSession(operational,()=>searchCustomersDb(name))).toMatchObject({ok:true,data:expect.arrayContaining([expect.objectContaining({id:customerId,type:'lieferant'})])});
  expect(await withSession(operational,()=>getCustomerByIdDb(customerId))).toMatchObject({ok:true,data:{id:customerId,type:'lieferant'}});
  expect(await withSession(operational,()=>getCustomerSummaryAction({customerId}))).toMatchObject({code:'OK'});
- const {GET}=await import('@/app/api/lesen/kunden/route');
+ const {GET}=await import('@/app/api/lesen/kunden/handler');
  const response=await withSession(operational,GET);
  expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({ok:true,data:expect.arrayContaining([expect.objectContaining({id:customerId})])});

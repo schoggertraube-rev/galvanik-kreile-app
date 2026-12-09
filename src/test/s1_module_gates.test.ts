@@ -99,7 +99,7 @@ describe('S38b-0 Takt-Fassaden', () => {
   });
 
   it('weist require der Takt-Fassade in der Route ab', () => {
-    expect(allowedServerFacadeConsumer('src/app/api/takt/route.ts',
+    expect(allowedServerFacadeConsumer('src/app/api/takt/handler.ts',
       'const facade = require("@/modules' + '/takt/server-public");')).toBe(false);
   });
 
@@ -115,10 +115,10 @@ describe('S38b-0 Takt-Fassaden', () => {
   });
 
   it('erlaubt der Takt-Route nur die Takt-Fassade', () => {
-    expect(allowedServerFacadeConsumer('src/app/api/takt/route.ts',
+    expect(allowedServerFacadeConsumer('src/app/api/takt/handler.ts',
       `${IMP} { fuehreTaktAus } from "@/modules/takt/server-public";`))
       .toBe(true);
-    expect(allowedServerFacadeConsumer('src/app/api/takt/route.ts',
+    expect(allowedServerFacadeConsumer('src/app/api/takt/handler.ts',
       `${IMP} { readLog } from "@/modules/logging/server-public";`))
       .toBe(false);
   });
@@ -199,7 +199,7 @@ describe("S1 Naht 1 — Manifest je Modul + Ablage", () => {
       'src/modules/takt/server/runner.ts': 'export const fuehreTaktAus = async () => true;\n',
     };
     const valid = repo({...taktModule,
-      'src/app/api/takt/route.ts': `${IMP} {fuehreTaktAus} from "${taktFacade}";\nexport const GET = fuehreTaktAus;\n`,
+      'src/app/api/takt/handler.ts': `${IMP} {fuehreTaktAus} from "${taktFacade}";\nexport const GET = fuehreTaktAus;\n`,
     });
     expect(findingsOf(valid).filter(value=>value.includes("Fach 'takt' hat ein Modul"))).toEqual([]);
     const otherFile = repo({...taktModule,
@@ -207,9 +207,9 @@ describe("S1 Naht 1 — Manifest je Modul + Ablage", () => {
     });
     expect(findingsOf(otherFile)).toContainEqual(expect.stringContaining("[naht1] src/app/api/takt/hilfe.ts: Fach 'takt' hat ein Modul"));
     const otherFacade = repo({...taktModule,
-      'src/app/api/takt/route.ts': `${IMP} {taktJobs} from "${loggingFacade}";\nexport const GET = taktJobs;\n`,
+      'src/app/api/takt/handler.ts': `${IMP} {taktJobs} from "${loggingFacade}";\nexport const GET = taktJobs;\n`,
     });
-    expect(findingsOf(otherFacade)).toContainEqual(expect.stringContaining("[naht1] src/app/api/takt/route.ts: Fach 'takt' hat ein Modul"));
+    expect(findingsOf(otherFacade)).toContainEqual(expect.stringContaining("[naht1] src/app/api/takt/handler.ts: Fach 'takt' hat ein Modul"));
   });
   it("bindet den Authority-Vertrag fail-closed in ein echtes Repository", () => {
     const root = repo({ "package.json": "{}\n" });

@@ -514,7 +514,7 @@ const apEinInventoryPaths = [
   "scripts/quality/f0-verify-http-tests.mjs",
   "src/app/actions/catalog.actions.ts",
   "src/app/actions/search.actions.ts",
-  "src/app/api/device-file-changes/route.ts",
+  "src/app/api/device-file-changes/handler.ts",
   "src/app/orders/OrderCardAppAdapter.tsx",
   "src/app/rein/page.tsx",
   "src/app/settings/SettingsAdminClient.tsx",

@@ -355,7 +355,7 @@ describe("AP-EIN F05: real Actions, local Storage, DB and fresh read",()=>{
   expect(events.map(row=>row.art)).toEqual(["angelegt","einsatz","erkannt","original_gespeichert"]);
   expect(await sql`SELECT nachher->>'action' AS action FROM public.intake_event WHERE tenant_id=${KREILE_TENANT_SLUG} AND item_id=${input.itemId}::uuid AND art='einsatz'`).toEqual([{action:'erkennung_gestartet'}]);
   // Decision 17: the authenticated transport exposes IDs/timestamps only; contents use the same read port.
-  const { GET } = await import("@/app/api/device-file-changes/route");
+  const { GET } = await import("@/app/api/device-file-changes/handler");
   const query = new URLSearchParams({ since: new Date(Date.now()-60_000).toISOString() });
   const response = await withSession(fixture,()=>GET(new Request("http://replay.local/api/device-file-changes?"+query)));
   expect(response.status).toBe(200);

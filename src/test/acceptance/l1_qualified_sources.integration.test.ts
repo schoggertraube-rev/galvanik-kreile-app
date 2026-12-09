@@ -6,7 +6,7 @@ import {customerFixture,intakeOrderFixture,readyInvoiceOrder} from '../../../e2e
 import {createFixture,full,sql,withSession} from '../../../e2e/ablauf/replayHarness';
 import {withRestoredTestSource} from '../fixtures/restoredTestSource';
 import {getComplaints} from '@/app/actions/complaints.actions';
-import {GET as getOrdersBaseList} from '@/app/api/lesen/auftraege/route';
+import {GET as getOrdersBaseList} from '@/app/api/lesen/auftraege/handler';
 import type {OrdersListRead} from '@/lib/server/ordersListRead';
 import {changeOrderContentAction,getLiveOrderCardAction,getOrdersDb,getTodayOrderReadAction} from '@/app/actions/orders.actions';
 import {getQuoteFollowupsForTodayAction} from '@/app/actions/quotes.actions';

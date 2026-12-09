@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
-import {POST} from '../route';
+import {POST} from '../handler';
 
 const replay=vi.hoisted(()=>vi.fn());
 vi.mock('@/app/actions/offlineWorkshop.actions',()=>({replayOfflineWorkshopAction:replay}));

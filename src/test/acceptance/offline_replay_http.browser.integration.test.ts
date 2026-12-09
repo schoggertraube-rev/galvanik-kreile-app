@@ -15,8 +15,8 @@ import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixtu
 import {getLiveOrderCardAction,transitionWareneingangToGalvanikAction} from '@/app/actions/orders.actions';
 import {COOKIE_NAME,signAppSession,getSecretKey} from '@/lib/server/appSession';
 import {offlinePartition} from '@/lib/server/offlinePartition';
-import {POST} from '@/app/api/offline/replay/route';
-import {GET as heartbeat} from '@/app/api/offline/heartbeat/route';
+import {POST} from '@/app/api/offline/replay/handler';
+import {GET as heartbeat} from '@/app/api/offline/heartbeat/handler';
 it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('U291 actual HTTP receipt survives lost response, foreign login and fresh native retry',async()=>{
  const customerId=await customerFixture('TEST HTTP queue'),created=await intakeOrderFixture('TEST HTTP queue',customerId),orderId=created.receipt.orderId;
  const before=await withSession(full,()=>getLiveOrderCardAction({orderId}));if(before.code!=='OK')throw Error('TEST_CARD_SOURCE');

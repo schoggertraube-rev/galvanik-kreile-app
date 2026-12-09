@@ -6,8 +6,8 @@ const zugriff = vi.hoisted(() => vi.fn());
 const handzugriff = vi.hoisted(() => vi.fn());
 const lauf = vi.hoisted(() => vi.fn());
 vi.mock('../server-public', () => ({pruefeTaktZugriff: zugriff, pruefeTaktHandzugriff: handzugriff, fuehreTaktAus: lauf}));
-import {GET} from '@/app/api/takt/route';
-import {GET as handGET} from '@/app/api/heute/neuaufbau/route';
+import {GET} from '@/app/api/takt/handler';
+import {GET as handGET} from '@/app/api/heute/neuaufbau/handler';
 import {TAKT_BUDGET_MS} from '../public';
 
 beforeEach(() => { zugriff.mockReset(); handzugriff.mockReset(); lauf.mockReset(); });

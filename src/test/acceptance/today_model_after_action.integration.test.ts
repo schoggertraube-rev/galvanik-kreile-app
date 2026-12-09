@@ -9,7 +9,7 @@ import {readyInvoiceOrder} from '../../../e2e/ablauf/orderFixture';
 import {rebuildTodayModel} from '@/lib/server/todayProjection';
 import {berlinCalendarDay,berlinUhrzeit} from '@/lib/domain/workingDays';
 import {fuehreTaktAus} from '@/modules/takt/server-public';
-import {GET as heuteModell} from '@/app/api/heute/modell/route';
+import {GET as heuteModell} from '@/app/api/heute/modell/handler';
 import {changeOrderPromisedDueDateAction,readOfficeHomeModelAction} from '@/app/actions/orders.actions';
 import {observeAction} from '@/modules/logging/server-public';
 import {readLoggingSettings} from '@/modules/fundament/server-public';

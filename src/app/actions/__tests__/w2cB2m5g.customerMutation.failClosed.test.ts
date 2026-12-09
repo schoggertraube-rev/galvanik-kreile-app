@@ -24,7 +24,7 @@ vi.mock("@/lib/validation/customerSchema", () => ({ customerSchema: { safeParse 
 vi.mock("@paralleldrive/cuid2", () => ({ createId }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn(), revalidatePath }));
 
-const { GET } = await import("@/app/api/lesen/kunden/route");
+const { GET } = await import("@/app/api/lesen/kunden/handler");
 await import("@/app/actions/customers.actions");
 
 const createDenial = {

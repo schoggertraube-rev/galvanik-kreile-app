@@ -1,4 +1,4 @@
-import {GET} from '@/app/api/heute/modell/route';
+import {GET} from '@/app/api/heute/modell/handler';
 import {readTodayDeviceResponse} from '@/lib/offline/refreshDeviceToday';
 
 export async function todayDevicePort() {

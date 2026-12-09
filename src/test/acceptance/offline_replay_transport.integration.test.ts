@@ -10,7 +10,7 @@ import {createFixture,full,nativeFetch,sql,withRequest,withSession} from '../../
 import {customerFixture,intakeOrderFixture} from '../../../e2e/ablauf/orderFixture';
 import {getLiveOrderCardAction,transitionWareneingangToGalvanikAction} from '@/app/actions/orders.actions';
 import {offlinePartition} from '@/lib/server/offlinePartition';
-import {POST} from '@/app/api/offline/replay/route';
+import {POST} from '@/app/api/offline/replay/handler';
 import {isPendingWorkshopAcknowledgement,type PendingWorkshopOriginal} from '@/lib/offline/pendingStore';
 const origin='http://127.0.0.1:3201';
 it('U291 keeps the existing actor and one effect through same-origin JSON transport',async()=>{

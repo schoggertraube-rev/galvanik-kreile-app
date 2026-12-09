@@ -13,7 +13,7 @@ import { full, nativeFetch, sql, withRequest } from "../../../e2e/ablauf/replayH
 import { customerFixture } from "../../../e2e/ablauf/orderFixture";
 import { COOKIE_NAME, getSecretKey, signAppSession } from "@/lib/server/appSession";
 import { offlinePartition } from "@/lib/server/offlinePartition";
-import { POST } from "@/app/api/offline/replay/route";
+import { POST } from "@/app/api/offline/replay/handler";
 
 it("L-M2 withdraws one queued mail and sends the other when its tab closes", async () => {
   const customerId = await customerFixture("TEST L-M2 Tab");

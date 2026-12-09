@@ -1,6 +1,4 @@
 import { getOrdersBaseDb } from '@/lib/server/ordersListRead';
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
   if (new URL(request.url).searchParams.get('stufe') !== 'basis') {

@@ -15,7 +15,7 @@ import {readyInvoiceOrder,manualTrackingFixture} from '../../../e2e/ablauf/order
 import {getManualShippingAction} from '@/app/actions/orders.actions';
 import {COOKIE_NAME,signAppSession,getSecretKey} from '@/lib/server/appSession';
 import {offlinePartition} from '@/lib/server/offlinePartition';
-import {POST} from '@/app/api/offline/replay/route';
+import {POST} from '@/app/api/offline/replay/handler';
 it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('S10 actual shipment original survives response loss, foreign login and reload until its own group proof is acknowledged',async()=>{
  const order=await readyInvoiceOrder('TEST S10 native queue','shipping');await manualTrackingFixture(order.orderId);
  const read=await withSession(full,()=>getManualShippingAction({orderId:order.orderId}));if(read.code!=='OK')throw Error('TEST_S10_NATIVE_GROUP');

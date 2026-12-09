@@ -1,7 +1,5 @@
 import { getIntakeDraftsAction } from "@/app/actions/eingang.actions";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 /** Same authorized draft reader as the action, outside the App Router action queue. */
 export async function GET() {

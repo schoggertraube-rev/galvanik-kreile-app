@@ -18,7 +18,7 @@ import {confirmPaymentAction,getOrderPaymentStateAction} from '@/app/actions/pay
 import {getCustomerCreditAction,cancelInvoiceAction,getInvoiceSummariesAction} from '@/app/actions/invoices.actions';
 import {COOKIE_NAME,signAppSession,getSecretKey} from '@/lib/server/appSession';
 import {offlinePartition} from '@/lib/server/offlinePartition';
-import {POST} from '@/app/api/offline/replay/route';
+import {POST} from '@/app/api/offline/replay/handler';
 
 it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('A08-11 uses one native queue for actual cancellation and credit application, delay, foreign actor, lost response and reload',async()=>{
  if(!process.env.DATABASE_URL||process.env.DATABASE_URL!==process.env.H18_EXPECTED_DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1')throw Error('TEST_S08_QUEUE_LOOPBACK_REQUIRED');

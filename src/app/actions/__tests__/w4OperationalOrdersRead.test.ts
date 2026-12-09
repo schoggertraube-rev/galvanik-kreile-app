@@ -407,7 +407,7 @@ describe("W4 operational order read actions", () => {
   });
 
   it("serves the tenant-bound base list with the same response fields", async () => {
-    const { GET } = await import("@/app/api/lesen/auftraege/route");
+    const { GET } = await import("@/app/api/lesen/auftraege/handler");
     ports.resolveAuthorization.mockResolvedValue({ ok: true, data: snapshot() });
     ports.getOperationalOrders.mockResolvedValue([]);
     const stored = await GET(new Request("http://localhost/api/lesen/auftraege?stufe=basis"));
@@ -422,7 +422,7 @@ describe("W4 operational order read actions", () => {
   });
 
   it("returns distinct GET statuses for session, permission and availability failures", async () => {
-    const { GET } = await import("@/app/api/lesen/auftraege/route");
+    const { GET } = await import("@/app/api/lesen/auftraege/handler");
     const request = new Request("http://localhost/api/lesen/auftraege?stufe=basis");
     ports.resolveAuthorization
       .mockResolvedValueOnce({ ok: false, reason: "INVALID_SESSION" })

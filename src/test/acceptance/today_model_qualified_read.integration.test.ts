@@ -35,9 +35,9 @@ import {saveCompanySettingsAction} from '@/app/actions/settings.actions';
 import {reklamationAusfuehrenAction} from '@/app/actions/complaints.actions';
 import {storeOrderPhoto} from '../../../e2e/ablauf/photoFixture';
 import {APP_ROLES,ACCESS_AREAS,normalizeAccessAreasForRole,type AccessArea} from '@/lib/auth/authorizationContract';
-import {GET as getModelRoute} from '@/app/api/heute/modell/route';
-import {GET as taktGET} from '@/app/api/takt/route';
-import {GET as rebuildGET} from '@/app/api/heute/neuaufbau/route';
+import {GET as getModelRoute} from '@/app/api/heute/modell/handler';
+import {GET as taktGET} from '@/app/api/takt/handler';
+import {GET as rebuildGET} from '@/app/api/heute/neuaufbau/handler';
 import {fuehreTaktAus,liesTaktAusfallZeilen,projiziereTaktAusfallZeilen} from '@/modules/takt/server-public';
 import {liesAufgabenFuerTag,projiziereAufgabenFuerTag} from '@/modules/tasks/server-public';
 

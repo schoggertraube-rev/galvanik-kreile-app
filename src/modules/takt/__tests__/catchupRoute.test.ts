@@ -19,7 +19,7 @@ vi.mock('@/db/readBudget', () => ({
   withPageReadBudget: (work: () => Promise<unknown>) => work(),
   outsidePageReadBudget: (work: () => Promise<unknown>) => work(),
 }));
-import {GET} from '@/app/api/heute/modell/route';
+import {GET} from '@/app/api/heute/modell/handler';
 
 beforeEach(() => {
   scheduled.callbacks = [];

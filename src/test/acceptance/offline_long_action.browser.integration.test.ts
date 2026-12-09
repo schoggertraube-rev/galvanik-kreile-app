@@ -10,7 +10,7 @@ const tenant=vi.hoisted(()=>'TEST-ablauf-'+globalThis.crypto.randomUUID());
 vi.mock('@/lib/tenant',()=>({KREILE_TENANT_SLUG:tenant}));
 import {createFixture,withSession} from '../../../e2e/ablauf/replayHarness';
 import {getCustomersDb} from '@/lib/server/customersListRead';
-import {GET} from '@/app/api/offline/heartbeat/route';
+import {GET} from '@/app/api/offline/heartbeat/handler';
 
 it.skipIf(!process.env.KREILE_PLAYWRIGHT_CLI_JS)('CB18:25 preserves twelve-second real Actions with successful and failed independent heartbeats',async()=>{
  const actor=await createFixture(['kunden']);

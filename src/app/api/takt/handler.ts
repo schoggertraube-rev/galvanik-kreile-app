@@ -1,8 +1,6 @@
 import {fuehreTaktAus, pruefeTaktZugriff} from '@/modules/takt/server-public';
 import {TAKT_BUDGET_MS} from '@/modules/takt/public';
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 /** The daily Cron fans out over the one Today tenant list; a diagnostic login is tenant-bound. */
 export async function GET(request: Request): Promise<Response> {

@@ -15,7 +15,7 @@ describe("GET /api/documents/[documentId]/quote-pdf", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("rejects malformed ids before the authenticated action", async () => {
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request("http://local/x"), context("invalid"));
     expect(response.status).toBe(400);
     expect(readQuotePdfAction).not.toHaveBeenCalled();
@@ -23,7 +23,7 @@ describe("GET /api/documents/[documentId]/quote-pdf", () => {
 
   it("maps authenticated read failures without returning a PDF", async () => {
     readQuotePdfAction.mockResolvedValueOnce({ code: "UNAUTHENTICATED", message: "Keine Sitzung." });
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     expect((await GET(new Request("http://local/x"), context(DOCUMENT_ID))).status).toBe(401);
 
     readQuotePdfAction.mockResolvedValueOnce({ code: "NOT_FOUND", message: "Nicht gefunden." });
@@ -33,7 +33,7 @@ describe("GET /api/documents/[documentId]/quote-pdf", () => {
   it("returns the rendered bytes with private PDF headers", async () => {
     const bytes = Buffer.from("%PDF-test");
     readQuotePdfAction.mockResolvedValueOnce({ code: "OK", pdf: bytes, quoteNumber: "KV-2026-0042" });
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request("http://local/x"), context(DOCUMENT_ID));
 
     expect(response.status).toBe(200);

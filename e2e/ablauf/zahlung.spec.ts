@@ -190,7 +190,7 @@ it('L5 an issued invoice blocks both price supplementation and order content edi
 
 it('the real PDF route downloads the stored original and cancellation unchanged and enforces Geld',async()=>{
  const order=await readyInvoiceOrder('Rechnungs-PDF');
- const {GET}=await import('@/app/api/invoices/[invoiceId]/pdf/route');
+ const {GET}=await import('@/app/api/invoices/[invoiceId]/pdf/handler');
  const request=(kind:string)=>new Request('http://127.0.0.1/api/invoices/'+order.invoice.invoiceId+'/pdf?kind='+kind);
  const context=()=>({params:Promise.resolve({invoiceId:order.invoice.invoiceId})});
  const original=await withSession(full,()=>GET(request('original'),context()));

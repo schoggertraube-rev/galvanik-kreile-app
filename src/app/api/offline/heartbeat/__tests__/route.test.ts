@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { SQL } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { GET } from '../route';
+import { GET } from '../handler';
 
 const fixture = vi.hoisted(() => ({ acquire: vi.fn(), query: vi.fn() }));
 type Connection = { unsafe: typeof fixture.query };

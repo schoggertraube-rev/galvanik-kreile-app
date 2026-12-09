@@ -502,7 +502,7 @@ describe("H18 invoice Server Actions against the real replay database", () => {
       expect(issuedView.data).toContainEqual(expect.objectContaining({ invoiceId: issued.receipt.invoiceId, status: "issued" }));
     }
 
-    const { GET: readInvoicePdfRoute } = await import("@/app/api/invoices/[invoiceId]/pdf/route");
+    const { GET: readInvoicePdfRoute } = await import("@/app/api/invoices/[invoiceId]/pdf/handler");
     const originalPdf = await withSession(fixture, () => readInvoicePdfRoute(
       new Request(`http://127.0.0.1/api/invoices/${issued.receipt.invoiceId}/pdf?disposition=inline`),
       { params: Promise.resolve({ invoiceId: issued.receipt.invoiceId }) },

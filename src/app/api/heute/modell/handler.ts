@@ -7,8 +7,6 @@ import {resolveAuthorization,hasAnyAuthorizationArea} from '@/lib/server/authori
 import {loadOfficeHome} from '@/lib/server/officeHomeRead';
 import {outsidePageReadBudget,withPageReadBudget} from '@/db/readBudget';
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 const responseHeaders={'Cache-Control':'private, no-store','Vary':'Cookie'};
 
 function planeNachholen(tenantId:string){

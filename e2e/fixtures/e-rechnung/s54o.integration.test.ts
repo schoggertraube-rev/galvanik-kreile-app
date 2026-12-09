@@ -12,7 +12,7 @@ import {readSettingsAction,saveCompanySettingsAction} from '@/app/actions/settin
 import {SALES_STAGE_FEATURES} from '@/modules/fundament/public';
 import {readyOrderForInvoice,readyInvoiceOrder,customerFixture} from '../../ablauf/orderFixture';
 import {issueInvoiceAction,cancelInvoiceAction,getInvoiceReceiptAction,getInvoiceCancellationReceiptAction} from '@/app/actions/invoices.actions';
-import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/route';
+import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/handler';
 import {renderToBuffer} from '@react-pdf/renderer';
 import {createImmutableInvoicePdfDocument,type ImmutableInvoiceSnapshot,type ImmutableInvoiceSnapshotV3} from '@/lib/pdf/ImmutableInvoiceDocument';
 import {readInvoiceVat} from '@/modules/accounting/public';

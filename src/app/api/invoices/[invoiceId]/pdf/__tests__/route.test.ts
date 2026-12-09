@@ -26,7 +26,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
   });
 
   it("returns 400 for a malformed invoice id before touching auth or the read port", async () => {
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request("http://local/x"), context("not-a-uuid"));
     expect(response.status).toBe(400);
     expect(resolveAuthorization).not.toHaveBeenCalled();
@@ -34,7 +34,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
   });
 
   it("returns 400 for an unknown document kind before touching auth", async () => {
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request(`http://local/x?kind=preview`), context(VALID_ID));
     expect(response.status).toBe(400);
     expect(resolveAuthorization).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
 
   it("returns 503 when authorization resolution throws or is unavailable, never a PDF", async () => {
     resolveAuthorization.mockRejectedValueOnce(new Error("boom"));
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     let response = await GET(new Request("http://local/x"), context(VALID_ID));
     expect(response.status).toBe(503);
     expect(readInvoicePdf).not.toHaveBeenCalled();
@@ -56,7 +56,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
 
   it("returns 401 for a missing session/no authorization", async () => {
     resolveAuthorization.mockResolvedValueOnce({ ok: false, reason: "NO_SESSION", message: "no" });
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request("http://local/x"), context(VALID_ID));
     expect(response.status).toBe(401);
     expect(readInvoicePdf).not.toHaveBeenCalled();
@@ -64,7 +64,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
 
   it("maps read-port FORBIDDEN, NOT_FOUND, VALIDATION_ERROR, and UNAVAILABLE to their exact status codes", async () => {
     resolveAuthorization.mockResolvedValue(authorization);
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
 
     readInvoicePdf.mockResolvedValueOnce({ code: "FORBIDDEN", message: "no" });
     expect((await GET(new Request("http://local/x"), context(VALID_ID))).status).toBe(403);
@@ -86,7 +86,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
       code: "OK",
       data: { pdf: storedBytes, invoiceNumber: "R-2026-0009", pdfSha256: "c".repeat(64), kind: "original" },
     });
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(new Request("http://local/x"), context(VALID_ID));
 
     expect(response.status).toBe(200);
@@ -107,7 +107,7 @@ describe("GET /api/invoices/[invoiceId]/pdf", () => {
       code: "OK",
       data: { pdf: storedBytes, invoiceNumber: "R-2026-0009", pdfSha256: "d".repeat(64), kind: "cancellation" },
     });
-    const { GET } = await import("../route");
+    const { GET } = await import("../handler");
     const response = await GET(
       new Request("http://local/x?kind=cancellation"),
       context(VALID_ID),

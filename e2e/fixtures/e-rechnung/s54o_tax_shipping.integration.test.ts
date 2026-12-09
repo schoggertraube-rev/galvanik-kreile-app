@@ -13,7 +13,7 @@ import {storeItemPhoto} from '../../ablauf/photoFixture';
 import {createOrderIntakeAction} from '@/app/actions/eingang.actions';
 import {transitionWareneingangToGalvanikAction,setOrderItemFinishedAction,freezeOrderAction,getExtraWorkMasterDataAction,setExtraWorkHourlyRateAction,configureExtraWorkCatalogPositionAction,changeOrderItemExtraWorkAction} from '@/app/actions/orders.actions';
 import {issueInvoiceAction} from '@/app/actions/invoices.actions';
-import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/route';
+import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/handler';
 import {readInvoiceVat} from '@/modules/accounting/public';
 
 beforeAll(async()=>{

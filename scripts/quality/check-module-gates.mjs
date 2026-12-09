@@ -575,9 +575,9 @@ export function allowedServerFacadeConsumer(file, source) {
   );
   const taktJobsFile = 'src/modules/takt/jobs.ts';
   const taktRoutes = new Set([
-    'src/app/api/takt/route.ts',
-    'src/app/api/heute/neuaufbau/route.ts',
-    'src/app/api/heute/modell/route.ts',
+    'src/app/api/takt/handler.ts',
+    'src/app/api/heute/neuaufbau/handler.ts',
+    'src/app/api/heute/modell/handler.ts',
   ]);
   if (file === taktJobsFile || taktRoutes.has(file)) {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -958,7 +958,7 @@ function gateManifests(root, findings, schemaPath) {
     if (findings.length === manifestFindingStart) validModules.add(fach);
     // Ablage (Red-Team P2): jedes Pfadsegment == fach (case-insensitive) unter den
     // Legacy-Eltern, plus Datei <fach>.ts(x) direkt darunter.
-    const taktRouteException = 'src/app/api/takt/route.ts';
+    const taktRouteException = 'src/app/api/takt/handler.ts';
     for (const parent of LEGACY_DOMAIN_PARENTS) {
       for (const rel of walk(root, parent, [])) {
         const segments = rel.split("/").slice(parent.split("/").length);

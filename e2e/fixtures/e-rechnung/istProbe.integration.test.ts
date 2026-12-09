@@ -10,7 +10,7 @@ import {sql,full,withSession,nativeFetch} from '../../ablauf/replayHarness';
 import {readyOrderForInvoice} from '../../ablauf/orderFixture';
 import {prepareIntakeFileAction,finishIntakeFileAction,getIncomingInvoiceAction,saveIncomingInvoiceAction,getIntakeCaptureAction,openIntakeOriginalAction} from '@/app/actions/eingang.actions';
 import {issueInvoiceAction} from '@/app/actions/invoices.actions';
-import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/route';
+import {GET as invoicePdf} from '@/app/api/invoices/[invoiceId]/pdf/handler';
 
 type Source={file:string;format:string;declaredProfile:string;sourceUrl:string;license:string;sha256:string;bytes:number};
 const fixtureRoot='e2e/fixtures/e-rechnung/';
