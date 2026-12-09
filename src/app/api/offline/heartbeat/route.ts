@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { withPageReadHardDeadline } from '@/db/readBudget';
 
-export const dynamic = 'force-dynamic';
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const timeoutMs = 1_500;
 const headers = { 'Cache-Control': 'no-store, max-age=0' };

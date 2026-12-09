@@ -8,3 +8,6 @@ export async function GET(request: Request) {
     status, headers: { "cache-control": "private, no-store", "vary": "Cookie" },
   });
 }
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";

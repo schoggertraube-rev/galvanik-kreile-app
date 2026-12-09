@@ -1,7 +1,7 @@
 import {fuehreTaktAus, pruefeTaktHandzugriff} from '@/modules/takt/server-public';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 /** The former Cron endpoint now starts only the Today job for an authorized tenant. */
 export async function GET(request: Request): Promise<Response> {

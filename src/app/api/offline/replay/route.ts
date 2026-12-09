@@ -32,3 +32,6 @@ export async function POST(request:Request){
  const status=result.code==='UNAUTHENTICATED'?401:result.code==='FORBIDDEN'?403:result.code==='VALIDATION_ERROR'?400:result.code==='NOT_FOUND'?404:result.code==='CONFLICT'?409:200;
  return Response.json(result,{status,headers});
 }
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
