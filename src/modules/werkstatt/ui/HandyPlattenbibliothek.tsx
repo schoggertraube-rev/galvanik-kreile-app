@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FeststandBlatt, FeststandHandy, HandySymbol } from "@/ui/kr/design-final/FeststandHandy";
 import { useLangdruck } from "@/ui/kr/design-final/useLangdruck";
 import type { WerkstattViewPorts, WorkshopOrderCard } from "../server/types";
@@ -16,7 +16,7 @@ type Auftrag = Pick<WorkshopOrderCard,
   "station" | "status" | "statusText" | "naechsterSchritt" | "dueDate" | "dueLabel" | "dueValue" |
   "risk" | "kurzfrist" | "foto" | "erstesTeil" | "plattenPositionen" | "offenePositionen" | "kundenantwortOffen"
 >;
-type Klickwege = Pick<WerkstattViewPorts, "teilefoto" | "onOpenOrder" | "onOpenGoodsOut" | "onOpenWip" | "onScanOrder">;
+type Klickwege = Pick<WerkstattViewPorts, "teilefoto" | "onOpenOrder" | "onPrefetchOrder" | "onOpenGoodsOut" | "onOpenWip" | "onScanOrder">;
 
 function merkePosition(orderId: string, itemId?: string) {
   try {
@@ -36,6 +36,13 @@ export function HandyPlattenbibliothek({ auftraege, station, onStation, ports, t
   const [selected,setSelected]=useState(()=>typeof window==="undefined"?"":new URL(window.location.href).searchParams.get("platte")??""), [offset,setOffset]=useState(0),[toolsAt,setToolsAt]=useState<number|null>(null);
   const index=Math.max(0,auftraege.findIndex(o=>o.id===selected)), current=auftraege[index],total=auftraege.length;
   const choose=(i:number)=>{if(total)setSelected(auftraege[(i+total)%total].id);setToolsAt(null);};
+  const vorladen = ports.onPrefetchOrder;
+  const sichtbarerAuftrag = current?.id;
+  const sichtbarePosition = (current?.plattenPositionen?.length ?? 0) > 1 ? undefined : current?.erstesTeil?.id;
+  useEffect(() => {
+    if (sichtbarerAuftrag) vorladen?.(sichtbarerAuftrag, undefined, sichtbarePosition);
+  }, [sichtbarerAuftrag, sichtbarePosition, vorladen]);
+
   const [positionsziel, setPositionsziel] = useState<{ orderId: string; fokus?: Fokus } | null>(null);
   const positionsauftrag = positionsziel && auftraege.find(auftrag => auftrag.id === positionsziel.orderId);
   const letztePosition = positionsauftrag ? merkePosition(positionsauftrag.id) : null;
@@ -70,6 +77,8 @@ export function HandyPlattenbibliothek({ auftraege, station, onStation, ports, t
       <div className="rows">
         {positionsauftrag.plattenPositionen?.map(({ id, name, quantity, unit }, index) => (
           <button key={id} type="button" className="rowbtn" aria-current={id === letztePosition || undefined}
+            onPointerDown={() => vorladen?.(positionsauftrag.id, positionsziel.fokus, id)}
+            onFocus={() => vorladen?.(positionsauftrag.id, positionsziel.fokus, id)}
             onClick={() => {
               merkePosition(positionsauftrag.id, id);
               setPositionsziel(null);
@@ -100,7 +109,11 @@ export function HandyPlattenbibliothek({ auftraege, station, onStation, ports, t
         return <button key={o.id} className={"cover"+(i===index?" current":"")+(urgent?" urgent":"")} data-order-id={o.id} type="button"
           aria-label={[i===index?COPY.handyFeststand.oeffnen:COPY.handyFeststand.auswaehlen,o.customerName,o.title,due].filter(Boolean).join(" · ")}
           style={{"--sleeve":hues[i%5],"--offset":(Math.sign(delta)*100*shift)+"cqw","--angle":(-Math.sign(delta)*Math.min(mag,1)*69)+"deg","--size":1-Math.min(mag,3)*.086,"--layer":Math.round(120-20*mag),"--depth":Math.min(2,mag),opacity:mag>2.5?0:1} as CSSProperties}
-          onPointerDown={e=>{const y=e.clientY;hold.begin(e,i===index?()=>showTools(y):undefined);}}
+          onPointerDown={e=>{
+            vorladen?.(o.id, undefined, plattenPositionen.length > 1 ? undefined : erstesTeil?.id);
+            const y=e.clientY;
+            hold.begin(e,i===index?()=>showTools(y):undefined);
+          }}
           onPointerMove={hold.beiBewegung} onContextMenu={e=>e.preventDefault()}
           onClick={e=>{if(hold.klickErlaubt(e.detail===0)){if(i===index)open(o);else choose(i);}}}>
           <span className="spine">{(urgent && i!==index ? due : o.customerName)?.toLocaleUpperCase("de")}</span>

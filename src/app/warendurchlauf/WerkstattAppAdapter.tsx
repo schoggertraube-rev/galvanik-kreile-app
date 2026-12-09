@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect} from "react";
+import {useCallback,useEffect} from "react";
 import Image from "next/image";
 import type { OrderPartPhoto } from "@/lib/types/operationalOrder";
 import { useOrderPartPhoto } from "@/components/attachments/useOrderPartPhoto";
@@ -39,21 +39,29 @@ export function WerkstattAppAdapter({
   const openQuote=useOverlayStore(state=>state.openQuote);
   const openOrder = useOverlayStore((state) => state.openOrder);
 
+  const auftragslink = useCallback((id: string, focus?: Parameters<typeof openOrder>[1], itemId?: string) => {
+    if (!handy || view.kind !== "data" || !view.pickerOrders.some(order => order.id === id && order.station === "galvanik")) return null;
+    const query = new URLSearchParams({ von: "werkstatt" });
+    if (itemId) query.set("pos", itemId);
+    if (focus) query.set("werkzeug", focus);
+    return "/orders/" + encodeURIComponent(id) + "?" + query;
+  }, [handy, view]);
+  const auftragVorladen = useCallback((id: string, focus?: Parameters<typeof openOrder>[1], itemId?: string) => {
+    const href = auftragslink(id, focus, itemId);
+    if (href) router.prefetch(href);
+  }, [auftragslink, router]);
+
   return (
     <WerkstattView
       view={view}
       onRetry={() => router.refresh()}
       ports={{
         teilefoto: foto => <WerkstattTeilefoto original={foto} />,
+        onPrefetchOrder: auftragVorladen,
         onOpenOrder: (...ziel) => {
-          const [id, focus, itemId] = ziel;
-          if (!handy || view.kind !== "data" || !view.pickerOrders.some(order => order.id === id && order.station === "galvanik")) {
-            return openOrder(...ziel);
-          }
-          const query = new URLSearchParams({ von: "werkstatt" });
-          if (itemId) query.set("pos", itemId);
-          if (focus) query.set("werkzeug", focus);
-          globalThis.location.assign(`/orders/${encodeURIComponent(id)}?${query}`);
+          const href = auftragslink(...ziel);
+          if (href) router.push(href);
+          else openOrder(...ziel);
         },
         onOpenQuote:openQuote,
         onOpenGoodsOut: openOrder,

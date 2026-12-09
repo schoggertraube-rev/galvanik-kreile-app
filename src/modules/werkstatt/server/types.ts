@@ -68,6 +68,7 @@ export type WerkstattKpiSnapshot = {
 export type WerkstattViewPorts = {
   teilefoto?: (foto: NonNullable<WorkshopOrderCard["foto"]>) => import("react").ReactNode;
   onOpenOrder: (orderId: string, focus?: "work-time" | "extra-work" | "extra-work-approval" | "report", itemId?: string) => void;
+  onPrefetchOrder?: WerkstattViewPorts["onOpenOrder"];
   onOpenQuote?:(quoteId:string)=>void;
   onOpenGoodsOut: (orderId: string) => void;
   onOpenWip: () => void;
