@@ -69,3 +69,10 @@
 .quittiert { color: #b1dfc0; }
 .klaerung { color: #f4c484; }
 .zumSucher { justify-self: start; min-height: 44px; padding: 0 12px; }
+.sucher[data-eingang="true"] {
+  min-height: clamp(340px, 58dvh, 620px);
+  background: #172823;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.sucher[data-eingang="true"] .eingaben > div { grid-column: 1 / -1; }

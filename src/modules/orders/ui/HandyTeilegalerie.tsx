@@ -16,14 +16,6 @@ export type TeilefotoSpeichern = (file:File, versuch:Versuch) => Promise<{code:s
 export type TeilefotoBelegLesen = (intakeItemId: string, fileId: string, orderId: string) => Promise<{ erkennungsbeleg?: OriginalErkennungsbeleg } | null>;
 const T = COPY.handy;
 
-async function oeffneRueckkamera(): Promise<MediaStream> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("Kamera nicht verfügbar", "NotFoundError");
-  return navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    audio: false,
-  });
-}
-
 async function fotografiere(quelle: HTMLVideoElement | null): Promise<File> {
   if (!quelle || quelle.readyState < 2 || !quelle.videoWidth || !quelle.videoHeight) {
     throw new Error("Kamera ist noch nicht bereit · bitte kurz warten.");
@@ -133,7 +125,7 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     {fehler.filter(e=>!gesichert.has(e.versuch.id)).map(e=><div role="alert" key={e.versuch.id}><p>{e.file.name} · {e.meldung}</p>
       <button type="button" onClick={()=>{setFehler(f=>f.filter(x=>x.versuch.id!==e.versuch.id));void buchen(e);}}>{T.erneutSichern}</button></div>)}</>;
   const sucher = (nurKamera || kamera) && <Positionskamera titel={titel} schliessen={nurKamera ? schliessen : () => setKamera(false)}
-    oeffneRueckkamera={oeffneRueckkamera} fotografiere={fotografiere}
+    fotografiere={fotografiere}
     einreihen={einreihen} status={status} aufnahme={aufnahme}/>;
   if (nurKamera) return sucher;
   const fotografie=<>{bilder.length>0?<><div ref={band} className="teilegalerieBand" aria-label={T.fotos}

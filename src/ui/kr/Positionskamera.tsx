@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Check, ChevronLeft, CircleDashed, Maximize2 } from "lucide-react";
 import type { IntakeCapture } from "@/modules/eingang/public";
 import { ORDER_CARD_TEMPLATE_COPY } from "@/ui/ordersCopy";
 import styles from "./Positionskamera.module.css";
 import { GlasDialog } from "./design-final/GlasDialog";
+import { oeffneRueckkamera } from "./Kamera";
 
 type OriginalErkennungsbeleg = NonNullable<IntakeCapture["files"][number]["erkennungsbeleg"]>;
 
@@ -30,13 +31,18 @@ function erkennungsstand(aufnahme: Positionsaufnahme) {
   return aufnahme.stand === "gespeichert" ? texte.belegFehlt : texte.belegAusstehend;
 }
 
-export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme, oeffneRueckkamera, fotografiere }: {
+export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme, eingang, fotografiere }: {
   titel: string;
   schliessen: () => void;
   einreihen: (dateien: File[]) => void;
-  oeffneRueckkamera: () => Promise<MediaStream>;
   fotografiere: (quelle: HTMLVideoElement | null) => Promise<File>;
   status: ReactNode;
+  eingang?: {
+    dokument: boolean;
+    gesperrt: boolean;
+    eingaben: ReactNode;
+    ausloeser: RefObject<HTMLButtonElement | null>;
+  };
   aufnahme?: Positionsaufnahme;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -70,10 +76,10 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
         ? texte.kameraFreigeben : texte.kameraUnerreichbar);
     });
     return () => { aktiv = false; stream?.getTracks().forEach(spur => spur.stop()); };
-  }, [oeffneRueckkamera, versuch]);
+  }, [versuch]);
 
   async function ausloesen() {
-    if (!bereit || prueft || fachOffen || ausloeserGesperrt.current) return;
+    if (!bereit || eingang?.gesperrt || prueft || fachOffen || ausloeserGesperrt.current) return;
     ausloeserGesperrt.current = true;
     const quelle = video.current;
     try {
@@ -101,10 +107,13 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
   const speicherstand = aufnahme && (aufnahme.stand !== "gespeichert" || !zaehler)
     ? texte.originalstand[aufnahme.stand] : null;
   const bildstatus = [zaehler, speicherstand].filter(Boolean).join(" · ");
-  return <GlasDialog offen titel={titel} ansicht="blatt" dataSpecId="kamera-c-position" zurueckZumFeststandBlatt
-    kopfVerborgen schliessenText={texte.zurueck} oeffner={null}
-    onSchliessen={zurueckGehen}>
-    <div className={styles.sucher}>
+  const sucher = <div className={styles.sucher} data-eingang={eingang ? "true" : undefined}
+    onKeyDown={event => {
+      if (!eingang || event.key !== "Escape" || !fachOffen) return;
+      event.stopPropagation();
+      event.preventDefault();
+      setFachOffen(false);
+    }}>
       <div className={styles.live} hidden={prueft}>
         <video ref={video} muted playsInline autoPlay aria-label={texte.kamera}/>
         <div inert={fachOffen}>
@@ -113,8 +122,8 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
             <button type="button" aria-label={texte.zurueck} onClick={zurueckGehen}>×</button>
           </div>
           <div className={styles.modus} role="group" aria-label={texte.aufnahmeart}>
-            <button type="button" aria-pressed="true">{texte.fotoModus}</button>
-            <button type="button" disabled aria-pressed="false">{texte.dokumentModus}</button>
+            <button type="button" aria-pressed={!eingang?.dokument}>{texte.fotoModus}</button>
+            <button type="button" disabled aria-pressed={Boolean(eingang?.dokument)}>{texte.dokumentModus}</button>
           </div>
           {(!bereit || fehler) && <div className={styles.hinweis} role="status">
             {fehler || texte.kameraLaden}
@@ -135,7 +144,8 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
             {status}
           </div>
           <button type="button" className={styles.ausloeser} aria-label={texte.aufnehmen}
-            disabled={!bereit} onClick={() => void ausloesen()}/>
+            ref={eingang?.ausloeser} data-spec-id={eingang ? "rein.ausloesen" : undefined}
+            disabled={!bereit || eingang?.gesperrt} onClick={() => void ausloesen()}/>
         </div>
         {fachOffen && <button type="button" className={styles.fachHintergrund}
           aria-label={texte.eingabenSchliessen} onClick={() => setFachOffen(false)}/>}
@@ -166,17 +176,19 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
             <i aria-hidden="true"/>{texte.eingaben}
           </button>
           <div className={styles.eingaben} inert={!fachOffen} aria-hidden={!fachOffen}>
+            {eingang?.eingaben ?? <>
             <textarea aria-label={texte.notizFeld} disabled placeholder={texte.notizPlatzhalter}/>
             <button type="button" disabled>{texte.diktat}</button>
             <button type="button" onClick={() => auswahl.current?.click()}>{texte.dateiWaehlen}</button>
+            </>}
           </div>
         </section>
-        <input type="file" hidden ref={auswahl} multiple accept="image/jpeg,image/png,image/webp"
+        {!eingang && <input type="file" hidden ref={auswahl} multiple accept="image/jpeg,image/png,image/webp"
           onChange={event => {
             const dateien = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
             if (dateien.length) { setFachOffen(false); einreihen(dateien); }
-          }}/>
+          }}/>}
       </div>
       {prueft && aufnahme && <section className={styles.kontrolle} aria-label={texte.bildkontrolle}>
         <div className={styles.originalBild}>{aufnahme.bild}</div>
@@ -196,6 +208,11 @@ export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme
           </button>
         </div>
       </section>}
-    </div>
+    </div>;
+
+  if (eingang) return sucher;
+  return <GlasDialog offen titel={titel} ansicht="blatt" dataSpecId="kamera-c-position" zurueckZumFeststandBlatt
+    kopfVerborgen schliessenText={texte.zurueck} oeffner={null} onSchliessen={zurueckGehen}>
+    {sucher}
   </GlasDialog>;
 }
