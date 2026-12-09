@@ -12,6 +12,7 @@ export const INTAKE_CAPTURE_VIEW_COPY={
   customerSearchUnavailable:'Die Kundensuche ist nicht erreichbar. Deine Notiz bleibt erhalten.',
   proposalUnavailable:'Der Zuordnungsdienst antwortet nicht. Der Eingang ist gespeichert.',reloadProposal:'Vorschlag erneut laden',
   title:'Eingang',dialogLabel:'Dein Eingang',close:'Eingang schließen',brand:'K',environment:'TEST',dictate:'Diktat',dictateStop:'Stopp',dictateTitle:'Diktat starten oder beenden',dictateUnavailable:'Diktat wird von diesem Browser nicht unterstützt',
+  photoPreview:'Letzte Aufnahme',photoSaved:'Foto gespeichert',photoRetry:'Übertragung offen',
   saving:'Wird gesichert …',photo:'Foto',photoTitle:'Foto aufnehmen',note:'Notiz',noteAria:'Dein Anliegen',notePlaceholder:'Was ist eingegangen?',dropFile:'Dateien hier ablegen',clipHint:'Datei über die Büroklammer einfügen',chooseFile:'Datei ins Notizfeld einfügen',
 } as const;
 export const ORIGINAL_VIEW_COPY={targets:'Zum Vorgang',customer:'Kunde',order:'Auftrag',record:'Vorgangsakte',details:'Erkennung und Dateiangaben'} as const;

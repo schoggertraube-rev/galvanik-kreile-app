@@ -28,6 +28,8 @@
 .capture [hidden] { display: none; }
 .scope .notePane, .attachments, .readResult { display: grid; min-width: 0; gap: 8px; }
 .attachments:not(:has(> :not([hidden]))) { display: none; }
+.cameraPreview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cameraPreview img { object-fit: contain; border-radius: 8px; }
 .capture input[type="file"][hidden] { display: none; }
 .scope[data-intake-resting] .notePane { grid-template-rows: 1fr; }
 .editor {

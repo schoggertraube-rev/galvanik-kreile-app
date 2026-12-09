@@ -67,6 +67,9 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const [liveError, setLiveError] = useState<string | null>(null);
   const openedAt = useRef(new Date().toISOString());
   const [pending, setPending] = useState<PendingFile[]>([]);
+  const [cameraPreview, setCameraPreview] = useState<{ id: string; url: string } | null>(null);
+  const previewUrl = cameraPreview?.url;
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
   const [automaticRetry, setAutomaticRetry] = useState(true);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [photoRequest, setPhotoRequest] = useState<IntakeDeviceRequest | null>(null);
@@ -355,9 +358,11 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         }
         const finished=entry.takeover?await ports.finishCaptureFile(entry.id,scope):await ports.finishCaptureFile(entry.id);
         if (finished.code !== "OK") { setAutomaticRetry(finished.code === "UNAVAILABLE"); setError(finished.message); return; }
+        setCapture(finished.capture);
+        setItemId(finished.capture.id);
         try { await acknowledgePendingOriginal(scope, entry.id,undefined,finished.capture.takeovers); }
-        catch (cause) { console.error("[INTAKE_FILE_LOCAL_ACK_FAILED]", cause); setCapture(finished.capture); setError("Original ist auf dem Server gesichert · lokale Bestätigung fehlgeschlagen. Bitte erneut übertragen. Code: INTAKE_FILE_LOCAL_ACK_FAILED."); return; }
-        setCapture(finished.capture); setItemId(finished.capture.id); remaining.shift(); setPending([...remaining]);
+        catch (cause) { console.error("[INTAKE_FILE_LOCAL_ACK_FAILED]", cause); setError("Original ist auf dem Server gesichert · lokale Bestätigung fehlgeschlagen. Bitte erneut übertragen. Code: INTAKE_FILE_LOCAL_ACK_FAILED."); return; }
+        remaining.shift(); setPending([...remaining]);
         setProgress({ done: files.length - remaining.length, total: files.length });
       }
     } catch (cause) {
@@ -365,7 +370,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
       setError("Übertragung unterbrochen · erneut versuchen. Dateien und Kennungen bleiben erhalten. Code: INTAKE_FILE_UPLOAD_FAILED.");
     } finally { inFlight.current = false; setBusy(false); }
   };
-  const chooseFiles = (list: FileList | File[] | null) => {
+  const chooseFiles = (list: FileList | File[] | null, fromCamera = false) => {
     if (!list || !list.length) return;
     if (blockedReceiver) { setError("Foto-Anfrage wird noch geöffnet · Dateien danach erneut wählen."); return; }
     if (inFlight.current) { setError("Eine Übertragung läuft bereits · weitere Dateien bitte danach wählen."); return; }
@@ -375,6 +380,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     const captureOrigin = mode === "eingangsfoto" ? "warenfoto" as const : "dokument" as const;
     const entries = files.map(file => ({ file, id: crypto.randomUUID(), itemId, captureOrigin }));
     localInput.current = true;setHidePreviousResult(false);
+    if (fromCamera) setCameraPreview({ id: entries[0].id, url: URL.createObjectURL(entries[0].file) });
     setCameraRequested(false);
     setPending(entries);
     if (scope) void upload(entries);
@@ -501,6 +507,8 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const modeTitle = receiving || photoRequest ? "Fotos für den PC" : mode ? { eingang: "Zettel lesen · für die Erfassung", eingangsfoto: "Eingangsfoto aufnehmen", visitenkarte: "Visitenkarte lesen", datei: "Datei lesen · für die Erfassung" }[mode] : undefined;
   const failedFile = capture?.files.some(file => file.status === "fehler") === true;
   const firstOriginal = capture?.files.find(file => file.secured === true);
+  const photoSaved = Boolean(cameraPreview && capture?.files.some(file => file.id === cameraPreview.id && file.secured === true));
+  const photoPending = Boolean(cameraPreview && pending.some(file => file.id === cameraPreview.id));
   const showCamera = cameraAvailable && cameraRequested && !blockedReceiver;
   const recognizedKind = capture?.recognition?.kind ?? (capture?.text ? "notiz" : "unklar");
   const kindNames = { ware: "Ware", anfrage: "Anfrage oder Bestellung", rechnung: "Rechnung (Lieferant)", dokument: "Dokument", kontakt: "Kontakt", notiz: "Notiz", unklar: "unklar" };
@@ -636,6 +644,12 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
       </div> : null}
       {choice?.satz&&!choice.haupt&&!choice.frage?<p>{choice.satz}</p>:null}
       {showSituation&&capture&&recognizedKind==='ware'&&!capture.customerId&&ports.receiveOnsiteQuote&&ports.canCreateQuote&&ports.canCreateCustomer&&capture.packageContext?.status==='OK'&&capture.packageContext.candidates.length===0?<Button text={PACKAGE_ONSITE_COPY.open} onClick={()=>setOnsite(true)} disabled={busy}/>:null}
+      {cameraPreview && !hidePreviousResult ? <div className={styles.cameraPreview}>
+        <Image src={cameraPreview.url} width={80} height={60} unoptimized alt={INTAKE_CAPTURE_VIEW_COPY.photoPreview}/>
+        <span role="status">{photoSaved ? INTAKE_CAPTURE_VIEW_COPY.photoSaved : error && photoPending && !busy
+          ? INTAKE_CAPTURE_VIEW_COPY.photoRetry : INTAKE_CAPTURE_VIEW_COPY.saving}</span>
+        {photoPending && !busy && error ? <Button text={CAPTURE_COPY.uploadRetry} onClick={() => void upload(pending)}/> : null}
+      </div> : null}
       {showSituation&&capture?<IntakeSituation readOriginal={ports.readCaptureOriginal} capture={capture} kind={recognizedKind} busy={busy} quotes={quoteCandidates} onCustomerCandidate={id=>void choosePackageCustomer(id)} onQuote={id=>openObject("kvware",id+"#"+capture.id)} primary={resultMain} proposal={proposalAction} onAssign={()=>void assign()} onOriginal={file=>openObject("original",capture.id+"#"+file)} onOrder={order=>openObject("ware",order+"#"+capture.id)} onMore={()=>cameraAvailable?anotherPage():input.current?.click()} onEdit={()=>{setSituationRequested(false);setHidePreviousResult(true);}} onTask={()=>openIntakeTask(capture.id)}/>:null}
       <div className={`${styles.notePane} ev-rein-feld`} hidden={showSituation} style={showSituation?{display:"none"}:undefined}>
         {contextLoading ? <p role="status">Kontext wird gelesen …</p> : null}
@@ -652,7 +666,8 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         {receiving && photoRequest ? <p role="status">{photoRequest.photoCount} an den PC gesendet</p> : null}
         <div className={styles.editor}>
           {showCamera ? <Positionskamera titel={INTAKE_CAPTURE_VIEW_COPY.title}
-            schliessen={() => setCameraRequested(false)} fotografiere={fotografiereEingang} einreihen={chooseFiles} status={null}
+            schliessen={() => setCameraRequested(false)} fotografiere={fotografiereEingang}
+            einreihen={files => chooseFiles(files, true)} status={null}
             eingang={{
               dokument: mode !== "eingangsfoto",
               gesperrt: busy || deviceWorking || blockedReceiver,
@@ -727,7 +742,8 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
             <Button data-spec-id="rein.neues-foto" text={CAPTURE_COPY.newPhoto} onClick={()=>setHidePreviousResult(true)}/>
           </div>:null}
         </div> : null}
-        {pending.length && !busy ? <Button text={CAPTURE_COPY.uploadRetry} onClick={() => void upload(pending)} /> : null}
+        {pending.length && !busy && !(cameraPreview && !hidePreviousResult && photoPending && error)
+          ? <Button text={CAPTURE_COPY.uploadRetry} onClick={() => void upload(pending)} /> : null}
       </div>
       {liveError ? <Hinweis ton="warn">{liveError}</Hinweis> : null}
       {error ? <div role="alert"><Hinweis ton="warn">{error}</Hinweis></div> : null}

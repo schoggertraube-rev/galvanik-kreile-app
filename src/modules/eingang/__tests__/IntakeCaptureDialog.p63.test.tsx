@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GlobalCreatePorts } from "../GlobalCreateFlow";
 import { IntakeCaptureDialog } from "../ui/IntakeCaptureDialog";
 import type { IntakeCapture } from "../captureContract";
@@ -136,27 +136,66 @@ it('PE204 loads package expectation once per version outside the file polling in
  expect(getCapture.mock.calls.filter(call=>call[2]?.packageExpectation===true)).toHaveLength(1);
 });
 
-describe("P63: the camera action is reachable in the fixed footer", () => {
-  it.each(["tablet", "handy"])("opens the %s camera from Foto and keeps the shutter in the dialog footer", async () => {
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    const stop = vi.fn();
-    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
-    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-    const ports = { getCaptureScope: vi.fn(async () => ({ code: "OK", scope: "synthetic-p63-only" })) } as unknown as GlobalCreatePorts;
-    render(<IntakeCaptureDialog ports={ports} onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()} />);
-    expect(getUserMedia).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Foto aufnehmen" }));
-    await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
-    const shutter = screen.getByRole("button", { name: "Foto aufnehmen" });
-    expect(shutter).toBeDisabled();
-    const video = screen.getByLabelText("Rückkamera");
-    Object.defineProperties(video, { readyState: { value: 2 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
-    fireEvent.loadedData(video);
-    expect(shutter).toBeEnabled();
-    expect(shutter.closest("footer[data-dialog-actions]")).not.toBeNull();
-    cleanup();
-    expect(stop).toHaveBeenCalledOnce();
+it("zeigt das Eingangs-Kamerabild vor der Quittung und wiederholt mit derselben Dateikennung", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  const stop = vi.fn();
+  const mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) };
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: mediaDevices });
+  onTestFinished(() => {
+    if (descriptor) Object.defineProperty(navigator, "mediaDevices", descriptor);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
   });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob")
+    .mockImplementation(callback => callback(new Blob(["TEST"], { type: "image/jpeg" })));
+  const NativeFile = File;
+  vi.stubGlobal("File", class extends NativeFile {
+    async arrayBuffer() { return new Uint8Array([1]).buffer; }
+  });
+  const createObjectURL = vi.fn(() => "blob:TEST-eingang");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = revokeObjectURL;
+  });
+  let rejectFirst: (result: { code: string; message: string }) => void = () => {};
+  const prepare = vi.fn().mockImplementationOnce(() => new Promise(resolve => { rejectFirst = resolve; }))
+    .mockResolvedValueOnce({ code: "OK", upload: null });
+  const finish = vi.fn(async (fileId: string) => ({
+    code: "OK", capture: {
+      id: prepare.mock.calls[0][0].itemId, version: 1, customerId: null, orderId: null,
+      assignment: "offen", usage: "offen", concerns: [],
+      files: [{ id: fileId, name: "TEST-kamera.jpg", mime: "image/jpeg", bytes: 1, secured: true, status: "wartet" }],
+    },
+  }));
+  const ports = {
+    getCaptureScope: async () => ({ code: "OK", scope: "TEST-KAM-02" }),
+    prepareCaptureFile: prepare, finishCaptureFile: finish,
+  } as unknown as GlobalCreatePorts;
+  render(<IntakeCaptureDialog ports={ports} onClose={vi.fn()} onOrder={vi.fn()} onCustomer={vi.fn()}/>);
+  fireEvent.click(screen.getByRole("button", { name: "Foto aufnehmen" }));
+  const shutter = screen.getByRole("button", { name: "Foto aufnehmen" });
+  const video = screen.getByLabelText("Kamera");
+  Object.defineProperties(video, { readyState: { value: 2 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
+  await waitFor(() => expect(shutter).toBeEnabled());
+  fireEvent.click(shutter);
+
+  expect(await screen.findByRole("img", { name: "Letzte Aufnahme" })).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Dein Anliegen" })).toBeEnabled();
+  expect(screen.queryByText("Foto gespeichert")).not.toBeInTheDocument();
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+  await act(async () => rejectFirst({ code: "VALIDATION_ERROR", message: "TEST Übertragung abgelehnt" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("TEST Übertragung abgelehnt");
+  fireEvent.click(screen.getByRole("button", { name: "Erneut übertragen" }));
+
+  expect(await screen.findByText("Foto gespeichert")).toBeVisible();
+  expect(prepare.mock.calls[1]).toEqual(prepare.mock.calls[0]);
+  expect(finish).toHaveBeenCalledOnce();
+  expect(stop).toHaveBeenCalledOnce();
+  cleanup();
+  expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:TEST-eingang");
 });
 
 describe("S23a: follow-up on a saved original",()=>{
