@@ -202,7 +202,8 @@ function failure(result: {
   return { kind, message: result.message };
 }
 function paymentContext(
-  result: Awaited<ReturnType<typeof getOrderPaymentStateAction>>,
+  result: { code: "OK"; data: OrderPaymentState }
+    | Exclude<Awaited<ReturnType<typeof getOrderPaymentStateAction>>, { code: "OK" }>,
   card: LiveOrderCard,
 ): OrderCardPaymentContext | { conflict: string } {
   if (result.code !== "OK")
@@ -1212,14 +1213,13 @@ export function OrderCardAppAdapter({
       `Rechnung ${result.receipt.invoiceNumber} wurde unveränderlich ausgestellt.`,
     );
   }, [fail, load, orderId, snapshot, success, requestId, submit, forgetRequest]);
-  const onConfirmPayment = useCallback(
-    async (method: "bar" | "ueberweisung" | "karte"): Promise<boolean> => {
-      const invoice = snapshot?.payment?.payment;
-      if (!invoice || invoice.openAmountCents <= 0) return false;
-      setFeedback({
-        kind: "submitting",
-        message: "Zahlung wird sicher bestätigt.",
-      });
+  const paymentInFlight = useRef(false);
+  const onConfirmPayment = useCallback(async (method: "bar" | "ueberweisung" | "karte"): Promise<boolean> => {
+    const invoice = snapshot?.payment?.payment;
+    if (!invoice || invoice.openAmountCents <= 0 || paymentInFlight.current) return false;
+    paymentInFlight.current = true;
+    try {
+      setFeedback({ kind: "submitting", message: "Zahlung wird sicher bestätigt." });
       const request = requestId("payment", invoice.paymentVersion);
       const result = await submit(() => confirmPaymentAction({
         invoiceId: invoice.invoiceId,
@@ -1233,35 +1233,63 @@ export function OrderCardAppAdapter({
         await fail(result, { requestKey: "payment" });
         return false;
       }
-      const fresh = await load(true);
-      const persisted = fresh?.payment?.payment;
-      if (
-        !persisted ||
-        persisted.eventId !== result.receipt.eventId ||
-        persisted.receiptId !== result.receipt.receiptId ||
-        persisted.paymentVersion !== result.receipt.paymentVersion
-      ) {
+
+      const receipt = result.receipt;
+      if (receipt.invoiceId !== invoice.invoiceId || receipt.orderId !== invoice.orderId
+        || receipt.clientEventId !== request.clientEventId || receipt.expectedVersion !== request.expectedVersion
+        || receipt.paymentVersion !== request.expectedVersion + 1 || !receipt.eventId || !receipt.receiptId) {
         setFeedback({
           kind: "error",
-          message:
-            "Die Zahlung konnte nicht sicher bestätigt werden. Bitte den Zahlungsstand neu laden.",
+          message: "Die Zahlungsquittung passt nicht zur Rechnung. Lade den Zahlungsstand neu und versuche es erneut.",
         });
         return false;
       }
-      success(
-        "payment",
-        {
-          actorId: result.receipt.confirmedBy,
-          occurredAt: result.receipt.confirmedAt,
-          eventId: result.receipt.eventId,
-          receiptId: result.receipt.receiptId,
-        },
-        "Zahlung wurde sicher bestätigt.",
-      );
+
+      setState(current => {
+        const currentSnapshot = current.snapshot;
+        const latest = currentSnapshot?.payment;
+        const payment = latest?.payment;
+        if (current.kind !== "data" || current.card.id !== orderId || !currentSnapshot || !latest || !payment
+          || payment.invoiceId !== receipt.invoiceId || payment.paymentVersion > receipt.paymentVersion) return current;
+        const confirmed: OrderPaymentState = {
+          ...latest,
+          paymentActorId: receipt.confirmedBy,
+          // Die Zahlungsquittung bestätigt die Zahlung. Die Ausgabefreigabe liest der Server separat.
+          goodsOutAllowed: false,
+          payment: {
+            ...payment,
+            goodsOutAllowed: false,
+            status: receipt.paymentStatus,
+            paidAmountCents: receipt.paidAmountCents,
+            openAmountCents: receipt.openAmountCents,
+            method: receipt.method,
+            paidAt: receipt.confirmedAt,
+            eventId: receipt.eventId,
+            receiptId: receipt.receiptId,
+            correlationId: receipt.correlationId,
+            paymentVersion: receipt.paymentVersion,
+          },
+        };
+        const context = paymentContext({ code: "OK", data: confirmed }, currentSnapshot.card);
+        if ("conflict" in context) return current;
+        return {
+          ...current,
+          snapshot: { ...currentSnapshot, payment: confirmed },
+          card: { ...current.card, payment: context },
+        };
+      });
+      success("payment", {
+        actorId: receipt.confirmedBy,
+        occurredAt: receipt.confirmedAt,
+        eventId: receipt.eventId,
+        receiptId: receipt.receiptId,
+      }, "Zahlung wurde sicher bestätigt.");
+      void load(true);
       return true;
-    },
-    [fail, load, snapshot, success, requestId, submit],
-  );
+    } finally {
+      paymentInFlight.current = false;
+    }
+  }, [fail, load, orderId, snapshot, success, requestId, submit]);
   const onRecordGoodsOut = useCallback(
     async (
       mode: "versand" | "abholung",
