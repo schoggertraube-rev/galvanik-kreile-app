@@ -29,12 +29,13 @@ async function fotografiere(quelle: HTMLVideoElement | null): Promise<File> {
     throw new Error("Kamera ist noch nicht bereit · bitte kurz warten.");
   }
   const bild = document.createElement("canvas");
-  bild.width = quelle.videoWidth;
-  bild.height = quelle.videoHeight;
+  const massstab = Math.min(1, 1600 / Math.max(quelle.videoWidth, quelle.videoHeight));
+  bild.width = Math.max(1, Math.round(quelle.videoWidth * massstab));
+  bild.height = Math.max(1, Math.round(quelle.videoHeight * massstab));
   const kontext = bild.getContext("2d");
   if (!kontext) throw new Error("Foto konnte nicht aufgenommen werden. Code: INTAKE_CAMERA_CANVAS_UNAVAILABLE.");
-  kontext.drawImage(quelle, 0, 0);
-  const blob = await new Promise<Blob | null>(resolve => bild.toBlob(resolve, "image/jpeg", 0.92));
+  kontext.drawImage(quelle, 0, 0, bild.width, bild.height);
+  const blob = await new Promise<Blob | null>(resolve => bild.toBlob(resolve, "image/jpeg", 0.8));
   if (!blob) throw new Error("Foto konnte nicht gesichert werden. Code: INTAKE_CAMERA_BLOB_UNAVAILABLE.");
   const jetzt = new Date();
   return new File([blob], "Foto-" + jetzt.toISOString().replace(/[:.]/g, "-") + ".jpg", {
@@ -59,7 +60,6 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     id: string; stand: "laedt" | "bereit" | "fehler"; beleg?: OriginalErkennungsbeleg;
   }>();
   const lokaleUrl = useRef<string | null>(null);
-  const kette = useRef(Promise.resolve());
   const band = useRef<HTMLDivElement>(null);
   useEffect(() => () => { if (lokaleUrl.current) URL.revokeObjectURL(lokaleUrl.current); }, []);
   const aktuell = Math.min(index, Math.max(0, bilder.length - 1));
@@ -87,30 +87,29 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     beleg, lesung: lesung?.id === id ? lesung.stand : undefined, ansehen: belegLesen,
   } : undefined;
 
-  function buchen(eintrag: Auftrag) {
+  async function buchen(eintrag: Auftrag) {
     if (!speichern) return;
     const dateiId = eintrag.versuch.id;
     const aktualisiere = (stand: Positionsaufnahme["stand"], beleg?: OriginalErkennungsbeleg) =>
       setLetzte(alt => alt?.id === dateiId ? {...alt, stand, beleg} : alt);
     aktualisiere("speichert");
     setOffen(n => n + 1);
-    kette.current = kette.current.then(async () => {
-      try {
-        const ergebnis = await speichern(eintrag.file, eintrag.versuch);
-        if (ergebnis.code === "OK") {
-          setBestaetigteIds(alt => new Set(alt).add(dateiId));
-          aktualisiere("gespeichert", ergebnis.erkennungsbeleg);
-        } else {
-          aktualisiere(ergebnis.code === "PENDING" ? "vorgemerkt" : "fehler");
-          setFehler(alt => [...alt, {...eintrag, meldung: ergebnis.message ?? T.fotoFehler}]);
-        }
-      } catch (ursache) {
-        aktualisiere("fehler");
-        setFehler(alt => [...alt, {...eintrag, meldung: ursache instanceof Error ? ursache.message : T.fotoFehler}]);
-      } finally {
-        setOffen(n => n - 1);
+    try {
+      // Die vorhandene Outbox legt jede Datei vor dem Versand ab.
+      const ergebnis = await speichern(eintrag.file, eintrag.versuch);
+      if (ergebnis.code === "OK") {
+        setBestaetigteIds(alt => new Set(alt).add(dateiId));
+        aktualisiere("gespeichert", ergebnis.erkennungsbeleg);
+      } else {
+        aktualisiere(ergebnis.code === "PENDING" ? "vorgemerkt" : "fehler");
+        setFehler(alt => [...alt, {...eintrag, meldung: ergebnis.message ?? T.fotoFehler}]);
       }
-    });
+    } catch (ursache) {
+      aktualisiere("fehler");
+      setFehler(alt => [...alt, {...eintrag, meldung: ursache instanceof Error ? ursache.message : T.fotoFehler}]);
+    } finally {
+      setOffen(n => n - 1);
+    }
   }
 
   function einreihen(dateien: File[]) {
@@ -124,7 +123,7 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     if (lokaleUrl.current) URL.revokeObjectURL(lokaleUrl.current);
     lokaleUrl.current = url;
     setLetzte({id: neu.versuch.id, url, stand: "speichert"});
-    auftraege.forEach(buchen);
+    auftraege.forEach(eintrag => { void buchen(eintrag); });
   }
   function waehlen(i:number) {
     const ziel=band.current?.children[i] as HTMLElement|undefined;
@@ -132,10 +131,10 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
   }
   const status=<>{formatfehler&&<p role="alert">{T.fotoFormat}</p>}
     {fehler.filter(e=>!gesichert.has(e.versuch.id)).map(e=><div role="alert" key={e.versuch.id}><p>{e.file.name} · {e.meldung}</p>
-      <button type="button" onClick={()=>{setFehler(f=>f.filter(x=>x.versuch.id!==e.versuch.id));buchen(e);}}>{T.erneutSichern}</button></div>)}</>;
+      <button type="button" onClick={()=>{setFehler(f=>f.filter(x=>x.versuch.id!==e.versuch.id));void buchen(e);}}>{T.erneutSichern}</button></div>)}</>;
   const sucher = (nurKamera || kamera) && <Positionskamera titel={titel} schliessen={nurKamera ? schliessen : () => setKamera(false)}
     oeffneRueckkamera={oeffneRueckkamera} fotografiere={fotografiere}
-    einreihen={einreihen} beschaeftigt={offen > 0} status={status} aufnahme={aufnahme}/>;
+    einreihen={einreihen} status={status} aufnahme={aufnahme}/>;
   if (nurKamera) return sucher;
   const fotografie=<>{bilder.length>0?<><div ref={band} className="teilegalerieBand" aria-label={T.fotos}
     onScroll={e=>{const b=e.currentTarget;if(b.clientWidth)setIndex(Math.round(b.scrollLeft/b.clientWidth));}}>
@@ -145,6 +144,6 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     {!kamera&&<div aria-live="polite">{offen>0&&T.fotoSpeichern}{status}</div>}
     {sucher}</>;
   const fuss=speichern&&<button type="button" className="glass teilegalerieHinzufuegen" onClick={()=>setKamera(true)}><HandySymbol name="Camera"/>{COPY.addPartPhoto}</button>;
-  return feststand?<FeststandBlatt name="gallery" titel={titel} untertitel={bilder.length?T.fotoAnzahl(aktuell+1,bilder.length):T.fotos} schliessen={schliessen} busy={offen>0} fuss={fuss}>{fotografie}</FeststandBlatt>:
-    <GlasDialog offen titel={titel} ansicht="blatt" schliessenText={T.zurueck} oeffner={null} onSchliessen={schliessen} schliesstGesperrt={offen>0} fuss={fuss}>{fotografie}</GlasDialog>;
+  return feststand?<FeststandBlatt name="gallery" titel={titel} untertitel={bilder.length?T.fotoAnzahl(aktuell+1,bilder.length):T.fotos} schliessen={schliessen} fuss={fuss}>{fotografie}</FeststandBlatt>:
+    <GlasDialog offen titel={titel} ansicht="blatt" schliessenText={T.zurueck} oeffner={null} onSchliessen={schliessen} fuss={fuss}>{fotografie}</GlasDialog>;
 }

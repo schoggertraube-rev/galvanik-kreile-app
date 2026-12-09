@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor,within } from "@testing-library
 import { describe, expect, it, vi } from "vitest";
 import { OrderCardView,InvoiceSourceCorrectionDialog, type OrderCardActionPorts, type OrderCardModel } from "../public";
 import {KrApp} from "@/ui/kr";
+import { HandyTeilegalerie } from "../ui/HandyTeilegalerie";
 import {INVOICE_DELIVERY_COPY} from '@/ui/situationCatalog';
 
 const actions: OrderCardActionPorts = {
@@ -615,6 +616,56 @@ describe("Orders V1.1 one-surface truth", () => {
     const cameraBody = camera.querySelector<HTMLElement>("[data-overlay-body]")!;
     fireEvent.click(within(cameraBody).getByRole("button", { name: /^Zurück$/ }));
     expect(positions).toHaveAttribute("aria-selected", "true");
+  });
+
+
+  it("zeigt die Aufnahme vor der Quittung und sendet denselben Versuch beim Wiederholen", async () => {
+    const alteMedien = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    const alteObjektUrl = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const stream = { getTracks: () => [] };
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => stream } });
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:kreile-testfoto" });
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const zeichnen = vi.fn();
+    const kontext = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({ drawImage: zeichnen } as unknown as CanvasRenderingContext2D);
+    const kodieren = vi.spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation(callback => callback(new Blob(["TEST"], { type: "image/jpeg" })));
+    let quittieren: (result: { code: string }) => void = () => {};
+    const speichern = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { quittieren = resolve; }))
+      .mockResolvedValueOnce({ code: "OK" });
+    try {
+      render(<HandyTeilegalerie titel="TEST Position" bilder={[]} speichern={speichern}
+        schliessen={vi.fn()} feststand={false} nurKamera/>);
+      const ausloeser = screen.getByRole("button", { name: "Foto aufnehmen" });
+      await waitFor(() => expect(ausloeser).toBeEnabled());
+      const video = screen.getByLabelText("Kamera");
+      Object.defineProperties(video, {
+        readyState: { value: 2 }, videoWidth: { value: 1080 }, videoHeight: { value: 1920 },
+      });
+      fireEvent.click(ausloeser);
+      expect(await screen.findByRole("button", { name: /Letzte Aufnahme ansehen.*Wird gespeichert/ })).toBeVisible();
+      expect(screen.queryByText("1 Foto gespeichert")).toBeNull();
+      const sucher = screen.getByRole("dialog", { name: "TEST Position" }).querySelector<HTMLElement>("[data-overlay-body]")!;
+      expect(within(sucher).getByRole("button", { name: "Zurück" })).toBeEnabled();
+      expect(zeichnen).toHaveBeenCalledExactlyOnceWith(video, 0, 0, 900, 1600);
+      expect(kodieren).toHaveBeenCalledExactlyOnceWith(expect.any(Function), "image/jpeg", 0.8);
+      await act(async () => { quittieren({ code: "FAILED" }); });
+      expect(screen.getByRole("button", { name: /Letzte Aufnahme ansehen.*Speichern fehlgeschlagen/ })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Erneut speichern" }));
+      expect(await screen.findByText("1 Foto gespeichert")).toBeVisible();
+      expect(speichern).toHaveBeenCalledTimes(2);
+      expect(speichern.mock.calls[1]).toEqual(speichern.mock.calls[0]);
+    } finally {
+      play.mockRestore();
+      kontext.mockRestore();
+      kodieren.mockRestore();
+      if (alteMedien) Object.defineProperty(navigator, "mediaDevices", alteMedien);
+      else Reflect.deleteProperty(navigator, "mediaDevices");
+      if (alteObjektUrl) Object.defineProperty(URL, "createObjectURL", alteObjektUrl);
+      else Reflect.deleteProperty(URL, "createObjectURL");
+    }
   });
 
   it("adds a free-text part with its own surface when no catalog service is selected", () => {

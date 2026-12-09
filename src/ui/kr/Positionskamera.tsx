@@ -30,13 +30,12 @@ function erkennungsstand(aufnahme: Positionsaufnahme) {
   return aufnahme.stand === "gespeichert" ? texte.belegFehlt : texte.belegAusstehend;
 }
 
-export function Positionskamera({ titel, schliessen, einreihen, beschaeftigt, status, aufnahme, oeffneRueckkamera, fotografiere }: {
+export function Positionskamera({ titel, schliessen, einreihen, status, aufnahme, oeffneRueckkamera, fotografiere }: {
   titel: string;
   schliessen: () => void;
   einreihen: (dateien: File[]) => void;
   oeffneRueckkamera: () => Promise<MediaStream>;
   fotografiere: (quelle: HTMLVideoElement | null) => Promise<File>;
-  beschaeftigt: boolean;
   status: ReactNode;
   aufnahme?: Positionsaufnahme;
 }) {
@@ -95,13 +94,15 @@ export function Positionskamera({ titel, schliessen, einreihen, beschaeftigt, st
   function zurueckGehen() {
     if (prueft) { zumSucher(); return false; }
     if (fachOffen) { setFachOffen(false); return false; }
-    if (beschaeftigt) return false;
     schliessen();
   }
 
-  const zaehler = aufnahme && (aufnahme.anzahl > 0 ? texte.gesichert(aufnahme.anzahl) : texte.originalstand[aufnahme.stand]);
+  const zaehler = aufnahme?.anzahl ? texte.gesichert(aufnahme.anzahl) : null;
+  const speicherstand = aufnahme && (aufnahme.stand !== "gespeichert" || !zaehler)
+    ? texte.originalstand[aufnahme.stand] : null;
+  const bildstatus = [zaehler, speicherstand].filter(Boolean).join(" · ");
   return <GlasDialog offen titel={titel} ansicht="blatt" dataSpecId="kamera-c-position" zurueckZumFeststandBlatt
-    kopfVerborgen schliessenText={texte.zurueck} oeffner={null} schliesstGesperrt={beschaeftigt && !prueft && !fachOffen}
+    kopfVerborgen schliessenText={texte.zurueck} oeffner={null}
     onSchliessen={zurueckGehen}>
     <div className={styles.sucher}>
       <div className={styles.live} hidden={prueft}>
@@ -109,7 +110,7 @@ export function Positionskamera({ titel, schliessen, einreihen, beschaeftigt, st
         <div inert={fachOffen}>
           <div className={styles.kopf}>
             <span>{titel}</span>
-            <button type="button" aria-label={texte.zurueck} disabled={beschaeftigt} onClick={zurueckGehen}>×</button>
+            <button type="button" aria-label={texte.zurueck} onClick={zurueckGehen}>×</button>
           </div>
           <div className={styles.modus} role="group" aria-label={texte.aufnahmeart}>
             <button type="button" aria-pressed="true">{texte.fotoModus}</button>
@@ -123,13 +124,13 @@ export function Positionskamera({ titel, schliessen, einreihen, beschaeftigt, st
           </div>}
           <div className={styles.meldung} aria-live="polite">
             {aufnahme && <button className={styles.bildzaehler} type="button" ref={miniatur}
-              aria-label={texte.bildkontrolleOeffnen + " · " + zaehler} onClick={() => {
+              aria-label={texte.bildkontrolleOeffnen + " · " + bildstatus} onClick={() => {
                 setPrueft(true);
                 aufnahme.ansehen();
                 requestAnimationFrame(() => zurueck.current?.focus({preventScroll: true}));
               }}>
               <span className={styles.miniatur} aria-hidden="true">{aufnahme.bild}<Maximize2 size={12}/></span>
-              <span>{zaehler}</span>
+              <span>{bildstatus}</span>
             </button>}
             {status}
           </div>

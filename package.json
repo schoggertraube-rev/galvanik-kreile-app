@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "node scripts/migrate-deploy.mjs && next build",
     "demo:seed": "npx tsx -r dotenv/config scripts/seed-demo-data.ts dotenv_config_path=.env.local",
     "demo:cleanup": "npx tsx -r dotenv/config scripts/cleanup-demo-data.ts dotenv_config_path=.env.local",
     "demo:reset": "npm run demo:cleanup -- --confirm && npm run demo:seed -- --confirm",
