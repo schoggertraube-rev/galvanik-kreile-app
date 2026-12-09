@@ -582,3 +582,7 @@ body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="
   font-weight:750;
 }
 body :is(#kreile-werkstatt-mobil,[data-werkstatt-feststand]) .screen[data-page="card"] .identity .subline { margin:2px 0; }
+
+[data-werkstatt-feststand] .screen[data-page="library"] .werkstattOffen { color: #c4cdc7; font-size: 12px; }
+[data-werkstatt-feststand] .screen[data-page="library"] :is(.cover,.quicktools) .werkstattOffen { color: #4f6156; }
+[data-werkstatt-feststand] .screen[data-origin="library"] .rowbtn[aria-current="true"] { font-weight: 700; }

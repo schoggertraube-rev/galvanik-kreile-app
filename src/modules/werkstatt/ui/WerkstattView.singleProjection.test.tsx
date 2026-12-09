@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopViewModel, WerkstattViewPorts } from "../server/types";
 import { HandyPlattenbibliothek } from "./HandyPlattenbibliothek";
@@ -74,7 +74,7 @@ it("öffnet bei ausstehender Kundenantwort den vorhandenen Antwortdialog vom nä
     id: "test-auftrag", orderNumber: "TEST-42", title: "TEST Zierringe", customerName: "TEST Ost",
     itemDescription: null, surfaceRequested: null, station: "galvanik", status: "galvanik",
     statusText: "Galvanik", risk: "green", dueDate: "", dueLabel: "", dueValue: "",
-    erstesTeil: { id: "test-teil", name: "TEST Zierringe" },
+    erstesTeil: { id: "test-teil", name: "TEST Zierringe" }, offenePositionen: 1,
   };
   const plate = (kundenantwortOffen?: true) => <HandyPlattenbibliothek auftraege={[{...auftrag, kundenantwortOffen}]}
     station="galvanik" onStation={vi.fn()} terminFuer={order => order.dueValue} ports={{ ...ports, onOpenOrder: open }}/>;
@@ -84,4 +84,34 @@ it("öffnet bei ausstehender Kundenantwort den vorhandenen Antwortdialog vom nä
   view.rerender(plate());
   fireEvent.click(screen.getByRole("button", { name: /Fertig melden/ }));
   expect(open).toHaveBeenLastCalledWith("test-auftrag", "report", "test-teil");
+});
+
+it("öffnet die bewusst gewählte Position B und merkt die Auswahl beim Rückweg", () => {
+  const onOpenOrder = vi.fn();
+  const auftrag = {
+    id: "test-mehrfach", orderNumber: "TEST-Mehrfach", customerName: "TEST Weber", title: "TEST Auftrag",
+    itemDescription: null, surfaceRequested: "Verchromen", station: "galvanik", status: "galvanik",
+    statusText: "Galvanik", risk: "green", dueDate: "", dueLabel: "Termin", dueValue: "Heute fällig",
+    offenePositionen: 2, erstesTeil: { id: "test-a", name: "TEST Ring A" },
+    plattenPositionen: [{ id: "test-a", name: "TEST Ring A" }, { id: "test-b", name: "TEST Ring B", quantity: 3, unit: "Stück" }],
+  };
+  const platte = <HandyPlattenbibliothek auftraege={[auftrag]} station="galvanik" onStation={vi.fn()}
+    terminFuer={order => order.dueValue} ports={{ ...ports, onOpenOrder }}/>;
+  const storageKey = "kreile:werkstatt:position:" + auftrag.id;
+  try {
+    const ansicht = render(platte);
+    fireEvent.click(screen.getByRole("button", { name: /Fertig melden/ }));
+    expect(onOpenOrder).not.toHaveBeenCalled();
+    const auswahl = screen.getByRole("dialog", { name: "Position auswählen" });
+    fireEvent.click(within(auswahl).getByRole("button", { name: /TEST Ring B/ }));
+    expect(onOpenOrder).toHaveBeenCalledExactlyOnceWith(auftrag.id, "report", "test-b");
+    ansicht.unmount();
+
+    render(platte);
+    fireEvent.click(screen.getByRole("button", { name: /Öffnen · TEST Weber/ }));
+    expect(within(screen.getByRole("dialog", { name: "Position auswählen" }))
+      .getByRole("button", { name: /TEST Ring B/ })).toHaveAttribute("aria-current", "true");
+  } finally {
+    sessionStorage.removeItem(storageKey);
+  }
 });

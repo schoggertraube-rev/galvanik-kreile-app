@@ -7,6 +7,8 @@ export const WORKSHOP_TEMPLATE_COPY = {
     werkstatt: "Werkstatt", test: "TEST", start: "Zur App-Übersicht", bibliothek: "Auftragsbibliothek", zurueck: "Blatt schließen",
     oeffnen: "Öffnen", auswaehlen: "Auswählen", oberflaeche: "Oberfläche", fertigMelden: "Fertig melden",
     offen: (menge: number | string) => `${menge} offen`, positionen: (anzahl: number) => `${anzahl} Positionen`,
+    positionWaehlen: "Position auswählen", wip: "Aufträge in Arbeit",
+    kommtNoch: (name: string) => "Kommt noch: " + name,
     eingang: "Eingang oder Durchlaufzettel scannen", menue: "Werkstattmenü", appMenue: "Menü",
   },
   library: "Aufträge",
