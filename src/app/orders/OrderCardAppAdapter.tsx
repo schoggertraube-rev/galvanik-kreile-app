@@ -2003,6 +2003,7 @@ export function OrderCardAppAdapter({
             orderId={state.card.id}
             expectedVersion={state.card.version}
             bildwunsch={bildwunsch}
+            initialItemId={initialItemId}
             items={state.card.items.map((item) => ({
               id: item.id,
               name: item.name,

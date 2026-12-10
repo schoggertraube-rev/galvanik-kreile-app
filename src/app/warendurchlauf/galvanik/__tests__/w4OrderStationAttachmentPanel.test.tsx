@@ -345,6 +345,24 @@ afterEach(() => {
 });
 
 describe("W4 Galvanik handoff attachment panel", () => {
+  it("liest beim Direktlink nur Position B und kehrt bei fremder ID zur Auswahl zurück", async () => {
+    ports.getAttachments.mockResolvedValue(envelope([], false));
+    const items = [{ id: ITEM_ID, name: "Teil A" }, { id: "item-b", name: "Teil B" }];
+    const panel = (initialItemId: string) => (
+      <GalvanikHandoffAttachmentPanel orderId={ORDER_ID} expectedVersion={2}
+        items={items} initialItemId={initialItemId} />
+    );
+    const dialog = render(panel("item-b"));
+    expect(screen.getByRole("combobox")).toHaveValue("item-b");
+    await waitFor(() => expect(ports.getAttachments).toHaveBeenCalledExactlyOnceWith({
+      orderId: ORDER_ID, itemId: "item-b",
+    }));
+    ports.getAttachments.mockClear();
+
+    dialog.rerender(panel("fremde-position"));
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(ports.getAttachments).not.toHaveBeenCalled();
+  });
   it("renders zero/many fail-closed and readonly metadata without mutation controls", async () => {
     const zero = render(
       <GalvanikHandoffAttachmentPanel

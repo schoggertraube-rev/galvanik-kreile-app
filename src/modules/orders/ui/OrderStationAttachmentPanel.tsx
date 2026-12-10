@@ -92,6 +92,7 @@ export type OrderStationAttachmentPanelProps = {
   expectedVersion: number;
   items: AttachmentItem[];
   ports: OrderStationAttachmentPorts;
+  initialItemId?: string;
   bildwunsch?: { orderId: string; version: number; itemId: string; aufnahme?:true } | null;
 };
 
@@ -349,10 +350,14 @@ export function OrderStationAttachmentPanel({
   items,
   ports,
   bildwunsch,
+  initialItemId,
 }: OrderStationAttachmentPanelProps) {
+  const startItemId = items.find(item => item.id === initialItemId)?.id
+    ?? (items.length === 1 ? items[0].id : "");
   const panelKey = JSON.stringify([
     orderId,
     expectedVersion,
+    startItemId,
     attachmentItemsIdentity(items),
   ]);
   return (
@@ -363,6 +368,7 @@ export function OrderStationAttachmentPanel({
       items={items}
       ports={ports}
       bildwunsch={bildwunsch}
+      startItemId={startItemId}
     />
   );
 }
@@ -373,10 +379,10 @@ function OrderStationAttachmentPanelInner({
   items,
   ports,
   bildwunsch,
-}: OrderStationAttachmentPanelProps) {
+  startItemId,
+}: Omit<OrderStationAttachmentPanelProps, "initialItemId"> & { startItemId: string }) {
   const itemIdentity = attachmentItemsIdentity(items);
-  const initialItemId = items.length === 1 ? items[0].id : "";
-  const [selectedItemId, setSelectedItemId] = useState(initialItemId);
+  const [selectedItemId, setSelectedItemId] = useState(startItemId);
   const [receipts, setReceipts] = useState<OrderStationAttachmentReceipt[]>([]);
   const [intakeFiles,setIntakeFiles]=useState<IntakePhoto[]>([]);
   const [evidenceRecords, setEvidenceRecords] = useState<EvidenceReadRecord[]>(
@@ -406,7 +412,7 @@ function OrderStationAttachmentPanelInner({
     itemIdentity,
   );
   const scopeKeyRef = useRef(
-    makeScopeKey(orderId, expectedVersion, initialItemId, itemIdentity),
+    makeScopeKey(orderId, expectedVersion, startItemId, itemIdentity),
   );
   const scopeReady = loadedScopeKey === renderedScopeKey;
   const busy = operation !== "idle";
