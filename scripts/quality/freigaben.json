@@ -59,17 +59,15 @@
         "2026-12-08 Owner-Ja O-2a (nur technische Anbindung, keine Optikänderung, dieselbe Datenquelle): Foto an der Position ruft den vorhandenen Positions-Kameraweg HandyTeilegalerie/Positionskamera (Stand 924f343a + Variante B Miniatur, BAULOG 2373) und den vorhandenen Speicherweg (Originalbindung an Position, d6044f26) – nichts nachbauen; Karte zeigt beim Öffnen zuerst Kerndaten, Werkzeuge/Rechte nachgeladen (A-46). Erlaubt nur dafür in OrderCardView.tsx und OrderCardAppAdapter.tsx; TEST-Nachweis: Foto nach Neuladen an genau der gewählten Position. Nach dem Commit basis_je_datei setzen und Erlaubnis löschen. Hinweis: Eine ausdrücklich freigegebene Eingang-Kamera-Fassung existiert im Register nicht (Owner 08.12 informiert).",
         "2026-12-09 O-2a umgesetzt in c452ea1e…0b55376e: neuer geschützter Stand der beiden Kartendateien ist 0b55376e. Erlaubnis gilt nur noch für den O-2b-Umfang (Galaxy-Freigabe 08.12).",
         "2026-12-09 Owner-Ja (Chat): Erlaubnis erweitert um HandyPositionsmeldung.tsx und orders.module.css für den O-2b-Umfang (Fotofläche/Abmessungen nach Quelle 2026-12-08) sowie um das Schließverhalten des Zahlungsdialogs in OrderCardAppAdapter.tsx/OrderCardView.tsx für ZAHL-01 (schließen auf Serverquittung statt Karten-Neuladung). Keine weiteren Umfänge; nach jedem Commit setzt der PL basis_je_datei neu.",
-        "2026-12-09 Abgleich (Hinweis Dot): Erlaubter O-2b-Umfang = exakt die Fassung Desktop-Quellordner Handy-werkstattvisualisierung/2026-12-08_F-02_Galaxy-Freigabe als Quelle (Auftragsmenü, Fotofläche/Abmessungen, AZ-Farben; „KV anlegen“ ausgenommen) plus ZAHL-01-Schließverhalten; die vier gelisteten Dateien sind dafür freigegeben, sonst nichts."
+        "2026-12-09 Abgleich (Hinweis Dot): Erlaubter O-2b-Umfang = exakt die Fassung Desktop-Quellordner Handy-werkstattvisualisierung/2026-12-08_F-02_Galaxy-Freigabe als Quelle (Auftragsmenü, Fotofläche/Abmessungen, AZ-Farben; „KV anlegen“ ausgenommen) plus ZAHL-01-Schließverhalten; die vier gelisteten Dateien sind dafür freigegeben, sonst nichts.",
+        "2026-12-10 O-2b und ZAHL-01 umgesetzt (a62982cd, a856c2b9): neuer geschützter Stand der vier Kartendateien ist d9e731d6; alle Erlaubnisse erloschen – F-02 ist wieder voll eingefroren."
       ],
-      "aenderung_freigegeben": [
-        "src/app/orders/OrderCardAppAdapter.tsx",
-        "src/modules/orders/ui/HandyPositionsmeldung.tsx",
-        "src/modules/orders/ui/OrderCardView.tsx",
-        "src/modules/orders/ui/orders.module.css"
-      ],
+      "aenderung_freigegeben": [],
       "basis_je_datei": {
-        "src/modules/orders/ui/OrderCardView.tsx": "0b55376e",
-        "src/app/orders/OrderCardAppAdapter.tsx": "0b55376e"
+        "src/modules/orders/ui/OrderCardView.tsx": "d9e731d6",
+        "src/app/orders/OrderCardAppAdapter.tsx": "d9e731d6",
+        "src/modules/orders/ui/HandyPositionsmeldung.tsx": "d9e731d6",
+        "src/modules/orders/ui/orders.module.css": "d9e731d6"
       }
     }
   ]
