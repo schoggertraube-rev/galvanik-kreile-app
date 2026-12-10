@@ -132,8 +132,10 @@ it("hält den Versandzähler im Abholfilter sichtbar und öffnet nur freigegeben
       ausgang: { uebergabe: "pickup", freigegeben: false, zahlungOffen: true } },
     { ...grundlage, id: "ohneLesestand", orderNumber: "TEST-4", ausgabeFrei: true },
   ];
+  auftraege[1].plattenPositionen = [{ id: "a", name: "TEST Ring A" }, { id: "b", name: "TEST Ring B" }];
   const onOpenOrder = vi.fn();
   render(<Ausgangslager auftraege={auftraege} ports={{ onOpenOrder }} />);
+  expect(screen.getByText("TEST Ring A · TEST Ring B")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Versandbereit" })).toBeVisible();
   expect(screen.getByText("Ausgabestand nicht verfügbar")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Abholung" }));

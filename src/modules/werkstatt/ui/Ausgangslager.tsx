@@ -53,7 +53,7 @@ export function Ausgangslager({ auftraege, ports }: {
               <button className={styles.kartenkopf} type="button" onClick={() => ports.onOpenOrder(auftrag.id)}>
                 <span className={styles.bild}>{bild || texte.noPhoto}</span>
                 <span className={styles.ident}><strong>{auftrag.customerName}</strong>{auftrag.orderNumber}</span>
-                <span className={styles.titel}>{auftrag.title}</span>
+                <span className={styles.titel}>{auftrag.plattenPositionen?.map(position => position.name).join(" · ") || auftrag.itemDescription || auftrag.title}</span>
               </button>
               <div className={styles.daten}>
                 {auftrag.surfaceRequested && <span>{auftrag.surfaceRequested}</span>}
