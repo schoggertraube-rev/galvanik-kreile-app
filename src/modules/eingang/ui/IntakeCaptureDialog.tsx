@@ -67,9 +67,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
   const [liveError, setLiveError] = useState<string | null>(null);
   const openedAt = useRef(new Date().toISOString());
   const [pending, setPending] = useState<PendingFile[]>([]);
-  const [cameraPreview, setCameraPreview] = useState<{ id: string; url: string } | null>(null);
-  const previewUrl = cameraPreview?.url;
-  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  const [cameraPreview, setCameraPreview] = useState<{ id: string | null; url: string } | null>(null);
   const [automaticRetry, setAutomaticRetry] = useState(true);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [photoRequest, setPhotoRequest] = useState<IntakeDeviceRequest | null>(null);
@@ -383,7 +381,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     const captureOrigin = mode === "eingangsfoto" ? "warenfoto" as const : "dokument" as const;
     const entries = files.map(file => ({ file, id: crypto.randomUUID(), itemId, captureOrigin }));
     localInput.current = true;setHidePreviousResult(false);
-    if (fromCamera) setCameraPreview({ id: entries[0].id, url: URL.createObjectURL(entries[0].file) });
+    if (fromCamera) setCameraPreview(preview => preview ? { ...preview, id: entries[0].id } : null);
     setCameraRequested(false);
     setPending(entries);
     if (scope) void upload(entries);
@@ -398,8 +396,22 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     const context = canvas.getContext("2d");
     if (!context) throw Error("Foto konnte nicht aufgenommen werden. Code: INTAKE_CAMERA_CANVAS_UNAVAILABLE.");
     context.drawImage(source, 0, 0);
+    // Show a small copy of the same frame before encoding the full original.
+    const preview = document.createElement("canvas");
+    const scale = 160 / Math.max(canvas.width, canvas.height);
+    preview.width = Math.max(1, Math.round(canvas.width * scale));
+    preview.height = Math.max(1, Math.round(canvas.height * scale));
+    const previewContext = preview.getContext("2d");
+    if (previewContext) {
+      previewContext.drawImage(canvas, 0, 0, preview.width, preview.height);
+      setHidePreviousResult(false);
+      setCameraPreview({ id: null, url: preview.toDataURL("image/jpeg", 0.8) });
+    }
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
-    if (!blob) throw Error("Foto konnte nicht gesichert werden. Code: INTAKE_CAMERA_BLOB_UNAVAILABLE.");
+    if (!blob) {
+      setCameraPreview(null);
+      throw Error("Foto konnte nicht gesichert werden. Code: INTAKE_CAMERA_BLOB_UNAVAILABLE.");
+    }
     return new File([blob], "Foto-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg", {
       type: "image/jpeg", lastModified: Date.now(),
     });
@@ -672,7 +684,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         {receiving && photoRequest ? <p role="status">{photoRequest.photoCount} an den PC gesendet</p> : null}
         <div className={styles.editor}>
           {showCamera ? <Positionskamera titel={INTAKE_CAPTURE_VIEW_COPY.title}
-            schliessen={() => setCameraRequested(false)} fotografiere={fotografiereEingang}
+            schliessen={() => { setCameraRequested(false); setCameraPreview(preview => preview?.id === null ? null : preview); }} fotografiere={fotografiereEingang}
             einreihen={files => chooseFiles(files, true)} status={null}
             eingang={{
               dokument: mode !== "eingangsfoto",

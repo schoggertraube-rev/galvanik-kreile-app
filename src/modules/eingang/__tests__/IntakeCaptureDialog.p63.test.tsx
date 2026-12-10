@@ -148,17 +148,13 @@ it("zeigt das Eingangs-Kamerabild vor der Quittung und wiederholt mit derselben 
   });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
-  vi.spyOn(HTMLCanvasElement.prototype, "toBlob")
-    .mockImplementation(callback => callback(new Blob(["TEST"], { type: "image/jpeg" })));
+  let encodeOriginal: BlobCallback = () => {};
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, "toBlob")
+    .mockImplementation(callback => { encodeOriginal = callback; });
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,VEVTVA==");
   const NativeFile = File;
   vi.stubGlobal("File", class extends NativeFile {
     async arrayBuffer() { return new Uint8Array([1]).buffer; }
-  });
-  const createObjectURL = vi.fn(() => "blob:TEST-eingang");
-  const revokeObjectURL = vi.fn();
-  vi.stubGlobal("URL", class extends URL {
-    static createObjectURL = createObjectURL;
-    static revokeObjectURL = revokeObjectURL;
   });
   let rejectFirst: (result: { code: string; message: string }) => void = () => {};
   const prepare = vi.fn().mockImplementationOnce(() => new Promise(resolve => { rejectFirst = resolve; }))
@@ -183,6 +179,9 @@ it("zeigt das Eingangs-Kamerabild vor der Quittung und wiederholt mit derselben 
   fireEvent.click(shutter);
 
   expect(await screen.findByRole("img", { name: "Letzte Aufnahme" })).toBeVisible();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(encode).toHaveBeenCalledExactlyOnceWith(expect.any(Function), "image/jpeg", 0.92);
+  await act(async () => encodeOriginal(new Blob(["TEST"], { type: "image/jpeg" })));
   expect(screen.getByRole("textbox", { name: "Dein Anliegen" })).toBeEnabled();
   expect(screen.queryByText("Foto gespeichert")).not.toBeInTheDocument();
   await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
@@ -195,7 +194,6 @@ it("zeigt das Eingangs-Kamerabild vor der Quittung und wiederholt mit derselben 
   expect(finish).toHaveBeenCalledOnce();
   expect(stop).toHaveBeenCalledOnce();
   cleanup();
-  expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:TEST-eingang");
 });
 
 describe("S23a: follow-up on a saved original",()=>{
