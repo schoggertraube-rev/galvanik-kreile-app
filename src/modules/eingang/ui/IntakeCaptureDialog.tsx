@@ -19,6 +19,7 @@ import Image from "next/image";
 import { getIntakeDeviceId, type IntakeDeviceRequest } from "../deviceContract";
 import {CAPTURE_COPY,type IntakeQuoteCandidate} from '@/ui/situationCatalog';
 import {IntakeSituation} from "./IntakeSituation";
+import { kameraMiniatur } from '@/ui/kr/Kamera';
 import { Positionskamera } from '@/ui/kr/Positionskamera';
 import styles from './IntakeCaptureDialog.module.css';
 
@@ -397,15 +398,10 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     if (!context) throw Error("Foto konnte nicht aufgenommen werden. Code: INTAKE_CAMERA_CANVAS_UNAVAILABLE.");
     context.drawImage(source, 0, 0);
     // Show a small copy of the same frame before encoding the full original.
-    const preview = document.createElement("canvas");
-    const scale = 160 / Math.max(canvas.width, canvas.height);
-    preview.width = Math.max(1, Math.round(canvas.width * scale));
-    preview.height = Math.max(1, Math.round(canvas.height * scale));
-    const previewContext = preview.getContext("2d");
-    if (previewContext) {
-      previewContext.drawImage(canvas, 0, 0, preview.width, preview.height);
+    const preview = kameraMiniatur(canvas);
+    if (preview) {
       setHidePreviousResult(false);
-      setCameraPreview({ id: null, url: preview.toDataURL("image/jpeg", 0.8) });
+      setCameraPreview({ id: null, url: preview });
     }
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
     if (!blob) {

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ORDER_CARD_TEMPLATE_COPY as COPY } from "@/ui/ordersCopy";
 import { FeststandBlatt, HandySymbol } from "@/ui/kr/design-final/FeststandHandy";
+import { kameraMiniatur } from "@/ui/kr/Kamera";
 import { Positionskamera, type Positionsaufnahme } from "@/ui/kr/Positionskamera";
 import { GlasDialog } from "@/ui/kr/design-final/GlasDialog";
 import type { OrderCardModel } from "../server/types";
@@ -16,7 +17,7 @@ export type TeilefotoSpeichern = (file:File, versuch:Versuch) => Promise<{code:s
 export type TeilefotoBelegLesen = (intakeItemId: string, fileId: string, orderId: string) => Promise<{ erkennungsbeleg?: OriginalErkennungsbeleg } | null>;
 const T = COPY.handy;
 
-async function fotografiere(quelle: HTMLVideoElement | null): Promise<File> {
+async function fotografiere(quelle: HTMLVideoElement | null, zeigeVorschau: (url: string | null) => void): Promise<File> {
   if (!quelle || quelle.readyState < 2 || !quelle.videoWidth || !quelle.videoHeight) {
     throw new Error("Kamera ist noch nicht bereit · bitte kurz warten.");
   }
@@ -27,6 +28,7 @@ async function fotografiere(quelle: HTMLVideoElement | null): Promise<File> {
   const kontext = bild.getContext("2d");
   if (!kontext) throw new Error("Foto konnte nicht aufgenommen werden. Code: INTAKE_CAMERA_CANVAS_UNAVAILABLE.");
   kontext.drawImage(quelle, 0, 0, bild.width, bild.height);
+  zeigeVorschau(kameraMiniatur(bild));
   const blob = await new Promise<Blob | null>(resolve => bild.toBlob(resolve, "image/jpeg", 0.8));
   if (!blob) throw new Error("Foto konnte nicht gesichert werden. Code: INTAKE_CAMERA_BLOB_UNAVAILABLE.");
   const jetzt = new Date();
@@ -45,6 +47,7 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
   const [bestaetigteIds, setBestaetigteIds] = useState<Set<string>>(() => new Set());
   const [fehler, setFehler] = useState<Auftrag[]>([]);
   const [formatfehler, setFormatfehler] = useState(false);
+  const [vorschau, setVorschau] = useState<string | null>(null);
   const [letzte, setLetzte] = useState<{
     id: string; url: string; stand: Positionsaufnahme["stand"]; beleg?: OriginalErkennungsbeleg;
   }>();
@@ -74,7 +77,10 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
       setLesung({id: receiptId, stand: "fehler"});
     }
   }
-  const aufnahme: Positionsaufnahme | undefined = id && bild ? {
+  const aufnahme: Positionsaufnahme | undefined = vorschau ? {
+    bild: <Image src={vorschau} alt={T.letzteAufnahme} width={160} height={160} unoptimized />,
+    anzahl: gesichert.size, stand: "speichert", ansehen: () => {},
+  } : id && bild ? {
     bild, anzahl: gesichert.size, stand: gesichert.has(id) ? "gespeichert" : letzte?.stand ?? "speichert",
     beleg, lesung: lesung?.id === id ? lesung.stand : undefined, ansehen: belegLesen,
   } : undefined;
@@ -104,7 +110,17 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     }
   }
 
+  async function kameraAufnehmen(quelle: HTMLVideoElement | null) {
+    try {
+      return await fotografiere(quelle, setVorschau);
+    } catch (ursache) {
+      setVorschau(null);
+      throw ursache;
+    }
+  }
+
   function einreihen(dateien: File[]) {
+    setVorschau(null);
     const erlaubt = dateien.filter(file => ["image/jpeg", "image/png", "image/webp"].includes(file.type)
       && file.size > 0 && file.size <= 12 * 1024 * 1024);
     setFormatfehler(erlaubt.length !== dateien.length);
@@ -125,7 +141,7 @@ export function HandyTeilegalerie({titel,bilder,renderBild,speichern,leseBeleg,s
     {fehler.filter(e=>!gesichert.has(e.versuch.id)).map(e=><div role="alert" key={e.versuch.id}><p>{e.file.name} · {e.meldung}</p>
       <button type="button" onClick={()=>{setFehler(f=>f.filter(x=>x.versuch.id!==e.versuch.id));void buchen(e);}}>{T.erneutSichern}</button></div>)}</>;
   const sucher = (nurKamera || kamera) && <Positionskamera titel={titel} schliessen={nurKamera ? schliessen : () => setKamera(false)}
-    fotografiere={fotografiere}
+    fotografiere={kameraAufnehmen}
     einreihen={einreihen} status={status} aufnahme={aufnahme}/>;
   if (nurKamera) return sucher;
   const fotografie=<>{bilder.length>0?<><div ref={band} className="teilegalerieBand" aria-label={T.fotos}

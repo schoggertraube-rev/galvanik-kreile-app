@@ -629,8 +629,11 @@ describe("Orders V1.1 one-surface truth", () => {
     const zeichnen = vi.fn();
     const kontext = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue({ drawImage: zeichnen } as unknown as CanvasRenderingContext2D);
+    const miniatur = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/jpeg;base64,VEVTVA==");
+    let originalKodiert: BlobCallback = () => {};
     const kodieren = vi.spyOn(HTMLCanvasElement.prototype, "toBlob")
-      .mockImplementation(callback => callback(new Blob(["TEST"], { type: "image/jpeg" })));
+      .mockImplementation(callback => { originalKodiert = callback; });
     let quittieren: (result: { code: string }) => void = () => {};
     const speichern = vi.fn()
       .mockImplementationOnce(() => new Promise(resolve => { quittieren = resolve; }))
@@ -649,7 +652,11 @@ describe("Orders V1.1 one-surface truth", () => {
       expect(screen.queryByText("1 Foto gespeichert")).toBeNull();
       const sucher = screen.getByRole("dialog", { name: "TEST Position" }).querySelector<HTMLElement>("[data-overlay-body]")!;
       expect(within(sucher).getByRole("button", { name: "Zurück" })).toBeEnabled();
-      expect(zeichnen).toHaveBeenCalledExactlyOnceWith(video, 0, 0, 900, 1600);
+      expect(zeichnen).toHaveBeenNthCalledWith(1, video, 0, 0, 900, 1600);
+      expect(zeichnen).toHaveBeenNthCalledWith(2, expect.any(HTMLCanvasElement), 0, 0, 90, 160);
+      expect(speichern).not.toHaveBeenCalled();
+      await act(async () => originalKodiert(new Blob(["TEST"], { type: "image/jpeg" })));
+      expect(speichern).toHaveBeenCalledTimes(1);
       expect(kodieren).toHaveBeenCalledExactlyOnceWith(expect.any(Function), "image/jpeg", 0.8);
       await act(async () => { quittieren({ code: "FAILED" }); });
       expect(screen.getByRole("button", { name: /Letzte Aufnahme ansehen.*Speichern fehlgeschlagen/ })).toBeVisible();
@@ -661,6 +668,7 @@ describe("Orders V1.1 one-surface truth", () => {
       play.mockRestore();
       kontext.mockRestore();
       kodieren.mockRestore();
+      miniatur.mockRestore();
       if (alteMedien) Object.defineProperty(navigator, "mediaDevices", alteMedien);
       else Reflect.deleteProperty(navigator, "mediaDevices");
       if (alteObjektUrl) Object.defineProperty(URL, "createObjectURL", alteObjektUrl);
