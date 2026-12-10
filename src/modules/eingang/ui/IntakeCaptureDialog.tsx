@@ -274,7 +274,10 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
     try {
       const result = await deviceRequest({ command: "end", requestId: photoRequest.id, deviceId: getIntakeDeviceId(), reason });
       if (result.code !== "OK" || !result.requests[0]) { setError(result.code === "OK" ? "Foto-Anfrage fehlt." : result.message); return; }
-      if (receiving) onClose(result.requests[0].photoCount + " Fotos an den PC gesendet");
+      if (receiving) {
+        const count = result.requests[0].photoCount;
+        onClose(count > 0 ? count + " Fotos an den PC gesendet" : undefined);
+      }
       else { setPhotoRequest(null); setQrImage(null); setQrLink(null); }
     } catch (cause) { console.error("[INTAKE_DEVICE_FINISH_FAILED]", cause); setError("Übergabe konnte nicht beendet werden. Code: INTAKE_DEVICE_FINISH_FAILED."); }
     finally { deviceInFlight.current = false; setDeviceWorking(false); }
@@ -414,16 +417,19 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
         const discarded=await discardCapture({itemId:original.id,version:original.version,clientEventId:discardKey.current});
         if(discarded.code!=="OK"){setError(discarded.message);return;}
       }
+      let hasSavedContent = Boolean(saved?.text?.trim() || capture?.text?.trim()
+        || capture?.files.some(file => file.secured));
       if (deviceRequest && photoRequest) {
         const ended = await deviceRequest({ command: "end", requestId: photoRequest.id, deviceId: getIntakeDeviceId(), reason: receiving ? "abgebrochen" : "geschlossen" });
         if (ended.code !== "OK") { setError(ended.message); return; }
+        hasSavedContent ||= ended.requests.some(request => request.id === photoRequest.id && request.photoCount > 0);
       }
-      onClose(!mode&&hasContent ? savedMessage : undefined);
+      onClose(!mode && hasSavedContent ? savedMessage : undefined);
     } catch (cause) {
       console.error("[INTAKE_CAPTURE_CLOSE_FAILED]", { name: cause instanceof Error ? cause.name : "UnknownError" });
       setError("Speichern fehlgeschlagen · alle Eingaben sind noch da. Code: INTAKE_CAPTURE_CLOSE_FAILED.");
     } finally { inFlight.current = false; setBusy(false); }
-  }, [deviceWorking,pending.length,saveNote,text,deviceRequest,photoRequest,receiving,onClose,hasContent,savedMessage,mode,capture,discardCapture]);
+  }, [deviceWorking,pending.length,saveNote,text,deviceRequest,photoRequest,receiving,onClose,savedMessage,mode,capture,discardCapture]);
   useEffect(() => {
     if (!closeRequested || busy || deviceWorking || inFlight.current || pending.length) return;
     setCloseRequested(false);

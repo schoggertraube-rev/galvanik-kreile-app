@@ -245,3 +245,23 @@ describe("S23a: follow-up on a saved original",()=>{
     }
   });
 });
+
+it.each([0, 1])("zeigt beim Schließen der Geräteanfrage mit %i bestätigten Fotos den passenden Status", async (photoCount) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  const id = crypto.randomUUID();
+  const request = { id, itemId: crypto.randomUUID(), status: "angefordert", photoCount: 0 };
+  const deviceRequest = vi.fn(async (input: { command: string }) => ({
+    code: "OK",
+    requests: input.command === "request" ? [request] : input.command === "end" ? [{ ...request, photoCount }] : [],
+  }));
+  const saveCaptureNote = vi.fn();
+  const onClose = vi.fn();
+  const ports = { deviceRequest, saveCaptureNote } as unknown as GlobalCreatePorts;
+  render(<IntakeCaptureDialog ports={ports} onClose={onClose} onOrder={vi.fn()} onCustomer={vi.fn()}/>);
+  fireEvent.click(screen.getByRole("button", { name: "Foto aufnehmen" }));
+  await screen.findByText("0 Fotos am Eingang");
+  fireEvent.click(screen.getByRole("button", { name: "Eingang schließen" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(photoCount ? "Gespeichert · Büro ordnet zu" : undefined));
+  expect(deviceRequest.mock.calls.filter(([command]) => command.command === "end")).toHaveLength(1);
+  expect(saveCaptureNote).not.toHaveBeenCalled();
+});
