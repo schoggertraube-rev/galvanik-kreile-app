@@ -677,8 +677,8 @@ describe("AP-EIN device handover: real Actions, Storage, DB and refresh",()=>{
   if(requested.code!=="OK"||!requested.token)throw Error("DEVICE_TOKEN_REQUIRED");
   expect(requested.token).toMatch(/^[a-f0-9]{32}$/);
   const requestId=requested.requests[0].id;
-  const [row]=await sql`SELECT token_hash,token_sitzung,status,item_id::text FROM public.device_request WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${requestId}::uuid`;
-  expect(row).toEqual({token_hash:createHash("sha256").update(requested.token).digest("hex"),token_sitzung:"",status:"angefordert",item_id:itemId});
+  const [row]=await sql`SELECT token_hash,token_sitzung,status,item_id::text,reservierte_item_id::text FROM public.device_request WHERE tenant_id=${KREILE_TENANT_SLUG} AND id=${requestId}::uuid`;
+  expect(row).toEqual({token_hash:createHash("sha256").update(requested.token).digest("hex"),token_sitzung:"",status:"angefordert",item_id:null,reservierte_item_id:itemId});
   const accepted=await withSession(fixture,()=>saveIntakeDeviceRequestAction({command:"accept",token:requested.token,deviceId}));
   expect(accepted).toMatchObject({code:"OK",requests:[{id:requestId,itemId,status:"angenommen",acceptedOn:[deviceId]}]});
   const repeated=await withSession(fixture,()=>saveIntakeDeviceRequestAction({command:"accept",token:requested.token,deviceId}));

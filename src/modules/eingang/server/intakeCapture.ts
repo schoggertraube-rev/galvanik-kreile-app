@@ -232,5 +232,8 @@ export async function writeIntakeNoteInTransaction(
   const originalEvent=await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,vorher,nachher) VALUES
     (${auth.tenantId},${note.itemId}::uuid,'original_gespeichert',${note.textstand}::uuid,${auth.userId},${JSON.stringify(existing[0] ?? null)}::jsonb,${JSON.stringify({ text: note.text, anliegen: selected, einsatz: usage, ...(note.expectedVersion!==undefined?{expectedVersion:note.expectedVersion}:{}), ...(note.deviceCapturedAt?{deviceCapturedAt:note.deviceCapturedAt,...(offlineOccurrenceTime(note.deviceCapturedAt).geraetezeit_abweichend?{geraetezeit_abweichend:true}:{})}:{}),...(note.takeover?{takeover:note.takeover,takeoverLogin:auth.displayName,action:'original_adopted'}:{}) })}::jsonb) RETURNING id`);
   if(note.takeover&&originalEvent.length!==1)throw Error('INTAKE_TAKEOVER_ORIGINAL_NOT_SAVED');
+  await tx.execute(sql`UPDATE public.device_request SET item_id=${note.itemId}::uuid
+    WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid AND reservierte_item_id=${note.itemId}::uuid
+      AND item_id IS NULL AND status IN ('angefordert','angenommen','fotos_da') AND ablauf_am>statement_timestamp()`);
   return null;
 }

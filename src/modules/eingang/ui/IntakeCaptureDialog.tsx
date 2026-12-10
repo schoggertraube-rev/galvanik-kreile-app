@@ -264,7 +264,7 @@ export function IntakeCaptureDialog({ resumePendingId,resumeSourceId,startOnsite
       const result = await deviceRequest({ command: "accept", requestId, deviceId: getIntakeDeviceId() });
       if (result.code !== "OK" || !result.requests[0]) { setError(result.code === "OK" ? "Foto-Anfrage fehlt." : result.message); return; }
       const request = result.requests[0]; setPhotoRequest(request); setItemId(request.itemId); setReceiving(true); setPendingRequests([]);
-      if (getCapture) { const loaded = await getCapture(request.itemId); if (loaded.code === "OK") setCapture(loaded.capture); else setError(loaded.message); }
+      if (getCapture) { const loaded = await getCapture(request.itemId); if (loaded.code === "OK") setCapture(loaded.capture); else if (loaded.code !== "NOT_FOUND") setError(loaded.message); }
     } catch (cause) { console.error("[INTAKE_DEVICE_ACCEPT_FAILED]", cause); setError("Foto-Anfrage konnte nicht angenommen werden. Code: INTAKE_DEVICE_ACCEPT_FAILED."); }
     finally { deviceInFlight.current = false; setDeviceWorking(false); }
   };

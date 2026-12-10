@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, bigserial, text, timestamp, time, boolean, integer, smallint, jsonb, uuid, varchar, numeric, primaryKey, pgSchema, date, bigint, foreignKey, unique, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, check, bigserial, text, timestamp, time, boolean, integer, smallint, jsonb, uuid, varchar, numeric, primaryKey, pgSchema, date, bigint, foreignKey, unique, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createId } from "@paralleldrive/cuid2";
 
 // AP-EIN Teil 4: eigenständige Aufgaben; orders.task bleibt die Auftragsbeschreibung.
@@ -881,7 +881,8 @@ export const deviceRequests = pgTable("device_request", {
   id: uuid("id").primaryKey(),
   tenantId: text("tenant_id").notNull(),
   loginId: uuid("login_id").notNull(),
-  itemId: uuid("item_id").notNull(),
+  itemId: uuid("item_id"),
+  reservierteItemId: uuid("reservierte_item_id"),
   zweck: text("zweck").notNull(),
   kontext: jsonb("kontext"),
   tokenHash: text("token_hash").notNull(),
@@ -893,6 +894,8 @@ export const deviceRequests = pgTable("device_request", {
   erstelltAm: timestamp("erstellt_am", { withTimezone: true }).notNull().default(sql`statement_timestamp()`),
   ablaufAm: timestamp("ablauf_am", { withTimezone: true }).notNull(),
 }, (table) => [
+  check("device_request_capture_identity", sql`(${table.itemId} IS NOT NULL OR ${table.reservierteItemId} IS NOT NULL)
+    AND (${table.itemId} IS NULL OR ${table.reservierteItemId} IS NULL OR ${table.itemId} = ${table.reservierteItemId})`),
   foreignKey({ columns: [table.tenantId, table.itemId], foreignColumns: [intakeItems.tenantId, intakeItems.id] }).onDelete("restrict"),
 ]);
 

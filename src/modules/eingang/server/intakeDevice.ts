@@ -18,7 +18,7 @@ function valid(input: unknown): input is IntakeDeviceCommand {
   return value.command === "refresh" && Object.keys(value).every(k => ["command", "requestId"].includes(k)) && (value.requestId === undefined || uuid("requestId"));
 }
 async function readViews(tx: PrivilegedTenantTransaction, tenantId: string, userId: string, id?: string): Promise<IntakeDeviceRequest[]> {
-  const rows = await tx.execute<Row & { photos: string }>(sql`SELECT r.id::text,r.item_id::text,r.status,r.ablauf_am,r.angenommen_auf,r.fertig_auf,r.token_sitzung,
+  const rows = await tx.execute<Row & { photos: string }>(sql`SELECT r.id::text,coalesce(r.item_id,r.reservierte_item_id)::text AS item_id,r.status,r.ablauf_am,r.angenommen_auf,r.fertig_auf,r.token_sitzung,
     (SELECT count(*)::text FROM public.intake_file f WHERE f.tenant_id=r.tenant_id AND f.item_id=r.item_id AND f.art='foto' AND f.aufgenommen_auf=ANY(r.angenommen_auf)
       AND EXISTS (SELECT 1 FROM public.intake_event e WHERE e.tenant_id=f.tenant_id AND e.befehl_id=f.id AND e.art='original_gespeichert')) AS photos
     FROM public.device_request r WHERE r.tenant_id=${tenantId} AND r.login_id=${userId}::uuid
@@ -32,26 +32,25 @@ export async function processIntakeDeviceRequest(input: unknown, sessionFingerpr
   try {
     return await withPrivilegedTenantTransaction(auth, async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('device-request:'||${auth.tenantId}||':'||${auth.userId},0))`);
+      if (input.command === "request") {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake:'||${auth.tenantId}||':'||${input.itemId},0))`);
+      }
       await tx.execute(sql`UPDATE public.device_request SET status='abgelaufen'
-        WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid AND status IN ('angefordert','angenommen') AND ablauf_am<=statement_timestamp()
+        WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid AND (status IN ('angefordert','angenommen') OR status='fotos_da' AND reservierte_item_id IS NOT NULL) AND ablauf_am<=statement_timestamp()
         RETURNING id::text,item_id::text`);
       if (input.command === "refresh") return { code: "OK", requests: await readViews(tx, auth.tenantId, auth.userId, input.requestId) };
       if (input.command === "request") {
-        await tx.execute(sql`INSERT INTO public.intake_item(id,tenant_id,client_key,kanal,richtung,quelle,erstellt_von,wartet_seit)
-          VALUES(${input.itemId}::uuid,${auth.tenantId},${input.itemId},'foto','rein','geraet',${auth.userId}::uuid,statement_timestamp()) ON CONFLICT(tenant_id,client_key) DO NOTHING`);
-        const item = await tx.execute<{ id: string }>(sql`SELECT id::text FROM public.intake_item WHERE tenant_id=${auth.tenantId} AND id=${input.itemId}::uuid`);
-        if (item.length !== 1) return { code: "NOT_FOUND", message: "Eingang wurde nicht gefunden." };
-        await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,nachher)
-          SELECT ${auth.tenantId},${input.itemId}::uuid,'angelegt',${input.itemId}::uuid,${auth.userId},'{"kanal":"foto","richtung":"rein"}'::jsonb
-          WHERE NOT EXISTS(SELECT 1 FROM public.intake_event WHERE tenant_id=${auth.tenantId} AND item_id=${input.itemId}::uuid AND art='angelegt')`);
+        const foreign = await tx.execute(sql`SELECT 1 FROM public.device_request
+          WHERE tenant_id=${auth.tenantId} AND reservierte_item_id=${input.itemId}::uuid AND login_id<>${auth.userId}::uuid`);
+        if (foreign.length) return { code: "FORBIDDEN", message: "Foto-Anfrage gehört zu einer anderen Anmeldung." };
         const rows = await tx.execute<Row>(sql`SELECT * FROM public.device_request WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid
-          AND item_id=${input.itemId}::uuid AND status IN ('angefordert','angenommen','fotos_da') ORDER BY erstellt_am DESC LIMIT 1 FOR UPDATE`);
+          AND coalesce(item_id,reservierte_item_id)=${input.itemId}::uuid AND status IN ('angefordert','angenommen','fotos_da') ORDER BY erstellt_am DESC LIMIT 1 FOR UPDATE`);
         const previous = rows[0];
         if (previous && previous.status !== "angefordert") return { code: "OK", requests: await readViews(tx, auth.tenantId, auth.userId, previous.id) };
         const id = previous?.id ?? randomUUID(), token = randomBytes(16).toString("hex"), hash = createHash("sha256").update(token).digest("hex");
         if (previous) await tx.execute(sql`UPDATE public.device_request SET token_hash=${hash} WHERE tenant_id=${auth.tenantId} AND id=${id}::uuid`);
         else {
-          await tx.execute(sql`INSERT INTO public.device_request(id,tenant_id,login_id,item_id,zweck,token_hash,token_sitzung,status,ablauf_am)
+          await tx.execute(sql`INSERT INTO public.device_request(id,tenant_id,login_id,reservierte_item_id,zweck,token_hash,token_sitzung,status,ablauf_am)
             VALUES(${id}::uuid,${auth.tenantId},${auth.userId}::uuid,${input.itemId}::uuid,'fotos',${hash},'','angefordert',statement_timestamp()+interval '10 minutes')`);
         }
         return { code: "OK", requests: await readViews(tx, auth.tenantId, auth.userId, id), token };

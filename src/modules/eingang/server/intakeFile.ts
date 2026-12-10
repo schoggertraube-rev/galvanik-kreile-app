@@ -7,7 +7,7 @@ import {offlineOccurrenceTime} from '@/lib/domain/offlineOriginal';
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from 'node:util';
 import { sql } from "drizzle-orm";
-import { withPrivilegedTenantTransaction, withTenantSavepoint } from "@/lib/server/privilegedDb";
+import { withPrivilegedTenantTransaction, withTenantSavepoint, type PrivilegedTenantTransaction } from "@/lib/server/privilegedDb";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {hasAuthorizationArea,resolveAuthorization,type AuthorizationSnapshot} from "@/lib/server/authorization";
 import type { IntakeCaptureResult, IntakeFileInput, IntakeFileGrant } from "../captureContract";
@@ -45,6 +45,96 @@ function inputFile(value: unknown): value is IntakeFileInput {
     && (item.deviceId === undefined || typeof item.deviceId === "string" && UUID.test(item.deviceId))
     && (item.captureOrigin === undefined || item.captureOrigin === "warenfoto" || item.captureOrigin === "dokument");
 }
+type QrRequest = { id: string; login_id: string; offen: boolean; upload: unknown };
+const qrClosed = { code: "CONFLICT", message: "Foto-Anfrage ist abgelaufen oder beendet." } as const;
+
+async function prepareQrFile(tx: PrivilegedTenantTransaction, auth: AuthorizationSnapshot, input: IntakeFileInput):
+  Promise<Pick<FileRow, "speicherpfad" | "erkennung_status"> | Failure | null> {
+  const [request] = await tx.execute<QrRequest>(sql`SELECT id::text,login_id::text,
+      (status IN ('angefordert','angenommen','fotos_da') AND ablauf_am>statement_timestamp()) AS offen,
+      kontext->'qrUploads'->${input.fileId} AS upload FROM public.device_request
+    WHERE tenant_id=${auth.tenantId} AND reservierte_item_id=${input.itemId}::uuid
+    ORDER BY erstellt_am DESC,id DESC LIMIT 1 FOR UPDATE`);
+  if (!request) return null;
+  if (input.kontext || input.takeover || input.deviceCapturedAt) return qrClosed;
+  if (request.login_id !== auth.userId || !hasAuthorizationArea(auth, "eingang")) {
+    return { code: "FORBIDDEN", message: contextForbidden } as const;
+  }
+  if (request.upload && !isDeepStrictEqual(request.upload, input)) {
+    return { code: "CONFLICT", message: "Dateikennung wurde bereits anders verwendet." } as const;
+  }
+  const existing = await tx.execute(sql`SELECT 1 FROM public.intake_file
+    WHERE tenant_id=${auth.tenantId} AND id=${input.fileId}::uuid AND item_id=${input.itemId}::uuid
+      AND aufgenommen_von=${auth.userId}::uuid AND sha256=${input.sha256} AND bytes=${input.bytes}
+      AND dateiname=${input.name} AND mime=${input.mime}
+      AND aufgenommen_auf IS NOT DISTINCT FROM ${input.deviceId ?? null}
+      AND aufnahme_herkunft=${input.captureOrigin ?? "dokument"}`);
+  const speicherpfad = auth.tenantId + "/" + input.sha256;
+  if (existing.length === 1) return { speicherpfad, erkennung_status: "fertig" };
+  if (!request.offen) return qrClosed;
+  await tx.execute(sql`UPDATE public.device_request SET kontext=jsonb_set(coalesce(kontext,'{}'::jsonb),'{qrUploads}',
+      coalesce(kontext->'qrUploads','{}'::jsonb)||jsonb_build_object(${input.fileId}::text,${JSON.stringify(input)}::jsonb))
+    WHERE tenant_id=${auth.tenantId} AND id=${request.id}::uuid`);
+  return { speicherpfad, erkennung_status: "wartet" };
+}
+
+async function verifiedBytes(path: string, size: number, sha256: string): Promise<Uint8Array> {
+  const stored = await createAdminClient().storage.from(BUCKET).download(path);
+  if (stored.error || !stored.data) throw new Error("INTAKE_FILE_UPLOAD_INCOMPLETE");
+  const bytes = new Uint8Array(await stored.data.arrayBuffer());
+  if (bytes.byteLength !== size || createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    throw new Error("INTAKE_FILE_ORIGINAL_HASH_MISMATCH");
+  }
+  return bytes;
+}
+
+async function confirmQrFile(auth: AuthorizationSnapshot, fileId: string) {
+  if (!hasAuthorizationArea(auth, "eingang")) return null;
+  const [prepared] = await withPrivilegedTenantTransaction(auth, tx => tx.execute<{ id: string; upload: unknown }>(sql`
+    SELECT id::text, kontext->'qrUploads'->${fileId} AS upload FROM public.device_request
+    WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid AND kontext->'qrUploads' ? ${fileId}
+    ORDER BY erstellt_am DESC,id DESC LIMIT 1`));
+  if (!prepared || !inputFile(prepared.upload)) return null;
+  const input = prepared.upload;
+  const path = auth.tenantId + "/" + input.sha256;
+  const bytes = await verifiedBytes(path, input.bytes, input.sha256);
+  return withPrivilegedTenantTransaction(auth, async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake:'||${auth.tenantId}||':'||${input.itemId},0))`);
+    const [request] = await tx.execute<{ offen: boolean; upload: unknown }>(sql`SELECT
+        (status IN ('angefordert','angenommen','fotos_da') AND ablauf_am>statement_timestamp()) AS offen,
+        kontext->'qrUploads'->${fileId} AS upload FROM public.device_request
+      WHERE tenant_id=${auth.tenantId} AND login_id=${auth.userId}::uuid AND id=${prepared.id}::uuid
+        AND reservierte_item_id=${input.itemId}::uuid FOR UPDATE`);
+    const prior = await tx.execute(sql`SELECT 1 FROM public.intake_event
+      WHERE tenant_id=${auth.tenantId} AND item_id=${input.itemId}::uuid AND art='original_gespeichert' AND befehl_id=${fileId}::uuid`);
+    if (prior.length && isDeepStrictEqual(request?.upload, input)) return bytes;
+    if (!request?.offen || !isDeepStrictEqual(request.upload, input)) return qrClosed;
+    const kanal = input.mime.startsWith("image/") ? "foto" : "datei";
+    const art = kanal === "foto" ? "foto" : input.mime === "application/pdf" ? "pdf" : input.mime.includes("xml") ? "xml" : "anhang";
+    const created = await tx.execute(sql`INSERT INTO public.intake_item(id,tenant_id,client_key,kanal,richtung,quelle,erstellt_von,wartet_seit)
+      VALUES(${input.itemId}::uuid,${auth.tenantId},${input.itemId},${kanal},'rein','geraet',${auth.userId}::uuid,statement_timestamp())
+      ON CONFLICT (tenant_id,client_key) DO NOTHING RETURNING id`);
+    if (created.length) await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,nachher)
+      VALUES(${auth.tenantId},${input.itemId}::uuid,'angelegt',${input.itemId}::uuid,${auth.userId},${JSON.stringify({ kanal, richtung: "rein" })}::jsonb)`);
+    const item = await tx.execute(sql`SELECT 1 FROM public.intake_item WHERE tenant_id=${auth.tenantId}
+      AND id=${input.itemId}::uuid AND erstellt_von=${auth.userId}::uuid AND kanal<>'mail'
+      AND zuordnung_regel IS DISTINCT FROM 'kontext'`);
+    if (item.length !== 1) throw Error("INTAKE_QR_TARGET_CONFLICT");
+    await tx.execute(sql`INSERT INTO public.intake_file(id,tenant_id,item_id,client_key,art,dateiname,mime,bytes,sha256,
+      speicherpfad,aufgenommen_am,aufgenommen_von,aufgenommen_auf,reihenfolge,lesbar,erkennung_status,geoeffnet,aufnahme_herkunft,phase)
+      SELECT ${fileId}::uuid,${auth.tenantId},${input.itemId}::uuid,${fileId},${art},${input.name},${input.mime},
+        ${input.bytes},${input.sha256},${path},statement_timestamp(),${auth.userId}::uuid,${input.deviceId ?? null},
+        coalesce(max(reihenfolge),0)+1,false,'wartet',false,${input.captureOrigin ?? "dokument"},${kanal === "foto" ? "eingang" : null}
+      FROM public.intake_file WHERE tenant_id=${auth.tenantId} AND item_id=${input.itemId}::uuid`);
+    await tx.execute(sql`INSERT INTO public.intake_event(tenant_id,item_id,art,befehl_id,von,nachher)
+      VALUES(${auth.tenantId},${input.itemId}::uuid,'original_gespeichert',${fileId}::uuid,${auth.userId},
+        ${JSON.stringify({ fileId, sha256: input.sha256, bytes: input.bytes })}::jsonb)`);
+    await tx.execute(sql`UPDATE public.device_request SET item_id=${input.itemId}::uuid
+      WHERE tenant_id=${auth.tenantId} AND id=${prepared.id}::uuid`);
+    return bytes;
+  });
+}
+
 export async function prepareIntakeFile(input: unknown, ensureOriginal=false, readCustomer?:IntakeFileCustomerReader): Promise<IntakeFileGrant | Failure> {
   if (!inputFile(input)) return { code: "VALIDATION_ERROR", message: "Datei benötigt Name, Typ, SHA-256 und 1 bis 150 MB Inhalt." };
   if(input.kontext?.uebergabeVersion!==undefined&&!isOrderStationPhoto(input.mime,input.bytes))
@@ -58,6 +148,8 @@ export async function prepareIntakeFile(input: unknown, ensureOriginal=false, re
       const kontext=input.kontext?await qualifyIntakeFileContext(tx,auth,input.kontext,readCustomer):null;
       if(input.kontext&&!kontext)return {code:'FORBIDDEN' as const,message:contextMismatch};
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake:'||${auth.tenantId}||':'||${input.itemId},0))`);
+      const qr = await prepareQrFile(tx, auth, input);
+      if (qr) return qr;
       const items = await tx.execute<{ id: string;kanal:string;invoice_context:boolean;kunde_id:string|null;vorgang_id:string|null;vorgang_art:string|null;zuordnung_regel:string|null }>(sql`SELECT id::text,kanal,kunde_id,vorgang_id,vorgang_art,zuordnung_regel,(anliegen @> ARRAY['rechnung']::text[] OR vorgang_art='rechnung') AS invoice_context FROM public.intake_item WHERE tenant_id=${auth.tenantId} AND id=${input.itemId}::uuid FOR UPDATE`);
       const invoiceAccess=hasAuthorizationArea(auth,'buchhaltung')&&items[0]?.invoice_context===true&&input.mime!=='message/rfc822'&&!input.name.toLowerCase().endsWith('.eml');
       if(!kontext&&!hasAuthorizationArea(auth,'eingang')&&!invoiceAccess)return {code:'FORBIDDEN' as const,message:FINANCIAL_ACCESS_COPY.bookkeepingMissing};
@@ -126,8 +218,16 @@ export async function finishIntakeFile(fileId: string, options: IntakeFileComple
   if ("code" in auth) return auth;
   let recognitionStarted=false;
   try {
-    const files = await withPrivilegedTenantTransaction(auth, tx => tx.execute<FileRow&{kanal:string;invoice_context:boolean;kontext:unknown;uebergabe:boolean;kunde_id:string|null;vorgang_id:string|null;vorgang_art:string|null;zuordnung_regel:string|null}>(sql`SELECT file.id::text,file.item_id::text,file.dateiname,file.mime,file.bytes::text,file.sha256,file.speicherpfad,file.erkennung_status,file.aufgenommen_auf,file.aufnahme_herkunft,file.aufgenommen_von::text,file.reihenfolge,source.kanal,source.kunde_id,source.vorgang_id,source.vorgang_art,source.zuordnung_regel,
+    const readFiles = () => withPrivilegedTenantTransaction(auth, tx => tx.execute<FileRow&{kanal:string;invoice_context:boolean;kontext:unknown;uebergabe:boolean;kunde_id:string|null;vorgang_id:string|null;vorgang_art:string|null;zuordnung_regel:string|null}>(sql`SELECT file.id::text,file.item_id::text,file.dateiname,file.mime,file.bytes::text,file.sha256,file.speicherpfad,file.erkennung_status,file.aufgenommen_auf,file.aufnahme_herkunft,file.aufgenommen_von::text,file.reihenfolge,source.kanal,source.kunde_id,source.vorgang_id,source.vorgang_art,source.zuordnung_regel,
       ${intakeFileContextEvidence} AS kontext,${intakeFileHandoffEvidence} AS uebergabe,(source.anliegen @> ARRAY['rechnung']::text[] OR source.vorgang_art='rechnung') AS invoice_context FROM public.intake_file file JOIN public.intake_item source ON source.tenant_id=file.tenant_id AND source.id=file.item_id WHERE file.tenant_id=${auth.tenantId} AND file.id=${fileId}::uuid`));
+    let files = await readFiles();
+    let qrBytes: Uint8Array | null = null;
+    if (!files.length && !retryKey) {
+      const confirmed = await confirmQrFile(auth, fileId);
+      if (confirmed && "code" in confirmed) return confirmed;
+      qrBytes = confirmed;
+      if (qrBytes) files = await readFiles();
+    }
     if (files.length !== 1) return { code: "NOT_FOUND", message: "Datei wurde nicht gefunden." };
     const file = files[0];
     const kontext=isIntakeFileContext(file.kontext)&&file.kontext.kundeId?file.kontext as StoredIntakeFileContext:null;
@@ -161,10 +261,7 @@ export async function finishIntakeFile(fileId: string, options: IntakeFileComple
       const current = await snapshot();
       if (current.code !== "OK" || current.capture.files.some(entry => entry.id === fileId && entry.secured)) return current;
     }
-    const stored = await createAdminClient().storage.from(BUCKET).download(file.speicherpfad);
-    if (stored.error || !stored.data) throw new Error("INTAKE_FILE_UPLOAD_INCOMPLETE");
-    const bytes = new Uint8Array(await stored.data.arrayBuffer());
-    if (bytes.byteLength !== Number(file.bytes) || createHash("sha256").update(bytes).digest("hex") !== file.sha256) throw new Error("INTAKE_FILE_ORIGINAL_HASH_MISMATCH");
+    const bytes = qrBytes ?? await verifiedBytes(file.speicherpfad, Number(file.bytes), file.sha256);
     // The original is secured before recognition. A provider failure cannot undo this event.
     await withPrivilegedTenantTransaction(auth, async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('intake-file:'||${auth.tenantId}||':'||${fileId},0))`);
