@@ -60,9 +60,12 @@
         "2026-12-09 O-2a umgesetzt in c452ea1e…0b55376e: neuer geschützter Stand der beiden Kartendateien ist 0b55376e. Erlaubnis gilt nur noch für den O-2b-Umfang (Galaxy-Freigabe 08.12).",
         "2026-12-09 Owner-Ja (Chat): Erlaubnis erweitert um HandyPositionsmeldung.tsx und orders.module.css für den O-2b-Umfang (Fotofläche/Abmessungen nach Quelle 2026-12-08) sowie um das Schließverhalten des Zahlungsdialogs in OrderCardAppAdapter.tsx/OrderCardView.tsx für ZAHL-01 (schließen auf Serverquittung statt Karten-Neuladung). Keine weiteren Umfänge; nach jedem Commit setzt der PL basis_je_datei neu.",
         "2026-12-09 Abgleich (Hinweis Dot): Erlaubter O-2b-Umfang = exakt die Fassung Desktop-Quellordner Handy-werkstattvisualisierung/2026-12-08_F-02_Galaxy-Freigabe als Quelle (Auftragsmenü, Fotofläche/Abmessungen, AZ-Farben; „KV anlegen“ ausgenommen) plus ZAHL-01-Schließverhalten; die vier gelisteten Dateien sind dafür freigegeben, sonst nichts.",
-        "2026-12-10 O-2b und ZAHL-01 umgesetzt (a62982cd, a856c2b9): neuer geschützter Stand der vier Kartendateien ist d9e731d6; alle Erlaubnisse erloschen – F-02 ist wieder voll eingefroren."
+        "2026-12-10 O-2b und ZAHL-01 umgesetzt (a62982cd, a856c2b9): neuer geschützter Stand der vier Kartendateien ist d9e731d6; alle Erlaubnisse erloschen – F-02 ist wieder voll eingefroren.",
+        "2026-12-10 Owner-Ja (Chat, 18:58): Erlaubnis ausschließlich für die Übergabe der vorhandenen Positions-ID an das Fotopanel in OrderCardAppAdapter.tsx (O-2a-Rest: Direktlink kennt nach Neuladen die Position). Keine Optikänderung, keine Lockerung der Schutzprüfung, keine weiteren Umfänge. TEST-Nachweis: Foto-Direktlink auf Position B öffnet nach Neuladen direkt die Position, Foto bleibt an B gebunden. Nach dem Commit setzt der PL basis_je_datei neu und löscht die Erlaubnis."
       ],
-      "aenderung_freigegeben": [],
+      "aenderung_freigegeben": [
+        "src/app/orders/OrderCardAppAdapter.tsx"
+      ],
       "basis_je_datei": {
         "src/modules/orders/ui/OrderCardView.tsx": "d9e731d6",
         "src/app/orders/OrderCardAppAdapter.tsx": "d9e731d6",
