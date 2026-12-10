@@ -8,6 +8,7 @@ export type WerkstattSurfaceOrder = {
   naechsterSchritt?: string;
   kundenantwortOffen?: true;
   ausgabeFrei?:boolean;
+  ausgang?: { uebergabe: "pickup" | "shipping" | null; freigegeben: boolean; zahlungOffen: boolean };
   id: string;
   orderNumber: string;
   customerName: string | null;
@@ -28,6 +29,7 @@ export type WorkshopOrderCard = Pick<
   WerkstattSurfaceOrder,
   | "foto"
   | "ausgabeFrei"
+  | "ausgang"
   | "plattenPositionen"
   | "erstesTeil"
   | "offenePositionen"
@@ -67,7 +69,7 @@ export type WerkstattKpiSnapshot = {
 /** App-owned interactions injected into the reusable Werkstatt UI. */
 export type WerkstattViewPorts = {
   teilefoto?: (foto: NonNullable<WorkshopOrderCard["foto"]>) => import("react").ReactNode;
-  onOpenOrder: (orderId: string, focus?: "work-time" | "extra-work" | "extra-work-approval" | "report", itemId?: string) => void;
+  onOpenOrder: (orderId: string, focus?: "work-time" | "extra-work" | "extra-work-approval" | "report" | "goods-out", itemId?: string) => void;
   onPrefetchOrder?: WerkstattViewPorts["onOpenOrder"];
   onOpenQuote?:(quoteId:string)=>void;
   onOpenGoodsOut: (orderId: string) => void;

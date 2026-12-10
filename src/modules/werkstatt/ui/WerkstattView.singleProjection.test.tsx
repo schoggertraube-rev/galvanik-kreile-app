@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { WorkshopViewModel, WerkstattViewPorts } from "../server/types";
+import type { WorkshopOrderCard, WorkshopViewModel, WerkstattViewPorts } from "../server/types";
+import { Ausgangslager } from "./Ausgangslager";
 import { HandyPlattenbibliothek } from "./HandyPlattenbibliothek";
 import { WerkstattView } from "./WerkstattView";
 
@@ -114,4 +115,35 @@ it("öffnet die bewusst gewählte Position B und merkt die Auswahl beim Rückweg
   } finally {
     sessionStorage.removeItem(storageKey);
   }
+});
+
+it("hält den Versandzähler im Abholfilter sichtbar und öffnet nur freigegebene Abholung direkt", () => {
+  const grundlage = {
+    customerName: "TEST Kunde", title: "TEST Teil", itemDescription: null, surfaceRequested: null,
+    station: "fertig", status: "fertig", statusText: "Fertig", risk: "green",
+    dueDate: "", dueLabel: "", dueValue: "",
+  };
+  const auftraege: WorkshopOrderCard[] = [
+    { ...grundlage, id: "versand", orderNumber: "TEST-1", ausgabeFrei: true,
+      ausgang: { uebergabe: "shipping", freigegeben: true, zahlungOffen: false } },
+    { ...grundlage, id: "abholung", orderNumber: "TEST-2", ausgabeFrei: true,
+      ausgang: { uebergabe: "pickup", freigegeben: true, zahlungOffen: false } },
+    { ...grundlage, id: "blockiert", orderNumber: "TEST-3", ausgabeFrei: false,
+      ausgang: { uebergabe: "pickup", freigegeben: false, zahlungOffen: true } },
+    { ...grundlage, id: "ohneLesestand", orderNumber: "TEST-4", ausgabeFrei: true },
+  ];
+  const onOpenOrder = vi.fn();
+  render(<Ausgangslager auftraege={auftraege} ports={{ onOpenOrder }} />);
+  expect(screen.getByRole("heading", { name: "Versandbereit" })).toBeVisible();
+  expect(screen.getByText("Ausgabestand nicht verfügbar")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Abholung" }));
+  expect(screen.queryByRole("heading", { name: "Versandbereit" })).toBeNull();
+  expect(screen.getByRole("button", { name: "1 Versandauftrag offen" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Abholbereit" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Bleibt hier" })).toBeVisible();
+  expect(screen.getByText("Zahlung offen")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Ware raus" }));
+  expect(onOpenOrder).toHaveBeenCalledWith("abholung", "goods-out");
+  fireEvent.click(screen.getByRole("button", { name: "1 Versandauftrag offen" }));
+  expect(screen.getByRole("button", { name: "Kommt noch: Druckstand" })).toBeDisabled();
 });

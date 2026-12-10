@@ -13,6 +13,7 @@ import {
   type Geraet,
   useKrGeraet,
 } from "@/ui/kr";
+import { Ausgangslager } from "./Ausgangslager";
 import { HandyPlattenbibliothek } from "./HandyPlattenbibliothek";
 import { HandyNavigation, useFeststandHandy } from "@/ui/kr/design-final/FeststandHandy";
 import { Arbeitsliste, Glasknopf, type Arbeitston } from "@/ui/kr/design-final";
@@ -349,6 +350,8 @@ export function WerkstattView({
           title={label} aria-pressed={stationFilter === key} ton={stationFilter === key ? "haupt" : "leise"}
           onClick={() => setStationFilter(key)} />)}
       </div>
+      {stationFilter === "ausgang" && device === "tablet" ? <Ausgangslager
+        auftraege={view.pickerOrders.filter(order => order.station === "fertig")} ports={ports} /> : <>
       {view.bundleSuggestion ? <div data-testid="werkstatt-bundle" className="kr-stapel">
         <span className="kr-sr">{WORKSHOP_TEMPLATE_COPY.bundleStatus(view.bundleSuggestion.surfaceRequested, view.bundleSuggestion.orders.length)}</span>
         <Glasknopf volleBreite ton="erfassung"
@@ -377,6 +380,7 @@ export function WerkstattView({
           fuss: <Glasknopf text={shortOrderTitle(order)} onClick={() => ports.onOpenOrder(order.id)} />,
         }))} leer={<Zustand art="leer" text={WORKSHOP_TEMPLATE_COPY.noOrders} />} />
       </div>
+      </>}
       <div data-testid="werkstatt-wip-tile" className="kr-sr">
         <WipMenge anzahl={view.wipCount} meta={`${view.dueThisWeekCount} diese Woche`} onOeffnen={ports.onOpenWip} />
       </div>

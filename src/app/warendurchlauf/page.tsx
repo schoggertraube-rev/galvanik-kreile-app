@@ -93,6 +93,26 @@ export default async function WarendurchlaufIndex() {
   }
 
   const auftraege = [...wareneingangResult.data, ...galvanikResult.data];
+  // Dieselbe Freigabequelle wie die Versand-/Abholprojektion. Keine Finanzdaten an den Client reichen.
+  const fertig = auftraege.filter(order => order.station === "fertig");
+  const ausgang = fertig.length
+    ? await import("@/lib/server/orderReleaseRead").then(({ readOrdersInformed }) =>
+      readOrdersInformed(authorization.data, fertig.map(order => order.id))).catch((error: unknown) => {
+        console.error("[WERKSTATT_AUSGANG_READ_FAILED]", error instanceof Error ? error.name : "UnknownError");
+        return null;
+      })
+    : null;
+  const zahlungsrelevanteIds = fertig.filter(order => {
+    const stand = ausgang?.get(order.id);
+    return stand?.code === "OK" && stand.orderVersion === order.version && stand.blockReason === "payment";
+  }).map(order => order.id);
+  const zahlungen = zahlungsrelevanteIds.length
+    ? await import("@/lib/server/paymentSummaryRead").then(({ getPaymentStatesBatch }) =>
+      getPaymentStatesBatch(authorization.data, zahlungsrelevanteIds)).catch((error: unknown) => {
+        console.error("[WERKSTATT_AUSGANG_PAYMENT_READ_FAILED]", error instanceof Error ? error.name : "UnknownError");
+        return null;
+      })
+    : null;
   const offeneKundenantworten = new Set(galvanikResult.werkstatt?.freigabebedarf?.auftragIds);
   const fotos = new Map<string, NonNullable<WerkstattSurfaceOrder["foto"]>>();
   if (authorization.data.permissions.includes("perm_op_photos")) {
@@ -108,6 +128,15 @@ export default async function WarendurchlaufIndex() {
   }
   function toWerkstattSurfaceOrder(order: WarendurchlaufOrder): WerkstattSurfaceOrder {
     const erstesTeil = order.parts?.[0];
+    const ausgangsstand = ausgang?.get(order.id);
+    const zahlung = zahlungen?.get(order.id);
+    const ausgangDaten = ausgangsstand?.code === "OK" && ausgangsstand.orderVersion === order.version
+      ? {
+        uebergabe: ausgangsstand.handover,
+        freigegeben: ausgangsstand.releaseAllowed,
+        zahlungOffen: zahlung?.code === "OK" && zahlung.data.orderVersion === order.version && (zahlung.data.payment?.openAmountCents ?? 0) > 0,
+      }
+      : undefined;
     return {
       foto: fotos.get(order.id),
       plattenPositionen: order.parts?.map(p => ({id:p.id,name:p.name,quantity:p.quantity})),
@@ -116,6 +145,7 @@ export default async function WarendurchlaufIndex() {
       naechsterSchritt: order.task?.trim() || undefined,
       kundenantwortOffen: offeneKundenantworten.has(order.id) || undefined,
       ausgabeFrei:order.ausgabeFrei,
+      ...(ausgangDaten ? { ausgang: ausgangDaten } : {}),
       id: order.id,
       orderNumber: order.orderNumber,
       customerName: order.customerName,

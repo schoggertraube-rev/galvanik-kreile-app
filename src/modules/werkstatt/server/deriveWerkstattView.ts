@@ -17,6 +17,7 @@ function toWorkshopOrderCard(order: WerkstattSurfaceOrder): WorkshopOrderCard {
     naechsterSchritt: order.naechsterSchritt,
     kundenantwortOffen: order.kundenantwortOffen,
     ausgabeFrei:order.ausgabeFrei,
+    ...(order.ausgang ? { ausgang: order.ausgang } : {}),
     id: order.id,
     orderNumber: order.orderNumber,
     customerName: order.customerName,

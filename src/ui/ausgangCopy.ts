@@ -184,3 +184,20 @@ export const SHIPMENT_GROUP_COPY={
  blocked:(order:string,reason:string)=>`${order}: ${reason}`,
  unavailable:'Warenausgang konnte nicht sicher gebucht werden.'
 };
+
+export const WORKSHOP_OUTPUT_COPY = {
+  title: "Ausgangslager",
+  filters: { alle: "Alle", shipping: "Versand", pickup: "Abholung" },
+  groups: { shipping: "Versandbereit", pickup: "Abholbereit", gesperrt: "Bleibt hier" },
+  orderCount: (count: number) => count === 1 ? "1 Auftrag" : `${count} Aufträge`,
+  shippingCount: (count: number) => count === 1 ? "1 Versandauftrag offen" : `${count} Versandaufträge offen`,
+  handover: "Übergabeart",
+  empty: "Keine Aufträge in dieser Auswahl.",
+  noPhoto: "Kein Teilefoto",
+  paymentOpen: "Zahlung offen",
+  unavailable: "Ausgabestand nicht verfügbar",
+  handoverMissing: DISPATCH_BOARD_COPY.handoverMissing.status,
+  blocked: "Ausgabe gesperrt",
+  goodsOut: "Ware raus",
+  printPending: "Kommt noch: Druckstand",
+} as const;
